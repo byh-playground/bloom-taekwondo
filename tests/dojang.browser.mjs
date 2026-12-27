@@ -43,15 +43,16 @@ try {
 
         const PAGE = await BROWSER.newPage({ viewport, hasTouch: MOBILE });
         await PAGE.clock.install();
-        // Playwright clock controls document physics time but cannot advance
-        // the dedicated Worker clock. Calibrate only the cross-realm packet
-        // timestamp to native wall time for these controlled-cadence cases;
-        // preserve age, phase and the complete real input/Worker route.
+        // Playwright advances the document's send interval virtually, but the
+        // dedicated Worker uses real time. Calibrate every packet timestamp
+        // to native wall time so transit *deltas* are measured in one domain
+        // while the controlled send interval remains virtual. Do not replace
+        // packet age, transport delay, physics phase or the real input route.
         // The preceding unmocked test verifies actual transport age and expiry.
         await PAGE.addInitScript(() => {
             const send = Worker.prototype.postMessage;
             Worker.prototype.postMessage = function (message, ...args) {
-                if (message.attack && Number.isFinite(message.sentAtMs)) {
+                if (Number.isFinite(message.sentAtMs)) {
                     message = {
                         ...message,
                         sentAtMs: Date.prototype.constructor.now(),

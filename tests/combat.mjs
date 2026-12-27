@@ -109,6 +109,29 @@ for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0
         game.free();
     }
 }
+// The production send clock identity holds across arbitrary valid delay
+// changes, including a shorter next delay. Reset starts a fresh timing epoch.
+{
+    const timing = new InputTiming();
+    let sentBefore = null,
+        consumedBefore = null;
+    for (const [sentAtMs, consumedAtMs] of [
+        [1000, 1020],
+        [1040, 1140],
+        [1150, 1155],
+        [1170, 1195],
+    ]) {
+        const dt = sentBefore === null ? 0.016 : (sentAtMs - sentBefore) / 1000;
+        const frame = timing.consume({ dt, sentAtMs, attack: { ...command(), age: 0.02 } }, consumedAtMs);
+        const expected = consumedBefore === null ? dt : (consumedAtMs - consumedBefore) / 1000;
+        assert.ok(Math.abs(frame.inputElapsed - expected) < 1e-9);
+        assert.ok(Math.abs(frame.attack.age - (0.02 + (consumedAtMs - sentAtMs) / 1000)) < 1e-9);
+        sentBefore = sentAtMs;
+        consumedBefore = consumedAtMs;
+    }
+    timing.reset();
+    assert.equal(timing.consume({ dt: 0.016, sentAtMs: 2000 }, 2100).inputElapsed, 0.016);
+}
 // A valid late follow-up that spent 90ms in transport must not expire
 // again on the next 95ms send-to-send frame, received only 5ms later.
 {
