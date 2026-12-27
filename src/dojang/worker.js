@@ -1,6 +1,8 @@
 import { READY } from '../rig.js';
+import { InputTiming } from './input-timing.js';
 import { createDojang } from './simulation.js';
 import { demonstration } from './showcase.js';
+const timing = new InputTiming();
 let game,
     preview,
     count = 0,
@@ -10,6 +12,7 @@ self.onmessage = async ({ data }) => {
         await READY;
         if (!game || data.reset || (data.mode && data.mode !== mode)) {
             game?.free();
+            timing.reset();
             mode = data.mode ?? 'practice';
             game = createDojang({ mode });
         }
@@ -20,7 +23,7 @@ self.onmessage = async ({ data }) => {
                 preview.done ||
                 data.show ||
                 data.target ||
-                data.attacks?.length ||
+                data.attack ||
                 data.jump ||
                 data.push ||
                 data.x ||
@@ -32,8 +35,15 @@ self.onmessage = async ({ data }) => {
         if (data.show && mode === 'practice') {
             preview = demonstration(count++);
         }
+        data = timing.consume(data, performance.timeOrigin + performance.now());
         if (preview) {
-            const state = game.advance({ dt: 0, x: 0, z: 0 });
+            const state = game.advance({
+                dt: 0,
+                x: 0,
+                z: 0,
+                inputElapsed: data.inputElapsed,
+                clearAttack: data.clearAttack,
+            });
             const take = preview.step(data.dt);
             self.postMessage({
                 ...state,

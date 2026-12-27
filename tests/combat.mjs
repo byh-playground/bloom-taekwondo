@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
-import { ATTACKS, createPoise, damageFor, POISE_MAX } from '../src/dojang/combat.js';
+import {
+    ATTACKS,
+    ATTACK_BUFFER_SECONDS,
+    AttackBuffer,
+    createPoise,
+    damageFor,
+    POISE_MAX,
+} from '../src/dojang/combat.js';
 import { READY } from '../src/rig.js';
+import { InputTiming } from '../src/dojang/input-timing.js';
 import { createDojang } from '../src/dojang/simulation.js';
 await READY;
 const light = damageFor('light', 5),
@@ -21,18 +29,191 @@ assert.equal(meter.snapshot().value, light);
 meter.tick(2);
 assert.ok(meter.snapshot().value < light);
 
+const command = (kind = 'light') => ({ kind, target: { x: 0.328, y: 1.29, z: 0 } });
+const tick = 1 / 120;
+const step = (g, attack = null, extra = {}) => g.advance({ dt: tick, x: 0, z: 0, attack, ...extra });
+
+// UI and simulation share the same one-slot rule, including transit age.
+const slot = new AttackBuffer();
+slot.put(command('light'), 0);
+slot.put(command('heavy'), 0.05);
+const forwarded = slot.take(0.1);
+assert.equal(forwarded.kind, 'heavy');
+assert.equal(slot.take(0.1), null);
+slot.put(forwarded, 1);
+assert.equal(slot.peek(1.09).kind, 'heavy');
+assert.equal(slot.peek(1.101), null);
+slot.put(command(), 2);
+assert.equal(slot.peek(2 + ATTACK_BUFFER_SECONDS + tick), null);
+slot.put({ ...command(), age: 0.16 }, 3);
+assert.equal(slot.peek(3), null);
+
+// Repeated clicks early in the first kick cannot survive until recovery.
+for (const mode of ['practice', 'match']) {
+    const game = createDojang({ mode });
+    try {
+        let f = step(game, command());
+        for (let i = 0; i < 12; i++) f = step(game, command(i % 2 ? 'heavy' : 'light'));
+        assert.ok(f.queued);
+        for (let i = 0; i < 240; i++) f = step(game);
+        assert.equal(f.last.id, 1, mode + ': burst must not autoplay');
+        assert.equal(f.phase, 0);
+        assert.equal(f.queued, false);
+        assert.equal(f.combo, '');
+    } finally {
+        game.free();
+    }
+}
+// Explicitly deliver several commands without advancing physics. The latest
+// one wins, and no additional command remains after it starts.
+{
+    const game = createDojang();
+    try {
+        const target = { x: 0.328, y: 1.29, z: 0 };
+        for (const kind of ['light', 'heavy', 'light', 'heavy']) {
+            game.advance({ dt: 0, x: 0, z: 0, attack: { kind, target } });
+        }
+        let f = step(game);
+        assert.equal(f.last.kind, 'heavy');
+        for (let i = 0; i < 160; i++) f = step(game);
+        assert.equal(f.last.id, 1);
+        assert.equal(f.queued, false);
+    } finally {
+        game.free();
+    }
+}
+// An expired intent is discarded despite physics catch-up capping.
+// Explicit cancellation covers pause, blur and reset coordination.
+for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0 } }]) {
+    const game = createDojang();
+    try {
+        step(game, command());
+        const pending = step(game, command('heavy'));
+        assert.ok(pending.queued);
+        let f = step(game, null, extra);
+        assert.equal(f.queued, false);
+        for (let i = 0; i < 720; i++) f = step(game);
+        assert.equal(f.last.id, 1);
+        assert.equal(f.queued, false);
+    } finally {
+        game.free();
+    }
+}
+{
+    const game = createDojang();
+    try {
+        const f = step(game, { ...command(), age: 0.16 });
+        assert.equal(f.last, null);
+        assert.equal(f.queued, false);
+    } finally {
+        game.free();
+    }
+}
+// The production send clock identity holds across arbitrary valid delay
+// changes, including a shorter next delay. Reset starts a fresh timing epoch.
+{
+    const timing = new InputTiming();
+    let sentBefore = null,
+        consumedBefore = null;
+    for (const [sentAtMs, consumedAtMs] of [
+        [1000, 1020],
+        [1040, 1140],
+        [1150, 1155],
+        [1170, 1195],
+    ]) {
+        const dt = sentBefore === null ? 0.016 : (sentAtMs - sentBefore) / 1000;
+        const frame = timing.consume({ dt, sentAtMs, attack: { ...command(), age: 0.02 } }, consumedAtMs);
+        const expected = consumedBefore === null ? dt : (consumedAtMs - consumedBefore) / 1000;
+        assert.ok(Math.abs(frame.inputElapsed - expected) < 1e-9);
+        assert.ok(Math.abs(frame.attack.age - (0.02 + (consumedAtMs - sentAtMs) / 1000)) < 1e-9);
+        sentBefore = sentAtMs;
+        consumedBefore = consumedAtMs;
+    }
+    timing.reset();
+    assert.equal(timing.consume({ dt: 0.016, sentAtMs: 2000 }, 2100).inputElapsed, 0.016);
+}
+// A valid late follow-up that spent 90ms in transport must not expire
+// again on the next 95ms send-to-send frame, received only 5ms later.
+{
+    const game = createDojang();
+    const timing = new InputTiming();
+    try {
+        let f = step(game, command());
+        for (let i = 0; i < 120 && f.phase < 0.85; i++) f = step(game);
+        assert.ok(f.phase >= 0.85);
+        f = game.advance(timing.consume({ dt: 0, x: 0, z: 0, attack: command('heavy'), sentAtMs: 1000 }, 1090));
+        assert.ok(f.queued);
+        f = game.advance(timing.consume({ dt: 0.095, x: 0, z: 0, sentAtMs: 1095 }, 1095));
+        assert.equal(f.last.id, 2);
+        assert.equal(f.last.kind, 'heavy');
+        assert.equal(f.queued, false);
+    } finally {
+        game.free();
+    }
+}
+// Conversely, a delayed non-attack frame must age the previous command by
+// the actual worker interval, even if its physics/send interval was short.
+{
+    const game = createDojang();
+    const timing = new InputTiming();
+    try {
+        step(game, command());
+        let f = game.advance(timing.consume({ dt: 0, x: 0, z: 0, attack: command('heavy'), sentAtMs: 1000 }, 1000));
+        assert.ok(f.queued);
+        f = game.advance(timing.consume({ dt: 0.01, x: 0, z: 0, sentAtMs: 1010 }, 1170));
+        assert.equal(f.queued, false);
+        for (let i = 0; i < 240; i++) f = step(game);
+        assert.equal(f.last.id, 1);
+    } finally {
+        game.free();
+    }
+}
+// Ordinary sparring contact clears the buffered follow-up even when the
+// posture meter has not broken and the active kick is still completing.
+{
+    const game = createDojang({ mode: 'match' });
+    try {
+        let f,
+            hit = false;
+        for (let i = 0; i < 500; i++) {
+            const before = f;
+            f = step(game, i >= 375 ? { kind: 'light', target: { x: 4, y: 1.29, z: 0 } } : null);
+            if (before && f.match.playerHealth < before.match.playerHealth) {
+                assert.ok(before.queued);
+                assert.equal(f.recovery, '');
+                assert.ok(f.phase > 0);
+                assert.equal(f.queued, false);
+                hit = true;
+                break;
+            }
+        }
+        assert.ok(hit);
+        const id = f.last.id;
+        for (let i = 0; i < 120; i++) f = step(game);
+        assert.equal(f.last.id, id);
+        assert.equal(f.queued, false);
+    } finally {
+        game.free();
+    }
+}
 const sequences = ['평강', '평강강', '평평강', '평평강강', '평평평강강', '강평강평', '강강', '평평평평'];
 for (const chain of sequences) {
     const game = createDojang();
     try {
-        const attacks = [...chain].map((letter) => ({
-            kind: letter === '평' ? 'light' : 'heavy',
-            target: { x: 0.328, y: letter === '평' ? 1.29 : 1.65, z: 0 },
-        }));
         const seen = [];
-        let f;
-        for (let i = 0; i < 600; i++) {
-            f = game.advance({ dt: 1 / 120, x: 0, z: 0, attacks: i === 0 ? attacks : [] });
+        let f,
+            sent = 0;
+        for (let i = 0; i < 800; i++) {
+            // Simulate deliberate new clicks near recovery, not a preloaded list.
+            let attack = null;
+            if (sent < chain.length && (!f || (f.last?.id === sent && (f.phase >= 0.85 || !f.phase)))) {
+                const letter = chain[sent++];
+                attack = {
+                    kind: letter === '평' ? 'light' : 'heavy',
+                    target: { x: 0.328, y: letter === '평' ? 1.29 : 1.65, z: 0 },
+                };
+            }
+            f = step(game, attack);
             if (f.last && f.last.id > seen.length) seen.push(f.last.kind === 'light' ? '평' : '강');
             if (seen.length === chain.length && !f.phase) break;
         }
@@ -54,7 +235,7 @@ for (const kind of ['light', 'heavy']) {
                 dt: 1 / 120,
                 x: 0,
                 z: 0,
-                attacks: i === 0 ? [{ kind, target: { x: 0.328, y: 1.29, z: 0 } }] : [],
+                attack: i === 0 ? command(kind) : null,
             });
             if (f.hits) hitTick ??= i;
             if (f.last && !f.phase) {

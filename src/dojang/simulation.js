@@ -1,4 +1,4 @@
-import { ATTACKS, MOVE_SPEED, COMBO_WINDOW, BUFFER_LIMIT, createPoise, damageFor, strikeRate } from './combat.js';
+import { ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, createPoise, damageFor, strikeRate } from './combat.js';
 import { createRecovery } from './recovery.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
@@ -123,7 +123,7 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
     }
     function cancelAction() {
         action = null;
-        buffer.length = 0;
+        buffer.clear();
         combo = '';
         previousKick = null;
         jump = 0;
@@ -133,6 +133,7 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
         ROOT.y = 0;
     }
     function receiveImpact(hit, knockout, force = false) {
+        buffer.clear();
         if (RECOVERY.mode && !knockout) return;
         const broken = poise.hit(hit.damage, knockout || force);
         const scale = broken ? 1 : ATTACKS[hit.kind].impulse;
@@ -153,8 +154,9 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
             RECOVERY.impact(knockout);
         }
     }
+    const buffer = new AttackBuffer();
     let action = null,
-        buffer = [],
+        inputClock = 0,
         yaw = facing,
         gait = 0,
         clock = 0,
@@ -290,12 +292,12 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
         risk = LIMIT(Math.max(FX[2], FZ[2]), 0, 1);
         if (
             !RECOVERY.mode &&
-            buffer.length &&
+            buffer.peek(inputClock) &&
             (!action || (action.phase > action.clip.contact + 0.12 && ready > 0.5)) &&
             risk < 0.45
         ) {
             action = null;
-            begin(buffer.shift());
+            begin(buffer.take(inputClock));
         }
         const SPEED = action ? (ROOT.y > 0 ? 1.65 : 0.95) : MOVE_SPEED;
         const WANT = ASSIST ?? V(input.x, 0, input.z).clampLength(0, 1).multiplyScalar(SPEED);
@@ -562,21 +564,14 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
         return hit;
     }
     function queue(input) {
+        if (input.clearAttack || RECOVERY.mode) buffer.clear();
         if (RECOVERY.mode) return;
-        if (input.jump) {
-            jump = 0.12;
-        }
-        const commands = input.attacks ?? (input.target ? [{ kind: 'light', target: input.target }] : []);
-        for (const command of commands) {
-            if (buffer.length >= BUFFER_LIMIT) break;
-            if (
-                !Object.hasOwn(ATTACKS, command.kind) ||
-                !command.target ||
-                !['x', 'y', 'z'].every((axis) => Number.isFinite(command.target[axis]))
-            )
-                continue;
-            buffer.push({ kind: command.kind, target: { ...command.target } });
-        }
+        if (input.jump) jump = 0.12;
+        buffer.put(input.attack ?? (input.target ? { kind: 'light', target: input.target } : null), inputClock);
+    }
+    function advanceInputTime(seconds) {
+        inputClock += seconds;
+        buffer.expire(inputClock);
     }
     function snapshot() {
         return {
@@ -585,7 +580,7 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
             parts: BODIES.map((b) => [b.translation(), b.rotation()]),
             phase: action?.phase ?? 0,
             hits,
-            queued: buffer.length > 0,
+            queued: Boolean(buffer.peek(inputClock)),
             combo,
             poise: poise.snapshot(),
             recovery: RECOVERY.mode,
@@ -601,6 +596,7 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
     const contactTarget = { body: BODIES[1], pads: [BODIES[1].collider(0), BODIES[2].collider(0)] };
     return {
         queue,
+        advanceInputTime,
         receiveImpact,
         injectImpact(push) {
             if (RECOVERY.mode || !Number.isFinite(push.x) || !Number.isFinite(push.z)) return;
@@ -714,12 +710,10 @@ export function createDojang({ pace, mode = 'practice' } = {}) {
             distance <= 1.22
         ) {
             nextAttack = elapsed + MATCH.attackInterval;
-            input.attacks = [
-                {
-                    kind: ++aiStrike % 3 === 0 ? 'heavy' : 'light',
-                    target: V().copy(fighter.target().body.translation()).addScaledVector(direction, -0.14),
-                },
-            ];
+            input.attack = {
+                kind: ++aiStrike % 3 === 0 ? 'heavy' : 'light',
+                target: V().copy(fighter.target().body.translation()).addScaledVector(direction, -0.14),
+            };
         }
         return input;
     }
@@ -744,9 +738,15 @@ export function createDojang({ pace, mode = 'practice' } = {}) {
     }
     function advance(input) {
         if (phase === 'result') return snapshot();
+        const dt = Math.max(0, input.dt);
+        const stepTime = Math.min(0.1, dt);
+        // Real player input expires on the Worker consumption clock, before
+        // catch-up physics. Deterministic direct runs and AI retain their dt.
+        fighter.advanceInputTime(Math.max(0, input.inputElapsed ?? dt));
+        opponent?.advanceInputTime(dt);
         if (phase === 'fighting') fighter.queue(input);
         if (bag && input.push) pendingPush = input.push;
-        remaining += Math.min(0.1, Math.max(0, input.dt));
+        remaining += stepTime;
         while (remaining >= DT && phase !== 'result') {
             remaining -= DT;
             const a = fighter.prepare(phase === 'fighting' ? input : neutral);
