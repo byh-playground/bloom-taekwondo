@@ -7,141 +7,195 @@ const RISE = createMotionNetwork(DATA.stand, 3, 4);
 const V = () => new Vector3();
 const CLIP = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
-export function createRecovery(root, velocity, bodies, floor, pace = PACE, hz) {
-    if (!pace) throw Error('기상 정책 누락');
-    const LIMBS = [];
-    let groundedTicks = 0,
-        progress = 0,
-        age = 0,
-        mode = '',
-        rise = null,
-        down = false;
-    function enter(next) {
-        mode = next;
-        if (!next) down = false;
-        age = 0;
-        rise = null;
+export class Recovery {
+    #root;
+    #velocity;
+    #bodies;
+    #floor;
+    #pace;
+    #hz;
+    #LIMBS;
+    #groundedTicks;
+    #progress;
+    #age;
+    #mode;
+    #rise;
+    #down;
+    constructor(root, velocity, bodies, floor, pace = PACE, hz) {
+        this.#root = root;
+        this.#velocity = velocity;
+        this.#bodies = bodies;
+        this.#floor = floor;
+        this.#pace = pace;
+        this.#hz = hz;
+        if (!this.#pace) throw Error('기상 정책 누락');
+        this.#LIMBS = [];
+        this.#groundedTicks = 0;
+        this.#progress = 0;
+        this.#age = 0;
+        this.#mode = '';
+        this.#rise = null;
+        this.#down = false;
     }
-    function passive() {
-        return mode === 'impact' || mode === 'fall' || mode === 'ko';
+    #enter(next) {
+        this.#mode = next;
+        if (!next) this.#down = false;
+        this.#age = 0;
+        this.#rise = null;
     }
-    function impact(ko = false) {
-        groundedTicks = 0;
-        down = false;
-        enter(ko ? 'ko' : 'impact');
+    passive() {
+        return this.#mode === 'impact' || this.#mode === 'fall' || this.#mode === 'ko';
     }
-    function observation(p) {
-        const HIP = bodies[0].translation(),
-            TOP = bodies[1].translation();
+    impact(ko = false) {
+        this.#groundedTicks = 0;
+        this.#down = false;
+        this.#enter(ko ? 'ko' : 'impact');
+    }
+    #observation(p) {
+        const HIP = this.#bodies[0].translation(),
+            TOP = this.#bodies[1].translation();
         return [
             p,
             HIP.y,
             Math.hypot(TOP.x - HIP.x, TOP.z - HIP.z) / 0.24,
-            Math.min(4, Math.abs(bodies[0].linvel().y)),
-            Math.min(12, V().copy(bodies[1].angvel()).length()),
-            Math.min(bodies[5].translation().y, bodies[8].translation().y),
+            Math.min(4, Math.abs(this.#bodies[0].linvel().y)),
+            Math.min(12, V().copy(this.#bodies[1].angvel()).length()),
+            Math.min(this.#bodies[5].translation().y, this.#bodies[8].translation().y),
         ];
     }
-    function update() {
-        age++;
-        if (!mode) {
+    update() {
+        this.#age++;
+        if (!this.#mode) {
             return null;
         }
-        if (passive()) {
-            const HIP = bodies[0].translation(),
-                CHEST = bodies[1].translation();
-            root.set(HIP.x, 0, HIP.z);
-            velocity.y = 0;
+        if (this.passive()) {
+            const HIP = this.#bodies[0].translation(),
+                CHEST = this.#bodies[1].translation();
+            this.#root.set(HIP.x, 0, HIP.z);
+            this.#velocity.y = 0;
             if (
                 HIP.y < 0.38 &&
                 CHEST.y < 0.43 &&
-                [0, 1, 2].some((i) => floor.contactCollider(bodies[i].collider(0), 0.005))
+                [0, 1, 2].some((i) => this.#floor.contactCollider(this.#bodies[i].collider(0), 0.005))
             ) {
-                down = true;
-                groundedTicks++;
+                this.#down = true;
+                this.#groundedTicks++;
             }
-            if (mode === 'impact') {
+            if (this.#mode === 'impact') {
                 const upright = CHEST.y - HIP.y > 0.18 && HIP.y > 0.69;
-                const slow = V().copy(bodies[0].linvel()).length() < 0.85;
-                if (down || (age > 22 && !upright) || age > 100) {
-                    enter('fall');
-                } else if (age > 28 && upright && slow) {
-                    enter('settle');
+                const slow = V().copy(this.#bodies[0].linvel()).length() < 0.85;
+                if (this.#down || (this.#age > 22 && !upright) || this.#age > 100) {
+                    this.#enter('fall');
+                } else if (this.#age > 28 && upright && slow) {
+                    this.#enter('settle');
                 }
             }
-            const [READY] = pace(observation(0));
+            const [READY] = this.#pace(this.#observation(0));
             if (
-                mode === 'fall' &&
-                down &&
-                groundedTicks >= 0.95 * hz &&
+                this.#mode === 'fall' &&
+                this.#down &&
+                this.#groundedTicks >= 0.95 * this.#hz &&
                 HIP.y < 0.38 &&
-                Math.abs(bodies[0].linvel().y) < 1.5 &&
+                Math.abs(this.#bodies[0].linvel().y) < 1.5 &&
                 READY > 0.56
             ) {
-                progress = 0;
-                LIMBS.length = 0;
-                for (const B of bodies) {
-                    LIMBS.push({ center: V().copy(B.translation()), rotation: new Quaternion().copy(B.rotation()) });
+                this.#progress = 0;
+                this.#LIMBS.length = 0;
+                for (const B of this.#bodies) {
+                    this.#LIMBS.push({
+                        center: V().copy(B.translation()),
+                        rotation: new Quaternion().copy(B.rotation()),
+                    });
                 }
-                enter('rise');
+                this.#enter('rise');
             }
-        } else if (mode === 'rise') {
-            const [, RATE] = pace(observation(progress));
-            progress = CLIP(progress + CLIP(RATE, 0.58, 1.3) / (1.65 * hz));
-            const P = progress;
-            const HIP = bodies[0].translation(),
-                CHEST = bodies[1].translation();
-            rise = RISE([P, CLIP(HIP.y), CLIP(Math.hypot(CHEST.x - HIP.x, CHEST.z - HIP.z) / 0.24)]);
+        } else if (this.#mode === 'rise') {
+            const [, RATE] = this.#pace(this.#observation(this.#progress));
+            this.#progress = CLIP(this.#progress + CLIP(RATE, 0.58, 1.3) / (1.65 * this.#hz));
+            const P = this.#progress;
+            const HIP = this.#bodies[0].translation(),
+                CHEST = this.#bodies[1].translation();
+            this.#rise = RISE([P, CLIP(HIP.y), CLIP(Math.hypot(CHEST.x - HIP.x, CHEST.z - HIP.z) / 0.24)]);
             if (P >= 1 && HIP.y > 0.87) {
-                enter('settle');
+                this.#enter('settle');
             }
-        } else if (mode === 'settle') {
-            const HIP = bodies[0].translation(),
-                CHEST = bodies[1].translation();
-            if (age >= 6 && HIP.y > 0.86 && CHEST.y > 1.05 && Math.hypot(HIP.x - root.x, HIP.z - root.z) < 0.1) {
-                enter('');
+        } else if (this.#mode === 'settle') {
+            const HIP = this.#bodies[0].translation(),
+                CHEST = this.#bodies[1].translation();
+            if (
+                this.#age >= 6 &&
+                HIP.y > 0.86 &&
+                CHEST.y > 1.05 &&
+                Math.hypot(HIP.x - this.#root.x, HIP.z - this.#root.z) < 0.1
+            ) {
+                this.#enter('');
             }
         }
         return V();
     }
-    function adjust(parts) {
-        if (mode !== 'rise') {
+    adjust(parts) {
+        if (this.#mode !== 'rise') {
             return;
         }
-        const GAIN = progress * progress * (3 - 2 * progress);
+        const GAIN = this.#progress * this.#progress * (3 - 2 * this.#progress);
         for (const [I, P] of parts.entries()) {
-            P.center.lerp(LIMBS[I].center, 1 - GAIN);
-            P.rotation.slerp(LIMBS[I].rotation, 1 - GAIN);
+            P.center.lerp(this.#LIMBS[I].center, 1 - GAIN);
+            P.rotation.slerp(this.#LIMBS[I].rotation, 1 - GAIN);
         }
     }
-    function coast() {
+    coast() {
         // Passive articulated fall. Remove servo drive, damp residual spin without teleporting.
-        for (const B of bodies) {
+        for (const B of this.#bodies) {
             const L = V().copy(B.linvel());
             B.applyImpulse(L.multiplyScalar(-0.017 * B.mass()), true);
             B.setAngvel(V().copy(B.angvel()).multiplyScalar(0.977), true);
         }
     }
-    return {
-        impact,
-        passive,
-        update,
-        adjust,
-        coast,
-        get mode() {
-            return mode;
-        },
-        get down() {
-            return down;
-        },
-        get footOffset() {
-            return rise ? rise[2] : 0;
-        },
-        get lean() {
-            return rise ? rise[1] : 0;
-        },
-        get lowering() {
-            return rise ? 0.944 - CLIP(rise[0], 0.18, 0.944) : 0;
-        },
-    };
+    rebind(next) {
+        this.#floor = next;
+    }
+    capture() {
+        return {
+            groundedTicks: this.#groundedTicks,
+            progress: this.#progress,
+            age: this.#age,
+            mode: this.#mode,
+            rise: this.#rise,
+            down: this.#down,
+            limbs: this.#LIMBS.map((l) => [l.center.toArray(), l.rotation.toArray()]),
+        };
+    }
+    load(d) {
+        ({
+            groundedTicks: this.#groundedTicks,
+            progress: this.#progress,
+            age: this.#age,
+            mode: this.#mode,
+            rise: this.#rise,
+            down: this.#down,
+        } = d);
+        this.#LIMBS.splice(
+            0,
+            Infinity,
+            ...d.limbs.map(([p, q]) => ({ center: V().fromArray(p), rotation: new Quaternion().fromArray(q) })),
+        );
+    }
+    get mode() {
+        return this.#mode;
+    }
+    get down() {
+        return this.#down;
+    }
+    get footOffset() {
+        return this.#rise ? this.#rise[2] : 0;
+    }
+    get lean() {
+        return this.#rise ? this.#rise[1] : 0;
+    }
+    get lowering() {
+        return this.#rise ? 0.944 - CLIP(this.#rise[0], 0.18, 0.944) : 0;
+    }
+}
+export function createRecovery(...args) {
+    return new Recovery(...args);
 }

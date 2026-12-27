@@ -943,6 +943,10 @@
                     transition: none;
                 }
             }
+            body[data-seat] #pause,
+            body[data-seat] #reset {
+                display: none;
+            }
         </style>
     </head>
     <body data-screen="main">
@@ -958,10 +962,13 @@
                     <button class="primary action-button" id="match-start" type="button" disabled>
                         겨루기 시작 <span aria-hidden="true">▶</span>
                     </button>
+                    <button class="secondary action-button" id="online-start" type="button">온라인 1대1</button>
                     <button class="secondary action-button" id="practice-start" type="button" disabled>
                         자유 연습
                     </button>
                 </div>
+                <div aria-live="polite" id="online-status"></div>
+                <button id="online-cancel" type="button" hidden>매칭 취소</button>
                 <span id="version"></span>
                 <p id="menu-error" hidden>
                     도장을 불러오지 못했습니다. <button id="reload" type="button">다시 시도</button>

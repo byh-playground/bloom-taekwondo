@@ -1,3 +1,5 @@
+import { PeerPoseView } from './online-pose.js';
+import { OnlineDuel } from './online-room.js';
 import { AttackBuffer } from './combat.js';
 import { createScene } from './scene.js';
 import { createNavigation } from '../../sdk/navigation.js';
@@ -39,6 +41,37 @@ const attacks = new AttackBuffer();
 const KEYS = new Set(),
     STICK = { x: 0, z: 0, id: null };
 const screen = () => document.body.dataset.screen;
+let guestView;
+const online = new OnlineDuel(
+    (status) => {
+        const labels = {
+            search: '매칭 중…',
+            waiting: '상대를 기다리는 중…',
+            pair: '도장 연결 중…',
+            disconnected: '상대와 연결이 끊겼습니다.',
+            failed: '연결하지 못했습니다. 다시 시도해 주세요.',
+        };
+        ID('online-status').textContent = labels[status] ?? '';
+        ID('online-cancel').hidden = !['search', 'waiting', 'pair'].includes(status);
+        if (status === 'disconnected' && screen() !== 'main') navigation.navigate({ screen: 'main' });
+        ID('online-start').disabled = !!online.pending;
+    },
+    () => {
+        guestView = new PeerPoseView();
+        navigation.navigate({ screen: 'match' });
+        ID('online-cancel').hidden = true;
+        document.body.dataset.seat = online.guest ? 'red' : 'blue';
+        ID('restart-match').textContent = '다시 매칭';
+        ID('mode-title').textContent = online.guest ? '온라인 · 홍' : '온라인 · 청';
+    },
+    (frame) => {
+        guestView.capture(frame, performance.now());
+        CANVAS.dataset.netTick = frame.net.tick;
+        CANVAS.dataset.netConfirmed = frame.net.confirmed;
+        CANVAS.dataset.netRollbacks = frame.net.rollbacks;
+        paintFrame(frame);
+    },
+);
 const inGame = () => screen() !== 'main';
 // 경기 종료 연출(ending) 중에도 Worker는 계속 물리를 진행한다.
 const ending = () => state?.match?.phase === 'ending';
@@ -88,6 +121,7 @@ function updateModal() {
     CANVAS.tabIndex = inGame() && !blocked ? 0 : -1;
 }
 function pause(on) {
+    if (online.active) return;
     if (!inGame() || ending() || result()) return;
     clear();
     paused = on;
@@ -102,7 +136,11 @@ function requestFrame(command) {
     if (pending || failed) return false;
     // 이전 경기에서 아직 이동 중인 응답은 새 경기의 상태가 아니다.
     pending = { epoch };
-    SIM.postMessage({ mode: screen() === 'match' ? 'match' : 'practice', ...command, reset });
+    SIM.postMessage({
+        mode: screen() === 'match' ? (online.active ? 'online' : 'match') : 'practice',
+        ...command,
+        reset,
+    });
     reset = false;
     return true;
 }
@@ -164,6 +202,11 @@ function startPreview() {
 }
 function activate(mode) {
     preview.stop();
+    if (mode === 'main' && online.pending) online.leave();
+    if (!online.active) {
+        delete document.body.dataset.seat;
+        ID('restart-match').textContent = '다시 겨루기';
+    }
     epoch++;
     state = null;
     failed = false;
@@ -245,11 +288,26 @@ const goHome = () => {
 for (const id of ['home', 'pause-home', 'result-home']) ID(id).onclick = goHome;
 for (const id of ['reset', 'pause-restart', 'restart-match']) {
     ID(id).onclick = () => {
+        if (online.active) {
+            if (result()) {
+                navigation.navigate({ screen: 'main' });
+                online.join(version ?? '0.4.0');
+            }
+            return;
+        }
         if (inGame() && !ending()) activate(screen());
     };
 }
-ID('match-start').onclick = () => navigation.navigate({ screen: 'match' });
-ID('practice-start').onclick = () => navigation.navigate({ screen: 'practice' });
+ID('online-start').onclick = () => online.join(version ?? '0.4.0');
+ID('online-cancel').onclick = () => online.leave();
+ID('match-start').onclick = () => {
+    online.leave();
+    navigation.navigate({ screen: 'match' });
+};
+ID('practice-start').onclick = () => {
+    online.leave();
+    navigation.navigate({ screen: 'practice' });
+};
 ID('pause').onclick = () => pause(!paused);
 ID('resume').onclick = () => pause(false);
 ID('reload').onclick = () => location.reload();
@@ -263,7 +321,8 @@ document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
         preview.pause();
         stamp = 0;
-        if (inGame()) pause(true);
+        if (online.active) online.leave('disconnected');
+        else if (inGame()) pause(true);
     } else {
         startPreview();
     }
@@ -483,6 +542,10 @@ SIM.onmessage = ({ data: f }) => {
         fail(f.error);
         return;
     }
+    if (online.active) return;
+    paintFrame(f);
+};
+function paintFrame(f) {
     const previousMatchPhase = state?.match?.phase;
     // Clear click intent that arrived while the Worker was resolving a hit.
     if (f.recovery || (state?.match && f.match?.playerHealth < state.match.playerHealth)) {
@@ -491,7 +554,7 @@ SIM.onmessage = ({ data: f }) => {
     state = f;
     // Deliver a fresh click waiting for the Worker before potentially expensive paint.
     if (active() && attacks.peek(performance.now() / 1000)) submitFrame();
-    SCENE.paint(f);
+    if (!online.active) SCENE.paint(f);
     if (!inGame()) return;
     // 처리 중 이미 끝난 경기가 있었다면 일시정지 오버레이 대신 결과를 표시한다.
     if (f.match) displayMatch(f.match, previousMatchPhase);
@@ -569,26 +632,25 @@ SIM.onmessage = ({ data: f }) => {
         f.combo ?? '',
         broke ? 'break' : HIT ? 'hit' : '',
     );
-};
+}
 function submitFrame() {
-    if (!canStep() || pending) return;
+    if (!canStep() || (pending && !online.active)) return;
     // Both edge-triggered dispatch and RAF share the same elapsed clock.
     const now = performance.now();
     const acceptsInput = active();
     const attack = acceptsInput ? attacks.peek(now / 1000) : null;
-    if (
-        requestFrame({
-            x: acceptsInput ? Number(KEYS.has('KeyD')) - Number(KEYS.has('KeyA')) + STICK.x : 0,
-            z: acceptsInput ? Number(KEYS.has('KeyS')) - Number(KEYS.has('KeyW')) + STICK.z : 0,
-            show: acceptsInput && show,
-            push: acceptsInput ? push : null,
-            jump: acceptsInput && jump,
-            clearAttack,
-            attack,
-            sentAtMs: performance.timeOrigin + now,
-            dt: stamp && !reset ? (now - stamp) / 1000 : 1 / 60,
-        })
-    ) {
+    const command = {
+        x: acceptsInput ? Number(KEYS.has('KeyD')) - Number(KEYS.has('KeyA')) + STICK.x : 0,
+        z: acceptsInput ? Number(KEYS.has('KeyS')) - Number(KEYS.has('KeyW')) + STICK.z : 0,
+        show: acceptsInput && show,
+        push: acceptsInput ? push : null,
+        jump: acceptsInput && jump,
+        clearAttack,
+        attack,
+        sentAtMs: performance.timeOrigin + now,
+        dt: stamp && !reset ? (now - stamp) / 1000 : 1 / 60,
+    };
+    if (online.active ? online.sendInput(command) : requestFrame(command)) {
         push = null;
         show = false;
         stamp = now;
@@ -600,5 +662,9 @@ function submitFrame() {
 function loop() {
     requestAnimationFrame(loop);
     submitFrame();
+    if (online.active) {
+        const pose = guestView.sample(performance.now());
+        if (pose) SCENE.paint(pose);
+    }
 }
 requestAnimationFrame(loop);
