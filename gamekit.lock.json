@@ -8,6 +8,8 @@
         "motion-matching": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/motion-matching.js",
         "browser-loader": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/browser-loader.js",
         "navigation": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/navigation.js",
-        "scenario": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/scenario.js"
+        "scenario": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/scenario.js",
+        "transport": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/transport.js",
+        "interpolation": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/interpolation.js"
     }
 }

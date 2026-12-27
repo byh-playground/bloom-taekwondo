@@ -11,7 +11,9 @@
         "browser-loader.js": "2a9ad0639e3a0eb1a13d9a46f31467281bbb33ffb3be025151279f36852045ed",
         "browser-build.mjs": "f9956035f57acd96e9df4af19487e93d3189faa1906289bc43be1d0f3f92b9b3",
         "navigation.js": "89d5bdaa88775e87891e59ad02f3ba4005f3bec0739a224ea6994eb32cfcc5c6",
-        "scenario.js": "396e41ccff13b09cf4405985a05ad68a8dce198f1541ce196a58a1e917a4640d"
+        "scenario.js": "396e41ccff13b09cf4405985a05ad68a8dce198f1541ce196a58a1e917a4640d",
+        "transport.js": "47e23087f4171e1b12e43cba0fb0abc961fd169f5114f9adacdd6865f7b7aa5f",
+        "interpolation.js": "a84598c3af4dcf6452e101cf182f989ecedd65ee0c311c9ec103ea0b6da17e7f"
     },
     "trainerSource": "8c3f14210b0dc86134c4af61e304f4a4800a7421",
     "tag": "v0.82.0"

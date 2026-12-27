@@ -35,7 +35,11 @@ self.onmessage = async ({ data }) => {
         if (data.show && mode === 'practice') {
             preview = demonstration(count++);
         }
-        data = timing.consume(data, performance.timeOrigin + performance.now());
+        const consumed = performance.timeOrigin + performance.now();
+        if (data.remote?.attack && Number.isFinite(data.sentAtMs)) {
+            data.remote.attack.age += Math.max(0, consumed - data.sentAtMs) / 1000;
+        }
+        data = timing.consume(data, consumed);
         if (preview) {
             const state = game.advance({
                 dt: 0,

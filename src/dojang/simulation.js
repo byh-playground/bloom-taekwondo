@@ -639,7 +639,8 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
 
 /** Practice keeps its original bag; both match athletes use the same physical contact rule. */
 export function createDojang({ pace, mode = 'practice' } = {}) {
-    const duel = mode === 'match';
+    const online = mode === 'online';
+    const duel = online || mode === 'match';
     const { world, floor } = createWorld();
     let bag, pad, opponent, practiceTarget;
     const bagPoise = createPoise();
@@ -743,7 +744,8 @@ export function createDojang({ pace, mode = 'practice' } = {}) {
         // Real player input expires on the Worker consumption clock, before
         // catch-up physics. Deterministic direct runs and AI retain their dt.
         fighter.advanceInputTime(Math.max(0, input.inputElapsed ?? dt));
-        opponent?.advanceInputTime(dt);
+        opponent?.advanceInputTime(online ? Math.max(0, input.inputElapsed ?? dt) : dt);
+        if (online && phase === 'fighting') opponent.queue(input.remote ?? neutral);
         if (phase === 'fighting') fighter.queue(input);
         if (bag && input.push) pendingPush = input.push;
         remaining += stepTime;
@@ -752,8 +754,8 @@ export function createDojang({ pace, mode = 'practice' } = {}) {
             const a = fighter.prepare(phase === 'fighting' ? input : neutral);
             let b;
             if (duel) {
-                const command = phase === 'fighting' ? opponentInput() : neutral;
-                opponent.queue(command);
+                const command = phase === 'fighting' ? (online ? (input.remote ?? neutral) : opponentInput()) : neutral;
+                if (!online) opponent.queue(command);
                 b = opponent.prepare(command);
             }
             if (bag)
