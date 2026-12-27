@@ -33,16 +33,33 @@ try {
                         body: await readFile('site/' + p),
                     });
                 });
-            await c.addInitScript(() => {
-                const Native = window.RTCPeerConnection;
-                window.__duelPeers = [];
-                window.RTCPeerConnection = class extends Native {
-                    constructor(...args) {
-                        super(...args);
-                        window.__duelPeers.push(this);
+            await c.addInitScript(
+                ({ delay }) => {
+                    if (delay > 0) {
+                        const send = RTCDataChannel.prototype.send;
+                        RTCDataChannel.prototype.send = function (data) {
+                            const bytes =
+                                data instanceof ArrayBuffer
+                                    ? data.slice(0)
+                                    : ArrayBuffer.isView(data)
+                                      ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()
+                                      : data;
+                            setTimeout(() => {
+                                if (this.readyState === 'open') send.call(this, bytes);
+                            }, delay);
+                        };
                     }
-                };
-            });
+                    const Native = window.RTCPeerConnection;
+                    window.__duelPeers = [];
+                    window.RTCPeerConnection = class extends Native {
+                        constructor(...args) {
+                            super(...args);
+                            window.__duelPeers.push(this);
+                        }
+                    };
+                },
+                { delay: Number(process.env.DUEL_ONEWAY_MS ?? 0) },
+            );
             const p = await c.newPage();
             p.on('pageerror', (e) => {
                 errors.push(e.message);
@@ -87,12 +104,16 @@ try {
     };
     const firstSend = performance.now();
     await strike(desktop, false);
+    await desktop.waitForFunction(() => +document.querySelector('canvas').dataset.phase > 0);
+    const desktopMotion = performance.now() - firstSend;
     await desktop.waitForFunction(() => +document.querySelector('canvas').dataset.opponentHealth < 100);
     await touch.waitForFunction(() => +document.querySelector('canvas').dataset.playerHealth < 100);
     const firstReceipt = performance.now() - firstSend;
     await touch.waitForTimeout(2000);
     const secondSend = performance.now();
     await strike(touch, true);
+    await touch.waitForFunction(() => +document.querySelector('canvas').dataset.phase > 0);
+    const touchMotion = performance.now() - secondSend;
     await touch.waitForFunction(() => +document.querySelector('canvas').dataset.opponentHealth < 100);
     await desktop.waitForFunction(() => +document.querySelector('canvas').dataset.playerHealth < 100);
     const secondReceipt = performance.now() - secondSend;
@@ -101,6 +122,7 @@ try {
         firstReceipt,
         secondReceipt,
     );
+    console.log('press-to-local-animation-visible (includes Playwright)', { desktopMotion, touchMotion });
     const metrics = await desktop.evaluate(async () => {
         const pc = window.__duelPeers.find((p) => p.connectionState === 'connected');
         if (!pc) return null;
@@ -120,7 +142,7 @@ try {
     console.log(
         'paired seats and score',
         seats,
-        scored.map((s) => [s.playerHealth, s.opponentHealth, s.lastId]),
+        scored.map((s) => [s.playerHealth, s.opponentHealth, s.lastId, s.netTick, s.netConfirmed, s.netRollbacks]),
     );
     assert.equal(scored[0].playerHealth, scored[1].opponentHealth);
     assert.equal(scored[1].playerHealth, scored[0].opponentHealth);

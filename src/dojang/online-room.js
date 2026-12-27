@@ -31,6 +31,10 @@ export class OnlineDuel {
         const request = (this.#request = new AbortController());
         this.#status('search');
         try {
+            const source =
+                globalThis.__duelSource ??
+                (globalThis.__lazyDuelSource ? (await import('./duel-source.js')).default : null);
+            if (this.#request !== request) return;
             const { room, matchId } = await connectOneToOneMatch({
                 url: OnlineDuel.url,
                 gameCode: 'taekwondo',
@@ -56,7 +60,7 @@ export class OnlineDuel {
             });
             await room.opened;
             if (this.#room !== room) return;
-            const src = globalThis.__duelSource,
+            const src = source,
                 url = src
                     ? URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))
                     : './src/dojang/duel-worker.js';

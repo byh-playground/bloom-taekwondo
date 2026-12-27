@@ -7,6 +7,7 @@ const bundle = async (file, define = {}, inject = []) => {
         bundle: true,
         minify: true,
         format: 'iife',
+        external: ['./duel-source.js'],
         target: 'es2022',
         write: false,
         define,
@@ -51,8 +52,19 @@ for (const [file, sum] of Object.entries(lock.sha256)) {
 const outDir = 'site';
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir);
-await writeFile('site/entry.js', main);
+// Online physics has different deterministic math: fetch its verified chunk only when matchmaking starts.
+const entry = await bundle('dojo.js', {
+    'globalThis.__motionLabSource': JSON.stringify(worker),
+    'globalThis.__duelSource': 'null',
+    'globalThis.__lazyDuelSource': 'true',
+});
+await writeFile('site/entry.js', entry);
+await writeFile('site/duel-source.js', 'export default ' + JSON.stringify(duel) + ';');
 await writeFile('site/index.html', html.replace('./src/dojang/dojo.js', './entry.js'));
 await stageBrowserRelease({ outDir });
 await rm('site/entry.js');
+await rm('site/duel-source.js');
 await verifyBrowserRelease({ outDir });
+const release = JSON.parse(await readFile('site/gamekit-release.json', 'utf8'));
+if (!Object.keys(release.files).some((k) => !release.preloads.includes(k)))
+    throw Error('Online-only Worker was eagerly bundled with the home screen');
