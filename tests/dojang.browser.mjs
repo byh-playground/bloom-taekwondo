@@ -159,13 +159,29 @@ try {
             await PAGE.keyboard.press('r');
             await PAGE.waitForSelector('canvas[data-x][data-jumps="0"]');
             await PAGE.waitForFunction(() => document.querySelector('#hits').textContent === '00');
+            // Space plus one aimed click describes one airborne maneuver.
+            // Keep the reset stance stable while those genuine DOM inputs
+            // arrive; software-rendering time must not select a jump phase.
+            await PAGE.clock.pauseAt(new Date((await PAGE.evaluate(() => Date.now())) + 1000));
             await PAGE.keyboard.press('Space');
             await PAGE.mouse.click(561, 232);
-            await PAGE.waitForFunction(
-                () =>
-                    document.querySelector('#hits').textContent === '01' &&
-                    document.querySelector('#result').textContent.includes('공중'),
-            );
+            let airContact = false;
+            for (let i = 0; i < 120 && !airContact; i++) {
+                await PAGE.clock.runFor(17);
+                await PAGE.waitForTimeout(25);
+                airContact = await PAGE.evaluate(
+                    () =>
+                        document.querySelector('#hits').textContent === '01' &&
+                        document.querySelector('#result').textContent.includes('공중'),
+                );
+            }
+            const airState = await PAGE.evaluate(() => ({
+                ...document.querySelector('canvas').dataset,
+                hits: document.querySelector('#hits').textContent,
+                action: document.querySelector('#result').textContent,
+            }));
+            await PAGE.clock.resume();
+            assert.ok(airContact, JSON.stringify(airState));
         } else {
             await PAGE.locator('#jump').tap();
         }
