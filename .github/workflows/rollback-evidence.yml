@@ -12,6 +12,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
       - uses: actions/setup-node@v4
         with: {node-version: 24}
       - run: npm ci --no-audit --no-fund
@@ -19,3 +20,7 @@ jobs:
       - run: node tests/rollback-ci.mjs
       - run: node tests/duel-rollback.mjs
       - run: node tests/duel-input.mjs
+      - if: github.event_name == 'pull_request'
+        run: node tests/duel-parity.mjs "${{ github.event.pull_request.base.sha }}"
+      - if: github.ref == 'refs/heads/spike/physical-duel-rollback'
+        run: node tests/duel-parity.mjs f03eaa3a07ac2c687df57bf7c1c7efcb1f5489d3 --online

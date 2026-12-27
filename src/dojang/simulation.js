@@ -1,5 +1,5 @@
-import { ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, createPoise, damageFor, strikeRate } from './combat.js';
-import { createRecovery } from './recovery.js';
+import { ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, damageFor, strikeRate } from './combat.js';
+import { Recovery } from './recovery.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
 import { createLatentMatcher, createMotionNetwork, createMotionController } from '../../sdk/motion-matching.js';
@@ -174,10 +174,10 @@ class Fighter {
             P.rotation.premultiply(startRotation);
         }
         this.#BODIES = createRig(this.#WORLD, START, true, groups);
-        this.#RECOVERY = createRecovery(this.#ROOT, this.#VELOCITY, this.#BODIES, this.#FLOOR, this.#pace, HZ);
+        this.#RECOVERY = new Recovery(this.#ROOT, this.#VELOCITY, this.#BODIES, this.#FLOOR, this.#pace, HZ);
         this.#MASS = this.#BODIES.reduce((sum, body) => sum + body.mass(), 0);
         this.#airborne = false;
-        this.#poise = createPoise();
+        this.#poise = new Poise();
         this.#combo = '';
         this.#comboUntil = 0;
         this.#previousKick = null;
@@ -834,7 +834,7 @@ export class Dojang {
         this.#online = mode === 'online';
         this.#duel = this.#online || mode === 'match';
         ({ world: this.#world, floor: this.#floor } = createWorld());
-        this.#bagPoise = createPoise();
+        this.#bagPoise = new Poise();
         if (!this.#duel) {
             this.#bag = this.#world.createRigidBody(
                 RAPIER.RigidBodyDesc.dynamic()

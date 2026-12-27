@@ -90,42 +90,48 @@ export function damageFor(kind, speed) {
     return Math.round(profile.damage + Math.min(8, Math.max(0, speed)) * profile.bonus);
 }
 
-export function createPoise() {
-    let value = 0,
-        quiet = 0,
-        broken = false;
-    return {
-        capture() {
-            return [value, quiet, broken];
-        },
-        load(data) {
-            [value, quiet, broken] = data;
-        },
-        hit(damage, force = false) {
-            if (broken && !force) return false;
-            quiet = 0;
-            value = Math.min(POISE_MAX, value + damage);
-            broken = force || value >= POISE_MAX;
-            if (broken) value = POISE_MAX;
-            return broken;
-        },
-        tick(dt, recovering = false) {
-            quiet += dt;
-            if (recovering) return;
-            if (broken && quiet >= 1.2) {
-                value = 0;
-                broken = false;
-            } else if (!broken && quiet > POISE_DELAY) {
-                value = Math.max(0, value - dt * POISE_DECAY);
-            }
-        },
-        restored() {
-            value = 0;
-            broken = false;
-            quiet = 0;
-        },
-        snapshot() {
-            return { value, max: POISE_MAX, broken };
-        },
-    };
+export class Poise {
+    #value;
+    #quiet;
+    #broken;
+    constructor() {
+        this.#value = 0;
+        this.#quiet = 0;
+        this.#broken = false;
+    }
+    capture() {
+        return [this.#value, this.#quiet, this.#broken];
+    }
+    load(data) {
+        [this.#value, this.#quiet, this.#broken] = data;
+    }
+    hit(damage, force = false) {
+        if (this.#broken && !force) return false;
+        this.#quiet = 0;
+        this.#value = Math.min(POISE_MAX, this.#value + damage);
+        this.#broken = force || this.#value >= POISE_MAX;
+        if (this.#broken) this.#value = POISE_MAX;
+        return this.#broken;
+    }
+    tick(dt, recovering = false) {
+        this.#quiet += dt;
+        if (recovering) return;
+        if (this.#broken && this.#quiet >= 1.2) {
+            this.#value = 0;
+            this.#broken = false;
+        } else if (!this.#broken && this.#quiet > POISE_DELAY) {
+            this.#value = Math.max(0, this.#value - dt * POISE_DECAY);
+        }
+    }
+    restored() {
+        this.#value = 0;
+        this.#broken = false;
+        this.#quiet = 0;
+    }
+    snapshot() {
+        return { value: this.#value, max: POISE_MAX, broken: this.#broken };
+    }
+}
+export function createPoise(...args) {
+    return new Poise(...args);
 }
