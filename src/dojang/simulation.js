@@ -381,13 +381,13 @@ class Fighter {
         }
         const SPEED = this.#action ? (this.#ROOT.y > 0 ? 1.65 : 0.95) : MOVE_SPEED;
         const WANT = ASSIST ?? V(input.x, 0, input.z).clampLength(0, 1).multiplyScalar(SPEED);
-        function accelerate(error) {
+        const accelerate = (error) => {
             if (Math.abs(error) < 0.01) {
                 return error;
             }
             const DV = DRIVE([error, Number(this.#ROOT.y > 0), 0, RUN, SUPPORT])[0];
             return LIMIT(DV, Math.min(0, error), Math.max(0, error));
-        }
+        };
         this.#VELOCITY.x += accelerate(WANT.x - this.#VELOCITY.x);
         this.#VELOCITY.z += accelerate(WANT.z - this.#VELOCITY.z);
         const BAG_POS = V().copy(BAG.translation());
@@ -484,12 +484,12 @@ class Fighter {
             // Predict retained world offset directly. The previous output is the next memory.
             const GOAL = STANCE.clone().applyQuaternion(ROT).add(ORIGIN);
             const DELTA = (this.#PLANTS[INDEX] ?? GOAL).clone().sub(GOAL);
-            function retain(d) {
+            const retain = (d) => {
                 const Q = [CONTACT, RUN, this.#ROOT.y, BLEND, LIMIT(d, -0.24, 0.24)];
                 const POS = PLANT(Q)[0];
                 Q[4] *= -1;
                 return (POS - PLANT(Q)[0]) / 16;
-            }
+            };
             const HOLD = V(retain(DELTA.x), 0, retain(DELTA.z));
             this.#PLANTS[INDEX] = GOAL.add(HOLD);
             STANCE.add(HOLD.applyQuaternion(LOCAL));
