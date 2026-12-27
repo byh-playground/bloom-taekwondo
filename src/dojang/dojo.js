@@ -61,6 +61,7 @@ const online = new OnlineDuel(
         navigation.navigate({ screen: 'match' });
         ID('online-cancel').hidden = true;
         document.body.dataset.seat = online.guest ? 'red' : 'blue';
+        ID('restart-match').textContent = '다시 매칭';
         ID('mode-title').textContent = online.guest ? '온라인 · 홍' : '온라인 · 청';
     },
     (frame) => {
@@ -199,7 +200,10 @@ function startPreview() {
 function activate(mode) {
     preview.stop();
     if (mode === 'main' && online.pending) online.leave();
-    if (!online.active) delete document.body.dataset.seat;
+    if (!online.active) {
+        delete document.body.dataset.seat;
+        ID('restart-match').textContent = '다시 겨루기';
+    }
     epoch++;
     state = null;
     failed = false;

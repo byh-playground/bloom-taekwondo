@@ -15,6 +15,8 @@ const msg = {
     attack: { kind: 'light', age: 0.012, target: { x: 0, y: 1.2, z: 0 } },
 };
 seat.record(2, 1000);
+assert.equal(seat.accept({ ...msg, attack: { ...msg.attack, age: -0.02 } }, 1090), false);
+assert.equal(seat.accept({ ...msg, attack: { ...msg.attack, target: { x: 4000, y: 1, z: 0 } } }, 1090), false);
 assert.equal(seat.accept({ ...msg, anchor: 11 }, 1090), false);
 assert.ok(seat.accept(msg, 1090));
 assert.equal(seat.accept(msg, 1091), false);
@@ -45,6 +47,8 @@ try {
         decoded = DuelFrame.unpack(raw);
     assert.equal(decoded.seq, 14);
     assert.ok(OnlineDuel.validFrame(decoded.f));
+    assert.equal(OnlineDuel.validFrame({ ...decoded.f, parts: [] }), false);
+    assert.equal(OnlineDuel.validFrame({ ...decoded.f, match: { ...decoded.f.match, playerHealth: 101 } }), false);
     const guest = OnlineDuel.forGuest(decoded.f);
     assert.equal(guest.match.playerHealth, f.match.opponentHealth);
     assert.deepEqual(guest.root, f.opponent.root);

@@ -29,6 +29,16 @@ export class RemoteSeat {
             !Number.isFinite(msg.z)
         )
             return false;
+        if (
+            msg.attack &&
+            (!Number.isFinite(msg.attack.age) ||
+                msg.attack.age < 0 ||
+                !['light', 'heavy'].includes(msg.attack.kind) ||
+                !['x', 'y', 'z'].every(
+                    (axis) => Number.isFinite(msg.attack.target?.[axis]) && Math.abs(msg.attack.target[axis]) <= 128,
+                ))
+        )
+            return false;
         const ageMs = now - at - msg.offset;
         if (ageMs < -2 || ageMs > 250) return false;
         this.#seq = msg.seq;
@@ -47,6 +57,7 @@ export class RemoteSeat {
     }
     read(now) {
         const lost = now - this.#seen > 250;
+        if (lost) this.#attacks.clear();
         const result = {
             x: lost ? 0 : this.#x,
             z: lost ? 0 : this.#z,
@@ -66,6 +77,7 @@ export class OnlineDuel {
     #request;
     #room;
     #timer;
+    #terminal;
     #status;
     #start;
     #receive;
@@ -120,6 +132,13 @@ export class OnlineDuel {
             if (this.#room !== room) return;
             const began = performance.now();
             this.#timer = setInterval(() => {
+                if (this.#terminal) {
+                    if (performance.now() - this.#terminal.at > 3000) {
+                        this.leave('disconnected');
+                        return;
+                    }
+                    this.#room?.app.send(this.#terminal.bytes);
+                }
                 if (this.#active) return;
                 if (performance.now() - began > 12000) {
                     this.leave('disconnected');
@@ -151,6 +170,14 @@ export class OnlineDuel {
             this.leave('disconnected');
             return;
         }
+        if (!this.guest && m.t === 'received' && this.#terminal?.seq === m.seq) {
+            this.#terminal = null;
+            return;
+        }
+        if (this.guest && m.t === 'state' && m.seq === this.#anchor && m.f?.match?.phase === 'result') {
+            this.#send({ t: 'received', seq: m.seq });
+            return;
+        }
         if (!this.guest && m.t === 'ready' && !this.#active) {
             this.#active = true;
             this.#start();
@@ -173,6 +200,7 @@ export class OnlineDuel {
                 this.#active = true;
                 this.#start();
             }
+            if (m.f.match.phase === 'result') this.#send({ t: 'received', seq: m.seq });
             this.#receive(OnlineDuel.forGuest(m.f));
         }
     }
@@ -182,16 +210,31 @@ export class OnlineDuel {
             b.root.length === 3 &&
             b.root.every(Number.isFinite) &&
             Array.isArray(b.parts) &&
-            b.parts.length > 0 &&
-            b.parts.length <= 64 &&
+            b.parts.length === 15 &&
+            ['x', 'y', 'z'].every((k) => Number.isFinite(b.bag?.[k])) &&
+            Number.isFinite(b.clock) &&
             b.parts.every(
                 (p) =>
                     Array.isArray(p) &&
                     p.length === 2 &&
                     [p[0]?.x, p[0]?.y, p[0]?.z, p[1]?.x, p[1]?.y, p[1]?.z, p[1]?.w].every(Number.isFinite),
             );
+        const m = f?.match;
         return (
-            !!f?.match && body(f) && body(f.opponent) && Number.isFinite(f.match.remaining) && Number.isFinite(f.clock)
+            !!m &&
+            body(f) &&
+            body(f.opponent) &&
+            Number.isFinite(m.maxHealth) &&
+            m.maxHealth > 0 &&
+            Number.isFinite(m.duration) &&
+            m.duration > 0 &&
+            [m.playerHealth, m.opponentHealth].every((h) => Number.isFinite(h) && h >= 0 && h <= m.maxHealth) &&
+            Number.isFinite(m.remaining) &&
+            m.remaining >= 0 &&
+            m.remaining <= m.duration &&
+            ['fighting', 'ending', 'result'].includes(m.phase) &&
+            (m.phase === 'result' ? ['player', 'opponent', 'draw'].includes(m.winner) : m.winner === null) &&
+            (m.phase === 'fighting' ? m.reason === null : ['time', 'ko'].includes(m.reason))
         );
     }
     static forGuest(f) {
@@ -217,7 +260,9 @@ export class OnlineDuel {
         this.#lastFrame = now;
         const seq = ++this.#seq;
         this.#remote.record(seq, now);
-        this.#room.app.send(DuelFrame.pack(seq, f));
+        const bytes = DuelFrame.pack(seq, f);
+        if (f.match.phase === 'result') this.#terminal = { bytes, seq, at: now };
+        this.#room.app.send(bytes);
     }
     sendInput(c, now) {
         if (!this.#active || !this.guest || !this.#anchor || this.#room.app.bufferedAmount > 4096) return false;
@@ -243,6 +288,7 @@ export class OnlineDuel {
             request = this.#request;
         this.#room = this.#request = null;
         clearInterval(this.#timer);
+        this.#terminal = null;
         if (room && !room.closed) {
             try {
                 room.app.send(OnlineDuel.#encoder.encode('{"t":"quit"}'));
