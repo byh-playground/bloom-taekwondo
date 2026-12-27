@@ -95,11 +95,16 @@ try {
         assert.ok(Math.abs(f.root[0] - f.parts[0][0].x) < 1e-6 && Math.abs(f.root[2] - f.parts[0][0].z) < 1e-6);
         if (!impact && f.match.opponentHealth < previous.match.opponentHealth) {
             assert.ok(f.last.impulse > 0);
+            assert.equal(f.opponent.poise.broken, false);
+            assert.ok(f.opponent.poise.value > 0);
             impact = f.opponent.root;
         }
         if (impact && !recovered) {
             displaced = Math.max(displaced, Math.hypot(f.opponent.root[0] - impact[0], f.opponent.root[2] - impact[2]));
-            if (f.opponent.groundedFall) downAt ??= f.clock;
+            if (f.opponent.groundedFall) {
+                assert.ok(f.opponent.poise.broken || f.opponent.recovery === 'rise');
+                downAt ??= f.clock;
+            }
             if (f.opponent.recovery === 'rise') riseAt ??= f.clock;
             recovered = downAt !== null && !f.opponent.recovery;
             if (recovered) {

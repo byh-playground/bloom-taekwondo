@@ -764,6 +764,185 @@
                     top: max(77px, calc(env(safe-area-inset-top) + 67px));
                 }
             }
+            /* 자세 붕괴치는 체력과 함께 읽되, 연습에서도 같은 미터를 사용한다. */
+            .poise-caption {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 4px;
+                font-size: 10px;
+                color: #d7e3f1;
+                margin: 5px 1px 2px;
+                line-height: 1.2;
+            }
+            .poise-caption b {
+                font-variant-numeric: tabular-nums;
+                color: #ffd572;
+                white-space: nowrap;
+            }
+            .opponent-gauge .poise-caption {
+                flex-direction: row-reverse;
+            }
+            .poise-track {
+                height: 8px;
+                position: relative;
+                overflow: hidden;
+                border-radius: 4px;
+                background: #071621;
+                border: 1px solid #d7e3f150;
+            }
+            .poise-fill {
+                position: absolute;
+                inset: 0;
+                background: #ffca58;
+                transform: scaleX(0);
+                transform-origin: left;
+                transition: transform 100ms ease-out;
+            }
+            .opponent-gauge .poise-fill {
+                transform-origin: right;
+            }
+            .poise-track[data-broken='true'] {
+                border-color: #ffdfab;
+                box-shadow: 0 0 6px #ff9853c9;
+            }
+            .poise-track[data-broken='true'] .poise-fill {
+                background: #f36d47;
+            }
+            body[data-screen='practice'] #match-hud {
+                top: max(84px, calc(env(safe-area-inset-top) + 70px));
+                left: 50%;
+                right: auto;
+                width: min(400px, calc(100vw - 212px));
+                transform: translateX(-50%);
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 7px;
+            }
+            body[data-screen='practice'] #match-hud .match-clock,
+            body[data-screen='practice'] #match-hud .gauge-caption,
+            body[data-screen='practice'] #match-hud .health-track {
+                display: none;
+            }
+            body[data-screen='practice'] #match-hud .fighter-gauge {
+                padding: 7px 8px 8px;
+            }
+            body[data-screen='practice'] #match-hud .poise-caption {
+                margin-top: 0;
+            }
+            body[data-screen='practice'] #result {
+                top: max(132px, calc(env(safe-area-inset-top) + 118px));
+                left: 50%;
+            }
+            body[data-screen='match'] header {
+                top: max(108px, calc(env(safe-area-inset-top) + 98px));
+            }
+            body[data-screen='match'] #result,
+            #finish-call {
+                top: max(114px, calc(env(safe-area-inset-top) + 104px));
+            }
+            #result {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 8px;
+                flex-wrap: wrap;
+            }
+            #combo {
+                padding: 3px 7px;
+                border-radius: 7px;
+                background: #ffda71;
+                color: #14253b;
+                font-size: 15px;
+                font-weight: 950;
+                letter-spacing: 0.06em;
+            }
+            #result[data-kind='hit'] #combo {
+                background: #14253b;
+                color: #ffda71;
+            }
+            #result[data-kind='break'] {
+                background: #bc4739;
+                color: #fff8df;
+            }
+            #aim[data-kind='heavy'] {
+                border-color: #ff9b72;
+            }
+            #aim[data-kind='heavy']:before {
+                background: #f36d47;
+            }
+            .touch-actions {
+                display: flex;
+                gap: 8px;
+                align-items: center;
+            }
+            #attack-heavy {
+                width: 76px;
+                height: 76px;
+                border-radius: 50%;
+                color: #192640;
+                background: #ff9c75;
+            }
+            #attack-heavy:active {
+                background: #ffc3a6;
+            }
+            @media (max-width: 690px) {
+                body[data-screen='practice'] #match-hud {
+                    width: min(400px, calc(100vw - 192px));
+                    top: max(74px, calc(env(safe-area-inset-top) + 64px));
+                }
+            }
+            @media (max-width: 530px) {
+                body[data-screen='match'] header {
+                    top: max(100px, calc(env(safe-area-inset-top) + 90px));
+                }
+                body[data-screen='match'] #result,
+                #finish-call {
+                    top: max(151px, calc(env(safe-area-inset-top) + 141px));
+                }
+                #touch > span {
+                    display: none;
+                }
+                #jump,
+                #attack-heavy {
+                    width: 68px;
+                    height: 68px;
+                }
+            }
+            @media (max-width: 390px) {
+                #stick {
+                    width: 88px;
+                    height: 88px;
+                }
+                #jump,
+                #attack-heavy {
+                    width: 62px;
+                    height: 62px;
+                    font-size: 13px;
+                }
+            }
+            @media (max-height: 490px) {
+                body[data-screen='match'] header {
+                    top: max(91px, calc(env(safe-area-inset-top) + 81px));
+                }
+                body[data-screen='match'] #result,
+                #finish-call {
+                    top: max(98px, calc(env(safe-area-inset-top) + 88px));
+                }
+                .poise-caption {
+                    margin-top: 3px;
+                }
+                #jump,
+                #attack-heavy {
+                    width: 62px;
+                    height: 62px;
+                    font-size: 13px;
+                }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .poise-fill {
+                    transition: none;
+                }
+            }
         </style>
     </head>
     <body data-screen="main">
@@ -816,11 +995,18 @@
                 </button>
             </nav>
         </header>
-        <div id="match-hud" hidden aria-label="겨루기 체력과 남은 시간">
+        <div id="match-hud" hidden aria-label="전투 상태">
             <div class="fighter-gauge player-gauge">
                 <div class="gauge-caption"><span>나</span><b id="player-health">—</b></div>
                 <div class="health-track" id="player-health-meter" role="progressbar" aria-label="내 체력">
                     <div class="health-fill" id="player-health-fill"></div>
+                </div>
+                <div class="poise-caption">
+                    <span id="player-poise-label">내 강인도</span>
+                    <b id="player-poise-value">—</b>
+                </div>
+                <div class="poise-track" id="player-poise-meter" role="progressbar" aria-label="내 강인도 누적">
+                    <div class="poise-fill" id="player-poise-fill"></div>
                 </div>
             </div>
             <div class="match-clock">
@@ -831,22 +1017,36 @@
                 <div class="health-track" id="opponent-health-meter" role="progressbar" aria-label="상대 체력">
                     <div class="health-fill" id="opponent-health-fill"></div>
                 </div>
+                <div class="poise-caption">
+                    <span id="target-poise-label">대상 강인도</span>
+                    <b id="target-poise-value">—</b>
+                </div>
+                <div class="poise-track" id="target-poise-meter" role="progressbar" aria-label="대상 강인도 누적">
+                    <div class="poise-fill" id="target-poise-fill"></div>
+                </div>
             </div>
         </div>
         <div id="finish-call" role="status" hidden></div>
-        <div id="result" aria-live="polite">도장 준비 중…</div>
+        <div id="result" aria-live="polite">
+            <span id="action-label">도장 준비 중…</span>
+            <b id="combo" hidden></b>
+        </div>
         <div id="cue" hidden><span>차고 싶은 곳을 눌러봐!</span></div>
         <div id="aim" hidden></div>
         <button id="push" title="네 방향에서 차례로 밀기 (Q)" aria-label="외부 충격 주기">Q · 충격</button>
-        <button id="heavy" title="강한 충격 (E)" aria-label="강한 충격 주기">E · 강타</button>
+        <button id="heavy" title="강제 다운 훈련 (E)" aria-label="강제 다운 훈련">E · 다운</button>
         <button id="show" title="누를 때마다 다른 발차기 시범">동작 시범</button>
         <footer>
             <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동</span><span><kbd>SPACE</kbd> 점프</span
-            ><span><i class="mouse"></i> 클릭으로 발차기</span>
+            ><span><i class="mouse"></i> 좌클릭 평타 · 우클릭 강타</span>
         </footer>
         <div id="touch">
             <div id="stick"><i></i></div>
-            <span>탭으로 발차기</span><button id="jump">점프</button>
+            <span>탭 평타</span>
+            <div class="touch-actions">
+                <button id="jump">점프</button>
+                <button id="attack-heavy" type="button" aria-label="강타 · 대상 자동 조준">강타</button>
+            </div>
         </div>
         <div class="overlay" id="pause-panel" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
             <div class="dialog">

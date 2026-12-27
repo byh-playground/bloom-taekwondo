@@ -103,22 +103,18 @@ try {
         assert.equal(await PAGE.locator('#push').isVisible(), false);
         assert.equal(await PAGE.locator('#player-health').textContent(), '100');
         assert.equal(await PAGE.locator('#opponent-health').textContent(), '100');
-        const [x, y, ...origin] = await opening.evaluate((el) => [
-            Number(el.dataset.opponentX),
-            Number(el.dataset.opponentY),
-            Number(el.dataset.opponentRootX),
-            Number(el.dataset.opponentRootZ),
-        ]);
+        const [x, y] = await opening.evaluate((el) => [Number(el.dataset.opponentX), Number(el.dataset.opponentY)]);
         if (MOBILE) await PAGE.touchscreen.tap(x, y);
         else await PAGE.mouse.click(x, y);
         await PAGE.clock.resume();
         await PAGE.waitForFunction(() => Number(document.querySelector('#opponent-health').textContent) < 100);
-        await PAGE.waitForSelector('canvas[data-opponent-down="true"]');
-        const displacement = await PAGE.locator('canvas').evaluate(
-            (el, [ox, oz]) => Math.hypot(Number(el.dataset.opponentRootX) - ox, Number(el.dataset.opponentRootZ) - oz),
-            origin,
-        );
-        assert.ok(displacement > 0.2, 'actual pelvis displacement: ' + displacement);
+        const firstPoise = Number(await opening.getAttribute('data-target-poise'));
+        assert.ok(firstPoise > 0 && firstPoise < 32);
+        assert.equal(await opening.getAttribute('data-target-poise-broken'), 'false');
+        if (MOBILE) await PAGE.locator('#attack-heavy').tap();
+        else await PAGE.mouse.click(x, y, { button: 'right' });
+        await PAGE.waitForSelector('canvas[data-last-kind="heavy"]');
+        assert.equal(await PAGE.locator('#combo').isVisible(), true);
         await press('#pause');
         await PAGE.waitForTimeout(100);
         const time = await PAGE.locator('#match-time').textContent();
@@ -129,11 +125,9 @@ try {
         await press('#reset');
         await PAGE.waitForSelector('canvas[data-player-health="100"][data-opponent-health="100"]');
         if (!MOBILE) {
-            await PAGE.waitForSelector('canvas[data-match-phase="ending"]', { timeout: 90_000 });
-            assert.equal(await PAGE.locator('#player-health').textContent(), '0');
-            assert.equal(await PAGE.locator('#match-result').isVisible(), false);
+            await PAGE.waitForSelector('#match-result:not([hidden])', { timeout: 120_000 });
             await PAGE.waitForSelector('#match-result:not([hidden])');
-            assert.equal(await PAGE.locator('#final-player-health').textContent(), '0');
+            assert.ok(Number(await PAGE.locator('#final-player-health').textContent()) < 100);
             assert.equal(await PAGE.locator('#final-opponent-health').textContent(), '100');
             await press('#restart-match');
             await PAGE.waitForSelector('canvas[data-player-health="100"][data-opponent-health="100"]');
