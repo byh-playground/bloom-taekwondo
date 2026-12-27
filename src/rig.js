@@ -172,8 +172,10 @@ export function createRig(world, start, both = false, groups) {
     }));
     return createMotionRig({ world, rig: RIG, rapier: RAPIER, three: THREE }).bodies;
 }
-export function driveRig(bodies, goals, residual, axis) {
+export function driveRig(bodies, goals, residual, axis, options) {
+    const total = V();
     driveMotionRig(bodies, goals, {
+        ...options,
         adjust(i, control) {
             if (i === 1 && !axis) {
                 control.z *= 0.12;
@@ -186,6 +188,8 @@ export function driveRig(bodies, goals, residual, axis) {
                     control.z += FORCE;
                 }
             }
+            if (options) total.add(control);
         },
     });
+    return total;
 }

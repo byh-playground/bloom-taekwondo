@@ -29,13 +29,14 @@ export function createRecovery(root, velocity, bodies, floor, pace = PACE) {
         approach = false;
     function enter(next) {
         mode = next;
+        if (!next) down = false;
         age = 0;
         transfer = null;
         rise = null;
     }
     function observe(delta) {
         // Use only measured changes of system momentum, including ground reactions.
-        if (mode === 'fall') {
+        if (passive()) {
             return false;
         }
         if (!ticks && delta.length() > 30) {
@@ -68,6 +69,15 @@ export function createRecovery(root, velocity, bodies, floor, pace = PACE) {
         down = false;
         enter(FALL > 0.5 ? 'fall' : 'step');
         return true;
+    }
+    function passive() {
+        return mode === 'impact' || mode === 'fall' || mode === 'ko';
+    }
+    function impact(ko = false) {
+        ticks = 0;
+        approach = false;
+        down = false;
+        enter(ko ? 'ko' : 'impact');
     }
     function observation(p) {
         const HIP = bodies[0].translation(),
@@ -118,7 +128,7 @@ export function createRecovery(root, velocity, bodies, floor, pace = PACE) {
             if (P >= 1 && root.y === 0) {
                 enter('settle');
             }
-        } else if (mode === 'fall') {
+        } else if (passive()) {
             const HIP = bodies[0].translation(),
                 CHEST = bodies[1].translation();
             root.set(HIP.x, 0, HIP.z);
@@ -130,8 +140,24 @@ export function createRecovery(root, velocity, bodies, floor, pace = PACE) {
             ) {
                 down = true;
             }
+            if (mode === 'impact') {
+                const upright = CHEST.y - HIP.y > 0.18 && HIP.y > 0.69;
+                const slow = V().copy(bodies[0].linvel()).length() < 0.85;
+                if (down || (age > 22 && !upright) || age > 100) {
+                    enter('fall');
+                } else if (age > 28 && upright && slow) {
+                    enter('settle');
+                }
+            }
             const [READY] = pace(observation(0));
-            if (down && age > 64 && HIP.y < 0.38 && Math.abs(bodies[0].linvel().y) < 1.5 && READY > 0.56) {
+            if (
+                mode === 'fall' &&
+                down &&
+                age > 64 &&
+                HIP.y < 0.38 &&
+                Math.abs(bodies[0].linvel().y) < 1.5 &&
+                READY > 0.56
+            ) {
                 progress = 0;
                 LIMBS.length = 0;
                 for (const B of bodies) {
@@ -188,6 +214,8 @@ export function createRecovery(root, velocity, bodies, floor, pace = PACE) {
     }
     return {
         observe,
+        impact,
+        passive,
         update,
         foot,
         adjust,

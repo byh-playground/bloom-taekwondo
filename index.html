@@ -489,57 +489,128 @@
                 cursor: default;
                 pointer-events: none;
             }
-            #match-score {
+            /* 겨루기 체력 HUD: 실제 전투 체력을 좌우 게이지에 그대로 투영한다. */
+            body[data-screen='match'] header {
+                top: max(84px, calc(env(safe-area-inset-top) + 74px));
+                justify-content: flex-end;
+            }
+            body[data-screen='match'] header .brand {
+                display: none;
+            }
+            body[data-screen='match'] header button {
+                width: 44px;
+                height: 44px;
+                border-radius: 12px;
+            }
+            #match-hud {
                 position: fixed;
-                top: max(84px, calc(env(safe-area-inset-top) + 70px));
-                left: 50%;
-                transform: translateX(-50%);
-                display: flex;
+                top: max(12px, env(safe-area-inset-top));
+                left: max(10px, env(safe-area-inset-left));
+                right: max(10px, env(safe-area-inset-right));
+                max-width: 1100px;
+                margin: auto;
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+                gap: clamp(5px, 1vw, 12px);
                 align-items: stretch;
-                justify-content: center;
-                border-radius: 14px;
-                overflow: hidden;
-                box-shadow: 0 3px 0 #080e2440;
                 pointer-events: none;
             }
-            .competitor,
+            .fighter-gauge,
             .match-clock {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                gap: 10px;
-                padding: 8px 15px;
-                white-space: nowrap;
+                background: #11203af2;
+                border: 1px solid #fff3;
+                border-radius: 13px;
+                padding: 7px 9px 9px;
+                box-shadow: 0 3px 0 #080e2440;
+                min-width: 0;
             }
-            .competitor b,
-            .match-clock b {
-                font-size: 29px;
+            .gauge-caption {
+                display: flex;
+                justify-content: space-between;
+                align-items: baseline;
+                gap: 4px;
+                padding: 0 1px 4px;
+            }
+            .gauge-caption span {
+                font-size: 12px;
+                color: #d7e3f1;
+            }
+            .gauge-caption b {
+                font-size: clamp(13px, 2vw, 20px);
                 line-height: 1;
                 font-variant-numeric: tabular-nums;
+                color: #fff8df;
             }
-            .competitor span,
-            .match-clock span {
-                font-size: 12px;
+            .health-track {
+                height: clamp(16px, 2.3vw, 24px);
+                position: relative;
+                overflow: hidden;
+                background: #061226;
+                border: 1px solid #c9d5e540;
+                border-radius: 7px;
+                box-shadow: inset 0 2px 3px #0008;
             }
-            .player {
-                background: #2160b4;
+            .health-fill {
+                position: absolute;
+                inset: 1px;
+                border-radius: 5px;
+                transform: scaleX(0);
+                transition: transform 110ms ease-out;
             }
-            .opponent {
-                background: #ac413c;
+            .player-gauge .health-fill {
+                background: linear-gradient(180deg, #93dbff 0%, #409ce9 50%, #2160b4 100%);
+                transform-origin: left;
+            }
+            .opponent-gauge .health-fill {
+                background: linear-gradient(180deg, #ffba99 0%, #ee795a 50%, #ac413c 100%);
+                transform-origin: right;
+            }
+            .opponent-gauge .gauge-caption {
+                flex-direction: row-reverse;
             }
             .match-clock {
-                flex-direction: column;
-                gap: 4px;
-                min-width: 86px;
-                background: #11203a;
+                display: grid;
+                place-items: center;
+                align-content: center;
+                gap: 3px;
+                min-width: 66px;
+                padding: 5px 8px;
+            }
+            .match-clock span {
+                font-size: 11px;
+                letter-spacing: 0.1em;
+                color: #ffca58;
             }
             .match-clock b {
-                font-size: 20px;
+                font-size: clamp(19px, 2.8vw, 28px);
+                font-variant-numeric: tabular-nums;
+                line-height: 1;
+            }
+            #finish-call {
+                position: fixed;
+                top: max(94px, calc(env(safe-area-inset-top) + 88px));
+                left: 50%;
+                transform: translateX(-50%);
+                font-size: clamp(30px, 5vw, 54px);
+                line-height: 1;
+                font-weight: 950;
+                letter-spacing: -0.02em;
+                color: #ffda71;
+                text-shadow:
+                    0 3px 0 #11203a,
+                    0 6px 12px #11203a;
+                pointer-events: none;
+                white-space: nowrap;
             }
             body[data-screen='match'] #result {
-                top: max(155px, calc(env(safe-area-inset-top) + 145px));
+                top: max(94px, calc(env(safe-area-inset-top) + 88px));
                 left: 50%;
-                max-width: 80vw;
+                max-width: 65vw;
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .health-fill {
+                    transition: none;
+                }
             }
             .overlay {
                 position: fixed;
@@ -567,7 +638,7 @@
                 display: grid;
                 gap: 10px;
             }
-            .final-scores {
+            .final-health {
                 display: flex;
                 align-items: center;
                 justify-content: center;
@@ -575,23 +646,26 @@
                 margin: 0 0 20px;
                 font-size: 24px;
             }
-            .final-scores span:first-child b {
+            .final-health span:first-child b {
                 color: #80bfff;
             }
-            .final-scores span:last-child b {
+            .final-health span:last-child b {
                 color: #ff9a90;
             }
-            .final-scores b {
+            .final-health b {
                 font-size: 48px;
                 line-height: 1;
             }
-            @media (min-width: 740px) {
-                #match-score {
-                    top: max(18px, env(safe-area-inset-top));
-                }
-                body[data-screen='match'] #result {
-                    top: max(90px, calc(env(safe-area-inset-top) + 70px));
-                }
+            #match-result-reason {
+                color: #ffca58;
+                font-weight: 900;
+                font-size: 18px;
+                margin: -8px 0 12px;
+            }
+            .final-health-heading {
+                font-size: 12px;
+                color: #c9d5e5;
+                margin: 0 0 6px;
             }
             @media (max-width: 530px) {
                 header button {
@@ -618,11 +692,14 @@
                 .score {
                     padding: 0 8px;
                 }
-                #match-score {
-                    top: max(65px, calc(env(safe-area-inset-top) + 55px));
+                body[data-screen='match'] header {
+                    top: max(76px, calc(env(safe-area-inset-top) + 68px));
                 }
                 body[data-screen='match'] #result {
-                    top: max(142px, calc(env(safe-area-inset-top) + 132px));
+                    top: max(125px, calc(env(safe-area-inset-top) + 117px));
+                }
+                #finish-call {
+                    top: max(125px, calc(env(safe-area-inset-top) + 117px));
                 }
                 .menu-actions {
                     grid-template-columns: 1fr;
@@ -660,30 +737,31 @@
                     min-height: 44px;
                     padding: 8px;
                 }
-                .final-scores {
+                .final-health {
                     margin-bottom: 10px;
                 }
-                .final-scores b {
+                .final-health b {
                     font-size: 36px;
                 }
-                .competitor,
+                #match-result-reason {
+                    margin: -3px 0 5px;
+                    font-size: 15px;
+                }
+                .health-track {
+                    height: 16px;
+                }
+                .fighter-gauge {
+                    padding: 4px 6px 6px;
+                }
                 .match-clock {
-                    padding: 7px 10px;
-                    gap: 4px;
+                    padding: 3px 7px;
                 }
-                .competitor b {
-                    font-size: 23px;
+                body[data-screen='match'] header {
+                    top: max(68px, calc(env(safe-area-inset-top) + 58px));
                 }
-                .match-clock b {
-                    font-size: 18px;
-                }
-            }
-            @media (max-height: 490px) and (min-width: 600px) {
-                #match-score {
-                    top: 10px;
-                }
-                body[data-screen='match'] #result {
-                    top: 76px;
+                body[data-screen='match'] #result,
+                #finish-call {
+                    top: max(77px, calc(env(safe-area-inset-top) + 67px));
                 }
             }
         </style>
@@ -738,13 +816,24 @@
                 </button>
             </nav>
         </header>
-        <div id="match-score" hidden aria-label="겨루기 점수판">
-            <div class="competitor player"><span>나</span><b id="player-score">0</b></div>
-            <div class="match-clock">
-                <span id="match-goal">남은 시간</span><b id="match-time" aria-label="남은 시간">—</b>
+        <div id="match-hud" hidden aria-label="겨루기 체력과 남은 시간">
+            <div class="fighter-gauge player-gauge">
+                <div class="gauge-caption"><span>나</span><b id="player-health">—</b></div>
+                <div class="health-track" id="player-health-meter" role="progressbar" aria-label="내 체력">
+                    <div class="health-fill" id="player-health-fill"></div>
+                </div>
             </div>
-            <div class="competitor opponent"><span>상대</span><b id="opponent-score">0</b></div>
+            <div class="match-clock">
+                <span aria-hidden="true">VS</span><b id="match-time" aria-label="남은 시간">—</b>
+            </div>
+            <div class="fighter-gauge opponent-gauge">
+                <div class="gauge-caption"><span>상대</span><b id="opponent-health">—</b></div>
+                <div class="health-track" id="opponent-health-meter" role="progressbar" aria-label="상대 체력">
+                    <div class="health-fill" id="opponent-health-fill"></div>
+                </div>
+            </div>
         </div>
+        <div id="finish-call" role="status" hidden></div>
         <div id="result" aria-live="polite">도장 준비 중…</div>
         <div id="cue" hidden><span>차고 싶은 곳을 눌러봐!</span></div>
         <div id="aim" hidden></div>
@@ -779,10 +868,12 @@
         >
             <div class="dialog">
                 <h2 id="match-result-title"></h2>
-                <div class="final-scores">
-                    <span><small>나</small><b id="final-player-score">0</b></span>
+                <p id="match-result-reason"></p>
+                <p class="final-health-heading">남은 체력</p>
+                <div class="final-health">
+                    <span><small>나</small><b id="final-player-health">—</b></span>
                     <span aria-hidden="true">:</span>
-                    <span><small>상대</small><b id="final-opponent-score">0</b></span>
+                    <span><small>상대</small><b id="final-opponent-health">—</b></span>
                 </div>
                 <div class="dialog-actions">
                     <button class="primary action-button" id="restart-match" type="button">다시 겨루기</button>
