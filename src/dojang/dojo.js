@@ -37,7 +37,11 @@ const KEYS = new Set(),
     STICK = { x: 0, z: 0, id: null };
 const screen = () => document.body.dataset.screen;
 const inGame = () => screen() !== 'main';
-const active = () => inGame() && !paused && !failed && !state?.match?.winner;
+// 경기 종료 연출(ending) 중에도 Worker는 계속 물리를 진행한다.
+const ending = () => state?.match?.phase === 'ending';
+const result = () => state?.match?.phase === 'result';
+const canStep = () => inGame() && !paused && !failed && !result() && !document.hidden;
+const active = () => canStep() && !ending();
 const inPractice = () => screen() === 'practice';
 
 function clear() {
@@ -51,9 +55,10 @@ function clear() {
     target = null;
 }
 function updateModal() {
-    const ended = inGame() && !!state?.match?.winner;
-    const blocked = paused || ended;
-    ID('pause-panel').hidden = !paused || !inGame() || ended;
+    const ended = inGame() && result();
+    const closing = inGame() && ending();
+    const blocked = paused || closing || ended;
+    ID('pause-panel').hidden = !paused || !inGame() || closing || ended;
     ID('match-result').hidden = !ended;
     for (const node of [
         CANVAS,
@@ -69,7 +74,7 @@ function updateModal() {
     CANVAS.tabIndex = inGame() && !blocked ? 0 : -1;
 }
 function pause(on) {
-    if (!inGame() || state?.match?.winner) return;
+    if (!inGame() || ending() || result()) return;
     clear();
     paused = on;
     stamp = 0;
@@ -165,6 +170,16 @@ function activate(mode) {
         'phase',
         'opponentX',
         'opponentY',
+        'opponentRootX',
+        'opponentRootY',
+        'opponentRootZ',
+        'opponentRecovery',
+        'opponentDown',
+        'playerHealth',
+        'opponentHealth',
+        'maxHealth',
+        'matchPhase',
+        'matchReason',
     ]) {
         delete CANVAS.dataset[key];
     }
@@ -172,14 +187,14 @@ function activate(mode) {
     ID('mode-title').textContent = mode === 'match' ? '겨루기' : '자유 연습';
     document.title = 'BLOOM 태권도' + (mode === 'main' ? '' : ' · ' + ID('mode-title').textContent);
     CANVAS.setAttribute('aria-label', mode === 'main' ? '태권도 시연' : '태권도 ' + ID('mode-title').textContent);
-    ID('match-score').hidden = mode !== 'match';
+    ID('match-hud').hidden = mode !== 'match';
+    ID('finish-call').hidden = true;
     ID('menu-error').hidden = true;
     // A loading HUD is not an authoritative reset acknowledgement.
     ID('hits').textContent = '—';
-    ID('player-score').textContent = '—';
-    ID('opponent-score').textContent = '—';
+    displayHealth('player', null, null);
+    displayHealth('opponent', null, null);
     ID('match-time').textContent = '—';
-    ID('match-goal').textContent = '남은 시간';
     ID('cue').hidden = true;
     ID('aim').hidden = true;
     ID('icon').setAttribute('d', 'M8 5v14M16 5v14');
@@ -194,11 +209,13 @@ function activate(mode) {
         CANVAS.focus({ preventScroll: true });
     }
 }
-const goHome = () => navigation.navigate({ screen: 'main' });
+const goHome = () => {
+    if (!ending()) navigation.navigate({ screen: 'main' });
+};
 for (const id of ['home', 'pause-home', 'result-home']) ID(id).onclick = goHome;
 for (const id of ['reset', 'pause-restart', 'restart-match']) {
     ID(id).onclick = () => {
-        if (inGame()) activate(screen());
+        if (inGame() && !ending()) activate(screen());
     };
 }
 ID('match-start').onclick = () => navigation.navigate({ screen: 'match' });
@@ -215,6 +232,7 @@ window.addEventListener('blur', clear);
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
         preview.pause();
+        stamp = 0;
         if (inGame()) pause(true);
     } else {
         startPreview();
@@ -304,20 +322,58 @@ function fail(error) {
     else ID('menu-error').hidden = false;
 }
 SIM.onerror = fail;
-function displayMatch(match) {
-    ID('player-score').textContent = String(match.playerScore);
-    if (match.points) ID('match-goal').textContent = match.points + '점 선취';
-    ID('opponent-score').textContent = String(match.opponentScore);
+function displayHealth(side, health, maxHealth) {
+    const meter = ID(side + '-health-meter');
+    const fill = ID(side + '-health-fill');
+    if (health === null) {
+        ID(side + '-health').textContent = '—';
+        delete meter.dataset.health;
+        delete meter.dataset.maxHealth;
+        for (const attribute of ['aria-valuemin', 'aria-valuemax', 'aria-valuenow']) meter.removeAttribute(attribute);
+        fill.style.transform = 'scaleX(0)';
+        return;
+    }
+    if (meter.dataset.health === String(health) && meter.dataset.maxHealth === String(maxHealth)) return;
+    ID(side + '-health').textContent = String(Math.ceil(health));
+    meter.dataset.health = String(health);
+    meter.dataset.maxHealth = String(maxHealth);
+    meter.setAttribute('aria-valuemin', '0');
+    meter.setAttribute('aria-valuemax', String(maxHealth));
+    meter.setAttribute('aria-valuenow', String(health));
+    fill.style.transform = 'scaleX(' + Math.max(0, Math.min(1, health / maxHealth)) + ')';
+}
+function displayMatch(match, previousPhase) {
+    displayHealth('player', match.playerHealth, match.maxHealth);
+    displayHealth('opponent', match.opponentHealth, match.maxHealth);
     const seconds = Math.max(0, Math.ceil(match.remaining));
     ID('match-time').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-    if (!match.winner) return;
-    clear();
-    CANVAS.dataset.winner = match.winner;
-    ID('match-result-title').textContent = { player: '승리!', opponent: '패배', draw: '무승부' }[match.winner];
-    ID('final-player-score').textContent = String(match.playerScore);
-    ID('final-opponent-score').textContent = String(match.opponentScore);
+    CANVAS.dataset.playerHealth = String(match.playerHealth);
+    CANVAS.dataset.opponentHealth = String(match.opponentHealth);
+    CANVAS.dataset.maxHealth = String(match.maxHealth);
+    CANVAS.dataset.matchPhase = match.phase;
+    CANVAS.dataset.matchReason = match.reason ?? '';
+    CANVAS.dataset.winner = match.winner ?? '';
+    if (match.phase === previousPhase) return;
+    if (match.phase !== 'fighting') {
+        // 입력 처리 중 끝난 경기라 해도 종료·물리 연출은 계속하고,
+        // 일시정지 및 이전 조작을 결과 화면에 이월하지 않는다.
+        clear();
+        paused = false;
+        mark = null;
+        HUD.textContent = '';
+        ID('cue').hidden = ID('aim').hidden = true;
+    }
+    const reason = match.reason === 'ko' ? 'K.O.' : '시간 종료';
+    ID('finish-call').hidden = match.phase !== 'ending';
+    if (match.phase === 'ending') ID('finish-call').textContent = reason;
+    if (match.phase === 'result') {
+        ID('match-result-title').textContent = { player: '승리!', opponent: '패배', draw: '무승부' }[match.winner];
+        ID('match-result-reason').textContent = reason;
+        ID('final-player-health').textContent = String(Math.ceil(match.playerHealth));
+        ID('final-opponent-health').textContent = String(Math.ceil(match.opponentHealth));
+    }
     updateModal();
-    ID('restart-match').focus({ preventScroll: true });
+    if (match.phase === 'result') ID('restart-match').focus({ preventScroll: true });
 }
 SIM.onmessage = ({ data: f }) => {
     const request = pending;
@@ -330,17 +386,18 @@ SIM.onmessage = ({ data: f }) => {
         fail(f.error);
         return;
     }
+    const previousMatchPhase = state?.match?.phase;
     state = f;
     SCENE.paint(f);
     if (!inGame()) return;
     // 처리 중 이미 끝난 경기가 있었다면 일시정지 오버레이 대신 결과를 표시한다.
-    if (f.match) displayMatch(f.match);
-    if (paused && !f.match?.winner) return;
-    ID('hits').textContent = String(f.hits).padStart(2, '0');
-    ID('cue').hidden = !!f.recovery || !!f.last || !!f.match?.winner || f.clock > 5 || !!mark;
+    if (f.match) displayMatch(f.match, previousMatchPhase);
+    if (paused) return;
+    if (inPractice()) ID('hits').textContent = String(f.hits).padStart(2, '0');
+    ID('cue').hidden = !!f.recovery || !!f.last || ending() || result() || f.clock > 5 || !!mark;
     ID('cue').firstElementChild.textContent = inPractice() ? '차고 싶은 곳을 눌러봐!' : '상대를 눌러 발차기!';
-    move('cue', { ...f.bag, y: f.bag.y + (inPractice() ? 0.91 : 0.55) });
-    ID('aim').hidden = !mark || mark.end <= f.clock;
+    if (!ID('cue').hidden) move('cue', { ...f.bag, y: f.bag.y + (inPractice() ? 0.91 : 0.42) });
+    ID('aim').hidden = !mark || mark.end <= f.clock || ending() || result();
     if (!ID('aim').hidden) move('aim', mark.point);
     CANVAS.dataset.x = f.root[0].toFixed(3);
     CANVAS.dataset.z = f.root[2].toFixed(3);
@@ -356,7 +413,13 @@ SIM.onmessage = ({ data: f }) => {
         const [x, y] = SCENE.project(f.opponent.parts[1][0]);
         CANVAS.dataset.opponentX = String(x);
         CANVAS.dataset.opponentY = String(y);
+        CANVAS.dataset.opponentRootX = f.opponent.root[0].toFixed(3);
+        CANVAS.dataset.opponentRootY = f.opponent.root[1].toFixed(3);
+        CANVAS.dataset.opponentRootZ = f.opponent.root[2].toFixed(3);
+        CANVAS.dataset.opponentRecovery = f.opponent.recovery ?? '';
+        CANVAS.dataset.opponentDown = String(f.opponent.groundedFall);
     }
+    if (ending() || result()) return;
     const L = f.last;
     if (L && L.hit && announced !== L.id) {
         announced = L.id;
@@ -364,9 +427,14 @@ SIM.onmessage = ({ data: f }) => {
     }
     const HIT = L?.hit && f.clock < until;
     HUD.dataset.kind = HIT ? 'hit' : '';
-    const LABEL = { step: '받쳐 딛기', fall: '넘어짐', rise: '일어나는 중', settle: '균형 회복', close: '거리 좁히기' }[
-        f.recovery
-    ];
+    const LABEL = {
+        impact: '피격',
+        step: '받쳐 딛기',
+        fall: '넘어짐',
+        rise: '일어나는 중',
+        settle: '균형 회복',
+        close: '거리 좁히기',
+    }[f.recovery];
     CANVAS.dataset.demo = f.demo ?? '';
     if (f.demo) {
         ID('cue').hidden = true;
@@ -385,15 +453,16 @@ SIM.onmessage = ({ data: f }) => {
 };
 function loop(now) {
     requestAnimationFrame(loop);
-    if (!active() || pending) return;
+    if (!canStep() || pending) return;
+    const acceptsInput = active();
     if (
         requestFrame({
-            x: Number(KEYS.has('KeyD')) - Number(KEYS.has('KeyA')) + STICK.x,
-            z: Number(KEYS.has('KeyS')) - Number(KEYS.has('KeyW')) + STICK.z,
-            show,
-            push,
-            jump,
-            target,
+            x: acceptsInput ? Number(KEYS.has('KeyD')) - Number(KEYS.has('KeyA')) + STICK.x : 0,
+            z: acceptsInput ? Number(KEYS.has('KeyS')) - Number(KEYS.has('KeyW')) + STICK.z : 0,
+            show: acceptsInput && show,
+            push: acceptsInput ? push : null,
+            jump: acceptsInput && jump,
+            target: acceptsInput ? target : null,
             dt: stamp && !reset ? (now - stamp) / 1000 : 1 / 60,
         })
     ) {

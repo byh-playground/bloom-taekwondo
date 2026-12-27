@@ -78,51 +78,52 @@ try {
             await PAGE.mouse.click(480 + ((0.58 - (X + 0.55) * 0.66) * 600) / 4.28, 291);
             await PAGE.waitForFunction(() => document.querySelector('#hits').textContent === '01');
         }
-        // Main -> real sparring -> score -> pause/resume -> result -> retry -> home.
+        // Main -> actual collision -> health loss and physical fall -> pause/retry -> KO.
         const press = (selector) => PAGE.locator(selector)[MOBILE ? 'tap' : 'click']();
         await press('#home');
         await press('#match-start');
-        await PAGE.waitForSelector('canvas[data-x]');
-        await PAGE.waitForFunction(() => document.querySelector('#match-time').textContent !== '—');
+        await PAGE.waitForSelector('canvas[data-match-phase="fighting"][data-opponent-x]');
         assert.equal(await PAGE.locator('#show').isVisible(), false);
         assert.equal(await PAGE.locator('#push').isVisible(), false);
-        assert.equal(await PAGE.locator('#player-score').textContent(), '0');
-        for (let score = 1; score <= 3; score++) {
-            await PAGE.waitForSelector('canvas[data-phase="0"][data-opponent-x]');
-            const [x, y] = await PAGE.locator('canvas').evaluate((el) => [
-                Number(el.dataset.opponentX),
-                Number(el.dataset.opponentY),
-            ]);
-            if (MOBILE) await PAGE.touchscreen.tap(x, y);
-            else await PAGE.mouse.click(x, y);
-            console.log('match strike', MOBILE, score, x, y);
-            await PAGE.waitForFunction(
-                (value) => Number(document.querySelector('#player-score').textContent) >= value,
-                score,
-            );
-            if (score === 1) {
-                await press('#pause');
-                await PAGE.waitForTimeout(100);
-                const time = await PAGE.locator('#match-time').textContent();
-                await PAGE.waitForTimeout(1100);
-                assert.equal(await PAGE.locator('#match-time').textContent(), time);
-                await press('#resume');
-            }
-        }
-        await PAGE.waitForSelector('#match-result:not([hidden])');
-        assert.equal(await PAGE.locator('#final-player-score').textContent(), '3');
-        await press('#restart-match');
-        await PAGE.waitForSelector('canvas[data-x]');
-        assert.equal(await PAGE.locator('#player-score').textContent(), '0');
-        assert.equal(await PAGE.locator('#opponent-score').textContent(), '0');
+        assert.equal(await PAGE.locator('#player-health').textContent(), '100');
+        assert.equal(await PAGE.locator('#opponent-health').textContent(), '100');
+        const [x, y, ox, oz] = await PAGE.locator('canvas').evaluate((el) => [
+            Number(el.dataset.opponentX),
+            Number(el.dataset.opponentY),
+            Number(el.dataset.opponentRootX),
+            Number(el.dataset.opponentRootZ),
+        ]);
+        if (MOBILE) await PAGE.touchscreen.tap(x, y);
+        else await PAGE.mouse.click(x, y);
+        await PAGE.waitForFunction(() => Number(document.querySelector('#opponent-health').textContent) < 100);
+        await PAGE.waitForSelector('canvas[data-opponent-down="true"]');
+        const displacement = await PAGE.locator('canvas').evaluate(
+            (el, [ox, oz]) => Math.hypot(Number(el.dataset.opponentRootX) - ox, Number(el.dataset.opponentRootZ) - oz),
+            [ox, oz],
+        );
+        assert.ok(displacement > 0.2, 'actual pelvis displacement: ' + displacement);
+        await press('#pause');
+        await PAGE.waitForTimeout(100);
+        const time = await PAGE.locator('#match-time').textContent();
+        await PAGE.waitForTimeout(1100);
+        assert.equal(await PAGE.locator('#match-time').textContent(), time);
+        await press('#resume');
+        await PAGE.waitForSelector('canvas[data-opponent-recovery=""]');
+        await press('#reset');
+        await PAGE.waitForSelector('canvas[data-player-health="100"][data-opponent-health="100"]');
         if (!MOBILE) {
-            await PAGE.waitForSelector('#match-result:not([hidden])', { timeout: 60_000 });
-            assert.equal(await PAGE.locator('#final-opponent-score').textContent(), '3');
-            await press('#result-home');
+            await PAGE.waitForSelector('canvas[data-match-phase="ending"]', { timeout: 90_000 });
+            assert.equal(await PAGE.locator('#player-health').textContent(), '0');
+            assert.equal(await PAGE.locator('#match-result').isVisible(), false);
+            await PAGE.waitForSelector('#match-result:not([hidden])');
+            assert.equal(await PAGE.locator('#final-player-health').textContent(), '0');
+            assert.equal(await PAGE.locator('#final-opponent-health').textContent(), '100');
+            await press('#restart-match');
+            await PAGE.waitForSelector('canvas[data-player-health="100"][data-opponent-health="100"]');
+            await press('#home');
             await PAGE.waitForSelector('#main-menu');
             await PAGE.goBack();
-            await PAGE.waitForSelector('body[data-screen="match"] canvas[data-x]');
-            assert.equal(await PAGE.locator('#player-score').textContent(), '0');
+            await PAGE.waitForSelector('body[data-screen="match"] canvas[data-player-health="100"]');
         } else {
             await press('#home');
             await PAGE.waitForSelector('#main-menu');

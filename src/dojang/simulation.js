@@ -29,11 +29,38 @@ function height(y, vy, t) {
 }
 
 // Each athlete owns the same trained movement, strike and recovery controller.
-const MATCH = Object.freeze({ points: 3, duration: 30, firstAttack: 3, attackInterval: 3 });
+const MATCH = Object.freeze({ health: 100, duration: 30, firstAttack: 3, attackInterval: 3, koSeconds: 1.5 });
+// Motors follow the measured pelvis instead of anchoring to an invisible root.
+const ACTIVE_RIG = Object.freeze({ positionGain: 43, rotationGain: 96, damping: 0.6, angularBlend: 0.65 });
+const COMBAT = Object.freeze({
+    lead: 0.025,
+    impulseGain: 0.24,
+    minImpulseSpeed: 1.5,
+    maxImpulseSpeed: 2.8,
+    traction: 18,
+});
+function physicalContact(world, foot, pads, contact) {
+    let hit = null;
+    for (const pad of pads) {
+        world.contactPair(foot, pad, (manifold, flipped) => {
+            let impulse = 0;
+            for (let i = 0; i < manifold.numContacts(); i++) impulse += manifold.contactImpulse(i);
+            if (impulse <= (hit?.impulse ?? 0) || !manifold.numSolverContacts()) return;
+            const point = V().copy(manifold.solverContactPoint(0));
+            const direction = V()
+                .copy(manifold.normal())
+                .multiplyScalar(flipped ? -1 : 1);
+            direction.y = LIMIT(direction.y + (contact.incoming.y / Math.max(1, contact.speed)) * 0.2, 0.06, 0.45);
+            direction.normalize();
+            hit = { body: pad.parent(), point, direction, impulse, speed: contact.speed };
+        });
+    }
+    return hit;
+}
 function createWorld(duel = false) {
     const world = new RAPIER.World(V(0, -9.81));
     world.timestep = DT;
-    const groups = duel ? 0x2001d : 0x20001;
+    const groups = duel ? 0x20005 : 0x20001;
     const floor = world.createCollider(
         RAPIER.ColliderDesc.cuboid(8, 0.05, 8).setTranslation(0, -0.05, 0).setCollisionGroups(groups),
     );
@@ -52,7 +79,7 @@ function createWorld(duel = false) {
     return { world, floor };
 }
 
-function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, target, groups, spring }) {
+function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, target, groups, spring, duel = false }) {
     const fullBody = createMotionController(brain.model);
     const PLANTS = [null, null];
     const ROOT = V(startX),
@@ -66,6 +93,38 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
     }
     const BODIES = createRig(WORLD, START, true, groups);
     const RECOVERY = createRecovery(ROOT, VELOCITY, BODIES, FLOOR, pace);
+    const MASS = BODIES.reduce((sum, body) => sum + body.mass(), 0);
+    let airborne = false;
+    function trackRoot() {
+        const hip = BODIES[0].translation();
+        ROOT.x = hip.x;
+        ROOT.z = hip.z;
+        if (airborne) ROOT.y = Math.max(0, hip.y - HEIGHT);
+    }
+    function cancelAction() {
+        action = null;
+        buffer = null;
+        jump = 0;
+        PLANTS.fill(null);
+        VELOCITY.set(0, 0, 0);
+        airborne = false;
+        ROOT.y = 0;
+    }
+    function receiveImpact(hit, knockout) {
+        // Rapier's collision already applied an impulse. Apply only the residual
+        // arcade impulse at the contact point so the actual joints receive torque.
+        const desired = MASS * LIMIT(hit.speed * COMBAT.impulseGain, COMBAT.minImpulseSpeed, COMBAT.maxImpulseSpeed);
+        const extra = Math.max(0, desired - hit.impulse);
+        const local = Math.min(extra, hit.body.mass() * 9);
+        hit.body.applyImpulseAtPoint(hit.direction.clone().multiplyScalar(local), hit.point, true);
+        // Distribute the remainder across the articulated mass instead of giving
+        // a light head or limb an explosively large instantaneous velocity.
+        for (const B of BODIES) {
+            B.applyImpulse(hit.direction.clone().multiplyScalar(((extra - local) * B.mass()) / MASS), true);
+        }
+        cancelAction();
+        RECOVERY.impact(knockout);
+    }
     let action = null,
         buffer = null,
         yaw = facing,
@@ -151,13 +210,22 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
         elapsed = Infinity;
     function prepare(input) {
         clock += DT;
+        if (duel) trackRoot();
         const { body: BAG, pads } = target();
         const ASSIST = RECOVERY.update(BAG.translation(), buffer, input);
+        if (duel && RECOVERY.passive()) {
+            RECOVERY.coast();
+            return { passive: true };
+        }
         const RUN = Math.min(1, Math.hypot(VELOCITY.x, VELOCITY.z) / 2.55);
         const SUPPORT = LIMIT(lateral * 10, -1, 1);
-        const LAUNCH = jump > 0 && ROOT.y === 0 && !RECOVERY.mode;
+        const LAUNCH = jump > 0 && ROOT.y === 0 && !RECOVERY.mode && !airborne;
         if (LAUNCH) {
             VELOCITY.y = LIMIT(DRIVE([0, 0, 1, RUN, SUPPORT])[1], 4, 5.3);
+            if (duel) {
+                airborne = true;
+                for (const B of BODIES) B.applyImpulse(V(0, VELOCITY.y * B.mass(), 0), true);
+            }
             landing = 0;
             jump = 0;
             airCount++;
@@ -182,15 +250,25 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
         }
         VELOCITY.x += accelerate(WANT.x - VELOCITY.x);
         VELOCITY.z += accelerate(WANT.z - VELOCITY.z);
-        ROOT.x = LIMIT(ROOT.x + VELOCITY.x * DT, -3.35, 3.35);
-        ROOT.z = LIMIT(ROOT.z + VELOCITY.z * DT, -2.35, 2.35);
         const BAG_POS = V().copy(BAG.translation());
-        const GAP = ROOT.clone().sub(BAG_POS).setY(0);
-        if (GAP.length() < 0.62) {
-            ROOT.add(GAP.setLength(0.62 - GAP.length()));
-        }
         landing = Math.max(0, landing - DT);
-        if (ROOT.y > 0 || VELOCITY.y > 0) {
+        if (duel) {
+            if (airborne && !LAUNCH) {
+                VELOCITY.y = BODIES[0].linvel().y;
+                if (VELOCITY.y < 0 && [5, 8].some((i) => FLOOR.contactCollider(BODIES[i].collider(0), 0.005))) {
+                    airborne = false;
+                    ROOT.y = 0;
+                    VELOCITY.y = 0;
+                    landing = 0.16;
+                }
+            }
+        } else {
+            ROOT.x = LIMIT(ROOT.x + VELOCITY.x * DT, -3.35, 3.35);
+            ROOT.z = LIMIT(ROOT.z + VELOCITY.z * DT, -2.35, 2.35);
+            const GAP = ROOT.clone().sub(BAG_POS).setY(0);
+            if (GAP.length() < 0.62) ROOT.add(GAP.setLength(0.62 - GAP.length()));
+        }
+        if (!duel && (ROOT.y > 0 || VELOCITY.y > 0)) {
             ROOT.y = height(ROOT.y, VELOCITY.y, DT);
             VELOCITY.y -= GRAVITY * DT;
             if (ROOT.y === 0) {
@@ -215,6 +293,8 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
             yaw += Math.atan2(Math.sin(DIRECTION - yaw), Math.cos(DIRECTION - yaw)) * 0.125;
             channels[3] += 0.03 * Math.sin(clock * 3);
         }
+        const ORIGIN = ROOT.clone();
+        if (duel && !RECOVERY.mode) ORIGIN.addScaledVector(VELOCITY.clone().setY(0), COMBAT.lead);
         const ROT = new Quaternion().setFromAxisAngle(UP, yaw);
         const MOVE = VELOCITY.clone().setY(0).applyQuaternion(ROT.clone().invert());
         const [WEIGHT, RELEASE] = action ? TRANSITION([action.phase, RUN, Number(ROOT.y > 0), risk]) : [0, 1];
@@ -264,7 +344,7 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
             const [X, Z, LIFT, TUCK, CONTACT] = STEPS[INDEX];
             const STANCE = V(0.135 * sign + X, 0.065 + Math.max(0, LIFT) + DROP, 0.158 * sign + Z);
             // Predict retained world offset directly. The previous output is the next memory.
-            const GOAL = STANCE.clone().applyQuaternion(ROT).add(ROOT);
+            const GOAL = STANCE.clone().applyQuaternion(ROT).add(ORIGIN);
             const DELTA = (PLANTS[INDEX] ?? GOAL).clone().sub(GOAL);
             function retain(d) {
                 const Q = [CONTACT, RUN, ROOT.y, BLEND, LIMIT(d, -0.24, 0.24)];
@@ -305,7 +385,7 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
         }
         const AXIS = axis();
         for (const P of PARTS) {
-            P.center.applyQuaternion(ROT).add(ROOT);
+            P.center.applyQuaternion(ROT).add(ORIGIN);
             P.center.y -= 0.016 + DROP + RECOVERY.lowering;
             P.center.add(CORRECTION);
             P.rotation.premultiply(ROT);
@@ -329,7 +409,32 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
         if (RECOVERY.mode === 'fall') {
             RECOVERY.coast();
         } else {
-            driveRig(BODIES, PARTS, LIMIT(CONTROL([lateral, rate])[0], -10, 10), AXIS);
+            const beforeDrive = duel ? momentum() : null;
+            const motor = driveRig(
+                BODIES,
+                PARTS,
+                LIMIT(CONTROL([lateral, rate])[0], -10, 10),
+                AXIS,
+                duel ? ACTIVE_RIG : undefined,
+            );
+            if (duel) {
+                // Pose motors articulate limbs without creating a net horizontal
+                // force. Grounded gait supplies a bounded traction impulse.
+                const traction = V();
+                const supported = [5, 8].some((i) => FLOOR.contactCollider(BODIES[i].collider(0), 0.035));
+                if (supported && !airborne) {
+                    traction
+                        .copy(VELOCITY)
+                        .setY(0)
+                        .sub(beforeDrive.divideScalar(MASS))
+                        .clampLength(0, COMBAT.traction * DT)
+                        .multiplyScalar(MASS);
+                }
+                // While standing or airborne, gravity and floor contacts supply
+                // the vertical support. The learned rise may assist standing up.
+                const correction = traction.sub(RECOVERY.mode === 'rise' ? motor.setY(0) : motor);
+                for (const B of BODIES) B.applyImpulse(correction.clone().multiplyScalar(B.mass() / MASS), true);
+            }
         }
         if (spring)
             BAG.applyImpulse(
@@ -356,9 +461,13 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
             pads,
         };
     }
-    function finish({ before, incoming, foot, targetPosition, parts, axis, pads }) {
+    function finish({ before, incoming, foot, targetPosition, parts, axis, pads, passive }) {
+        if (duel) {
+            trackRoot();
+            if (passive) return null;
+        }
         const CHANGE = momentum().sub(before);
-        if (RECOVERY.observe(CHANGE)) {
+        if (!duel && RECOVERY.observe(CHANGE)) {
             action = null;
             PLANTS.fill(null);
             VELOCITY.x = 0;
@@ -370,32 +479,52 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
         const DIFF = V().copy(BODIES[1].translation()).sub(parts[1].center).dot(axis);
         rate = (DIFF - lateral) * HZ;
         lateral = DIFF;
+        let hit = null;
         if (action) {
             const A = action;
             const POINT = V().copy(foot.translation());
             const NORMAL = targetPosition.clone().sub(POINT).setY(0).normalize();
             const APPROACH = incoming.dot(NORMAL);
-            if (
-                !A.hit &&
-                A.phase > 0.34 &&
-                POINT.y > 0.54 &&
-                A.phase < A.clip.contact + 0.1 &&
-                APPROACH > 0.45 &&
-                pads.some((pad) => pad.contactCollider(foot.collider(0), 0.005))
-            ) {
+            const eligible =
+                !A.hit && A.phase > 0.34 && POINT.y > 0.54 && A.phase < A.clip.contact + 0.1 && APPROACH > 0.45;
+            const collider = foot.collider(0);
+            if (duel && !A.hit) {
+                if (
+                    eligible &&
+                    pads.some((pad) => pad.contactCollider(collider, 0.005)) &&
+                    (!A.contact || clock > A.contact.until || APPROACH > A.contact.speed)
+                ) {
+                    A.contact = { speed: APPROACH, incoming: incoming.clone(), until: clock + 2 * DT };
+                }
+                if (A.contact && clock <= A.contact.until) {
+                    hit = physicalContact(WORLD, collider, pads, A.contact);
+                }
+            }
+            if (hit || (!duel && eligible && pads.some((pad) => pad.contactCollider(collider, 0.005)))) {
                 A.hit = true;
                 hits++;
                 last.hit = true;
-                last.impact = POINT;
-                last.speed = APPROACH;
+                last.impact = hit?.point ?? POINT;
+                last.speed = hit?.speed ?? APPROACH;
+                if (hit) last.impulse = hit.impulse;
             }
             A.phase += (1300 * DT) / A.clip.durationMs;
             if (A.phase >= 1) {
                 action = null;
             }
         }
+        if (duel && !RECOVERY.mode && !airborne && !action) {
+            const hip = BODIES[0].translation();
+            const chest = BODIES[1].translation();
+            if (hip.y < 0.62 && chest.y - hip.y < 0.13) {
+                cancelAction();
+                RECOVERY.impact();
+            }
+        }
+        return hit;
     }
     function queue(input) {
+        if (duel && RECOVERY.mode) return;
         if (input.push && Number.isFinite(input.push.x) && Number.isFinite(input.push.z)) {
             PUSH.set(input.push.x, 0, input.push.z)
                 .clampLength(0, 840)
@@ -430,6 +559,11 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
     const contactTarget = { body: BODIES[1], pads: [BODIES[1].collider(0), BODIES[2].collider(0)] };
     return {
         queue,
+        receiveImpact,
+        cancelAction,
+        get recovering() {
+            return Boolean(RECOVERY.mode);
+        },
         prepare,
         finish,
         snapshot,
@@ -470,24 +604,40 @@ export function createDojang({ pace, mode = 'practice' } = {}) {
         pace,
         startX: -0.55,
         target: () => (duel ? opponent.target() : practiceTarget),
-        // Each body only collides with the floor and the other athlete's kicking feet.
-        groups: duel ? (i) => (i === 5 || i === 8 ? 0x80006 : 0x10012) : undefined,
+        // Every limb collides with the floor and the opposing articulated body.
+        // Own limbs do not collide with one another.
+        groups: duel ? () => 0x10006 : undefined,
         spring: !duel,
+        duel,
     });
     if (duel) {
         opponent = createFighter({
             world,
             floor,
+            duel,
             startX: 0.58,
             facing: Math.PI,
             target: () => fighter.target(),
-            groups: (i) => (i === 5 || i === 8 ? 0x100003 : 0x4000a),
+            groups: () => 0x40003,
         });
     }
     let remaining = 0,
         elapsed = 0,
         nextAttack = MATCH.firstAttack,
+        playerHealth = MATCH.health,
+        opponentHealth = MATCH.health,
+        phase = 'fighting',
+        reason = null,
+        ending = 0,
         winner = null;
+    const neutral = { x: 0, z: 0 };
+    function damage(hit) {
+        return Math.round(LIMIT(14 + hit.speed * 2.6, 18, 34));
+    }
+    function result() {
+        winner = playerHealth === opponentHealth ? 'draw' : playerHealth > opponentHealth ? 'player' : 'opponent';
+        phase = 'result';
+    }
     function opponentInput() {
         const difference = V().copy(fighter.root).sub(opponent.root).setY(0);
         const distance = difference.length();
@@ -495,7 +645,13 @@ export function createDojang({ pace, mode = 'practice' } = {}) {
         // The beginner opponent closes the gap before attacking; it cannot score from a distance.
         const speed = opponent.phase ? 0 : distance > 1.12 ? 0.55 : distance < 0.82 ? -0.5 : 0;
         const input = { x: direction.x * speed, z: direction.z * speed };
-        if (elapsed >= nextAttack && !opponent.phase && distance <= 1.22) {
+        if (
+            elapsed >= nextAttack &&
+            !opponent.phase &&
+            !opponent.recovering &&
+            !fighter.recovering &&
+            distance <= 1.22
+        ) {
             nextAttack = elapsed + MATCH.attackInterval;
             input.target = V().copy(fighter.target().body.translation()).addScaledVector(direction, -0.14);
         }
@@ -508,41 +664,54 @@ export function createDojang({ pace, mode = 'practice' } = {}) {
             ...frame,
             opponent: opponent.snapshot(),
             match: {
-                points: MATCH.points,
+                maxHealth: MATCH.health,
                 duration: MATCH.duration,
-                playerScore: fighter.hits,
-                opponentScore: opponent.hits,
+                playerHealth,
+                opponentHealth,
+                phase,
+                reason,
                 remaining: Math.max(0, MATCH.duration - elapsed),
                 winner,
             },
         };
     }
     function advance(input) {
-        if (winner) return snapshot();
-        fighter.queue(duel ? { ...input, push: null } : input);
+        if (phase === 'result') return snapshot();
+        if (phase === 'fighting') fighter.queue(duel ? { ...input, push: null } : input);
         remaining += Math.min(0.1, Math.max(0, input.dt));
-        while (remaining >= DT && !winner) {
+        while (remaining >= DT && phase !== 'result') {
             remaining -= DT;
-            const a = fighter.prepare(input);
+            const a = fighter.prepare(phase === 'fighting' ? input : neutral);
             let b;
             if (duel) {
-                const command = opponentInput();
+                const command = phase === 'fighting' ? opponentInput() : neutral;
                 opponent.queue(command);
                 b = opponent.prepare(command);
             }
             world.step();
-            fighter.finish(a);
+            const playerHit = fighter.finish(a);
             if (duel) {
-                opponent.finish(b);
-                elapsed += DT;
-                if (elapsed >= MATCH.duration - DT / 2) elapsed = MATCH.duration;
-                if (
-                    fighter.hits >= MATCH.points ||
-                    opponent.hits >= MATCH.points ||
-                    elapsed >= MATCH.duration - DT / 2
-                ) {
-                    winner =
-                        fighter.hits === opponent.hits ? 'draw' : fighter.hits > opponent.hits ? 'player' : 'opponent';
+                const opponentHit = opponent.finish(b);
+                if (phase === 'ending') {
+                    ending += DT;
+                    if (ending >= MATCH.koSeconds) result();
+                    continue;
+                }
+                // Both contacts resolve from the same physics step before evaluating KO.
+                if (playerHit) opponentHealth = Math.max(0, opponentHealth - damage(playerHit));
+                if (opponentHit) playerHealth = Math.max(0, playerHealth - damage(opponentHit));
+                if (playerHit) opponent.receiveImpact(playerHit, opponentHealth === 0);
+                if (opponentHit) fighter.receiveImpact(opponentHit, playerHealth === 0);
+                elapsed = Math.min(MATCH.duration, elapsed + DT);
+                if (!playerHealth || !opponentHealth) {
+                    phase = 'ending';
+                    reason = 'ko';
+                    fighter.cancelAction();
+                    opponent.cancelAction();
+                } else if (elapsed >= MATCH.duration - DT / 2) {
+                    elapsed = MATCH.duration;
+                    reason = 'time';
+                    result();
                 }
             }
         }
