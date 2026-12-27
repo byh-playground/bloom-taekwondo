@@ -174,22 +174,42 @@ export function createRig(world, start, both = false, groups) {
 }
 export function driveRig(bodies, goals, residual, axis, options) {
     const total = V();
-    driveMotionRig(bodies, goals, {
-        ...options,
-        adjust(i, control) {
-            if (i === 1 && !axis) {
-                control.z *= 0.12;
-            }
-            if (i === 1 || i === 0) {
-                const FORCE = i === 1 ? residual : -residual;
-                if (axis) {
-                    control.addScaledVector(axis, FORCE);
-                } else {
-                    control.z += FORCE;
-                }
-            }
-            if (options) total.add(control);
-        },
-    });
+    function drive(start, end, profile) {
+        driveMotionRig(
+            start === 0 && end === bodies.length ? bodies : bodies.slice(start, end),
+            start === 0 && end === goals.length ? goals : goals.slice(start, end),
+            {
+                ...profile,
+                adjust(index, control) {
+                    const i = start + index;
+                    if (i === 1 && !axis) {
+                        control.z *= 0.12;
+                    }
+                    if (i === 1 || i === 0) {
+                        const FORCE = i === 1 ? residual : -residual;
+                        if (axis) {
+                            control.addScaledVector(axis, FORCE);
+                        } else {
+                            control.z += FORCE;
+                        }
+                    }
+                    if (options) {
+                        control.clampLength(0, profile.limit * bodies[i].mass());
+                        total.add(control);
+                    }
+                },
+            },
+        );
+    }
+    if (!options) drive(0, bodies.length);
+    else {
+        drive(0, 2, options.core);
+        drive(2, 3, options.neck);
+        drive(3, 9, options.legs);
+        for (const start of [9, 12]) {
+            drive(start, start + 2, options.arm);
+            drive(start + 2, start + 3, options.hand);
+        }
+    }
     return total;
 }

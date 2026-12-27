@@ -31,7 +31,21 @@ function height(y, vy, t) {
 // Each athlete owns the same trained movement, strike and recovery controller.
 const MATCH = Object.freeze({ health: 100, duration: 30, firstAttack: 3, attackInterval: 3, koSeconds: 1.5 });
 // Motors follow the measured pelvis instead of anchoring to an invisible root.
-const ACTIVE_RIG = Object.freeze({ positionGain: 43, rotationGain: 96, damping: 0.6, angularBlend: 0.65 });
+// Bounded velocity corrections per tick. Distal joints trail the weight shift.
+const motorProfile = (positionGain, rotationGain, damping, angularBlend, limit) =>
+    Object.freeze({ positionGain, rotationGain, damping, angularBlend, limit });
+const ACTIVE_RIG = Object.freeze({
+    core: motorProfile(24, 42, 0.23, 0.18, 0.85),
+    neck: motorProfile(11, 20, 0.06, 0.055, 0.45),
+    legs: motorProfile(31, 62, 0.33, 0.3, 2.8),
+    arm: motorProfile(10, 19, 0.065, 0.05, 0.36),
+    hand: motorProfile(7, 12, 0.035, 0.03, 0.25),
+});
+const STRIKE_RIG = Object.freeze({
+    ...ACTIVE_RIG,
+    legs: motorProfile(43, 96, 0.6, 0.65, 12),
+    core: motorProfile(35, 76, 0.42, 0.4, 6),
+});
 const COMBAT = Object.freeze({
     lead: 0.025,
     impulseGain: 0.24,
@@ -92,7 +106,7 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
         P.rotation.premultiply(startRotation);
     }
     const BODIES = createRig(WORLD, START, true, groups);
-    const RECOVERY = createRecovery(ROOT, VELOCITY, BODIES, FLOOR, pace);
+    const RECOVERY = createRecovery(ROOT, VELOCITY, BODIES, FLOOR, pace, duel ? HZ : 0);
     const MASS = BODIES.reduce((sum, body) => sum + body.mass(), 0);
     let airborne = false;
     function trackRoot() {
@@ -291,7 +305,12 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
         } else {
             const DIRECTION = Math.atan2(ROOT.z - BAG_POS.z, BAG_POS.x - ROOT.x);
             yaw += Math.atan2(Math.sin(DIRECTION - yaw), Math.cos(DIRECTION - yaw)) * 0.125;
-            channels[3] += 0.03 * Math.sin(clock * 3);
+            if (duel) {
+                const weight = Math.sin(clock * 4.4) * (1 - RUN) + Math.sin(gait) * RUN;
+                channels[3] += 0.1 * weight;
+                channels[4] += 0.2 * weight;
+                channels[9] += 0.13 * weight;
+            } else channels[3] += 0.03 * Math.sin(clock * 3);
         }
         const ORIGIN = ROOT.clone();
         if (duel && !RECOVERY.mode) ORIGIN.addScaledVector(VELOCITY.clone().setY(0), COMBAT.lead);
@@ -415,7 +434,7 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
                 PARTS,
                 LIMIT(CONTROL([lateral, rate])[0], -10, 10),
                 AXIS,
-                duel ? ACTIVE_RIG : undefined,
+                duel ? (action ? STRIKE_RIG : ACTIVE_RIG) : undefined,
             );
             if (duel) {
                 // Pose motors articulate limbs without creating a net horizontal
