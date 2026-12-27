@@ -2,10 +2,32 @@ import { connectOneToOneMatch } from '../../sdk/transport.js';
 import { DuelFrame } from './online-frame.js';
 import { AttackBuffer } from './combat.js';
 
-// Guest references an echoed host frame, not a timestamp from another machine.
-// This upper bound includes the anchor's outbound transit; late attacks never gain TTL.
+// Four-stamp echo: (host receive - host send) - (guest send - guest receive).
+// Remote monotonic epochs cancel out. Only prior neutral packets calibrate a baseline;
+// an attack cannot use its own delayed transit to shrink its measured age.
+export class PeerTransit {
+    #bins = Array.from({ length: 8 }, () => ({ bucket: -1, ms: Infinity }));
+    #n = 0;
+    observe(rttMs, now) {
+        const bucket = Math.floor(now / 1000),
+            bin = this.#bins[bucket % this.#bins.length];
+        if (bin.bucket !== bucket) {
+            bin.ms = Infinity;
+            bin.bucket = bucket;
+        }
+        bin.ms = Math.min(bin.ms, rttMs);
+        this.#n++;
+    }
+    inbound(rttMs, now) {
+        const cutoff = Math.floor(now / 1000) - this.#bins.length + 1;
+        let min = Infinity;
+        for (const bin of this.#bins) if (bin.bucket >= cutoff) min = Math.min(min, bin.ms);
+        return this.#n >= 3 && Number.isFinite(min) ? Math.max(0, rttMs - min / 2) : rttMs;
+    }
+}
 export class RemoteSeat {
     #anchors = new Map();
+    #transit = new PeerTransit();
     #seq = 0;
     #x = 0;
     #z = 0;
@@ -39,8 +61,11 @@ export class RemoteSeat {
                 ))
         )
             return false;
-        const ageMs = now - at - msg.offset;
-        if (ageMs < -2 || ageMs > 250) return false;
+        const rtt = now - at - msg.offset;
+        if (rtt < -2 || rtt > 500) return false;
+        const ageMs = this.#transit.inbound(Math.max(0, rtt), now);
+        if (!msg.attack && !msg.jump && !msg.clear) this.#transit.observe(Math.max(0, rtt), now);
+        if (ageMs > 250) return false;
         this.#seq = msg.seq;
         this.#seen = now;
         this.#x = Math.max(-1, Math.min(1, msg.x));
