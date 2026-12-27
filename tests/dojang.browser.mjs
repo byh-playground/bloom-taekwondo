@@ -13,7 +13,13 @@ try {
         });
         const ERRORS = [];
         PAGE.on('pageerror', (e) => ERRORS.push(e.message));
-        await PAGE.goto(pathToFileURL('index.html').href);
+        if (process.env.SITE && !MOBILE) {
+            await PAGE.route('**/gamekit-app/*', (route) => route.fulfill({ status: 404, body: 'missing' }));
+            await PAGE.goto(process.env.SITE);
+            await PAGE.waitForSelector('[data-gamekit-load-error]');
+            await PAGE.unroute('**/gamekit-app/*');
+            await PAGE.locator('[data-gamekit-load-error] button').click();
+        } else await PAGE.goto(process.env.SITE || pathToFileURL('portable.html').href);
         await PAGE.waitForSelector('canvas[data-x]');
         for (const name of ['앞차기', '돌려차기', '옆차기', '내려차기']) {
             await PAGE.locator('#show')[MOBILE ? 'tap' : 'click']();

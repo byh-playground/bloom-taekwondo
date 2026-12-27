@@ -1,16 +1,16 @@
 {
     "name": "bloom-taekwondo",
     "type": "module",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "private": true,
     "engines": {
         "node": ">=24"
     },
     "scripts": {
-        "train": "node training/train.mjs",
+        "train": "node training/all.mjs",
         "build": "node build.mjs",
-        "test": "node tests/dojang.mjs && node tests/footwork.bench.mjs && node tests/reaction.bench.mjs && node tests/recovery.bench.mjs",
-        "test:browser": "node tests/dojang.browser.mjs"
+        "test": "node tests/dojang.mjs && node tests/footwork.bench.mjs && node tests/reaction.bench.mjs && node tests/recovery.bench.mjs && node tests/targets.mjs",
+        "test:browser": "node tests/site.mjs"
     },
     "dependencies": {
         "@dimforge/rapier3d-compat": "0.21.0",

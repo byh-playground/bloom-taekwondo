@@ -66,4 +66,4 @@ for (let [i, c] of clips.entries()) {
     world.free();
 }
 
-await writeFile('src/techniques.json', JSON.stringify({ model, goals: LIBRARY }));
+await writeFile(process.argv[4], JSON.stringify({ model, goals: LIBRARY }));

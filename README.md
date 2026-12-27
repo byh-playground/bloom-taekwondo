@@ -1,29 +1,20 @@
 # BLOOM 태권도
 
-클릭한 지점에 맞춰 발과 기술을 고르는 3D 래그돌 자유 연습장.
+클릭한 곳에 맞춰 발과 기술을 고르는 3D 래그돌 자유 연습장.
 
-WASD로 이동하고 Space로 점프한다. 샌드백을 클릭하거나 터치해서 발차기를 시도한다. Q는 가벼운 충격, E는 넘어질 정도의 충격, R은 초기화다. 동작 시범을 누르면 앞차기, 돌려차기, 옆차기, 내려차기를 차례로 확인할 수 있다.
+[연습장 열기](https://byh-playground.github.io/bloom-taekwondo/)
 
-## 실행
+WASD로 이동하고 Space로 점프한다. 샌드백을 클릭하거나 터치해 발차기를 시도한다. Q는 가벼운 충격, E는 넘어질 정도의 충격, R은 초기화다. 동작 시범을 누르면 앞차기, 돌려차기, 옆차기, 내려차기를 차례로 확인할 수 있다.
 
-Node.js 24에서 아래 명령을 실행한 후 index.html을 열면 된다. 이미 학습한 모델이 들어 있어 바로 빌드할 수 있다.
+## 실행과 배포
 
-```sh
-npm install
-npm run build
-```
+Node 24에서 npm ci 후 npm run build를 실행한다. portable.html은 파일로 직접 열 수 있다. 루트 index.html은 빌드 입력이다. Pages는 GameKit 공통 빌드와 로더를 거쳐 site에 생성된 파일만 검증 후 게시한다. npm test는 물리 회귀를 검사한다. npx playwright install chromium 후 npm run test:browser로 site의 로딩 실패, 재시도, 데스크톱 및 터치 조작을 검사한다.
 
-## 학습과 검증
+## 모델 재생성
 
-```sh
-npm run train
-npm run build
-npm test
-npx playwright install chromium
-npm run test:browser
-```
+Python 3.12에 python -m pip install numpy==2.3.5로 의존성을 설치한다. npm run train을 실행한 후 npm run build로 새 모델을 반영한다. PYTHON 환경변수로 인터프리터를 지정할 수 있다.
 
-- [GameKit 0.82.0](https://github.com/byh-playground/bloom-gamekit/pull/419)의 배포 파일 세 개를 sdk에 고정했다. 출처와 체크섬은 [lock.json](sdk/lock.json)에 있다.
-- [학습 스크립트](training/train.mjs)는 15개 강체의 3D 자세와 목표 좌표로 모델을 학습하고 Rapier에서 제어 계수를 비교한다. 네 기술의 선택과 실제 발 궤적을 검사한 뒤 src/techniques.json을 갱신한다. 이 검사는 학습 동작의 재현성을 측정한다.
-- [동작 시범](src/dojang/showcase.js)은 새 모델을 createMotionActor로 구동한다. [자유 연습](src/dojang/simulation.js)은 같은 SDK의 물리 리그와 추론 API에 기존 태권도 전용 모델을 연결한다. 자유 연습 모델은 위 학습 명령으로 갱신되지 않는다.
-- 물리와 추론은 워커에서 돌고 렌더링과 입력은 메인 스레드에서 처리한다. 빌드 시 학습 코드가 포함되면 실패한다.
+- [공통 학습기](https://github.com/byh-playground/bloom-gamekit/pull/420)와 [GameKit 배포본](https://github.com/byh-playground/bloom-gamekit/tree/v0.82.0)을 sdk에 고정했다. 실제 발행된 태그는 v0.82.0이다. 빌드에서 파일 해시를 검사한다.
+- [학습 진입점](training/all.mjs)이 기존 가중치 없이 시범·연습용 src/controller.json을 생성한다. 몸 전체의 자세 모델, 연속 목표 매칭, 보행·점프·착지, 발 고정과 전환, 피격·기상·재접근, 타격 오차 보정을 학습한다. 별도 후보 디렉터리에서 물리 검사를 통과한 모델만 교체한다.
+- 시범은 15개 강체를 직접 구동한다. 자유 연습은 같은 자세 모델로 상체 회전을 보완하고 연속 목표용 잠재 모델로 기술과 발을 고른다. 태권도 표본과 보상, IK, 물리 및 상태 전환 조건은 게임이 소유한다. 브라우저 워커에는 추론과 시뮬레이션만 들어간다.
+- [비교 기록](BENCHMARK.md)
