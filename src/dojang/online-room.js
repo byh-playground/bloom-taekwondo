@@ -1,3 +1,4 @@
+import { DuelPerspective } from './duel-perspective.js';
 import { DuelMailbox } from './duel-mailbox.js';
 import { connectOneToOneMatch } from '../../sdk/transport.js';
 export class OnlineDuel {
@@ -114,7 +115,7 @@ export class OnlineDuel {
                 }
                 if (data.frame && this.#active) {
                     this.#ended ||= data.frame.match.phase === 'result';
-                    this.#receive(this.guest ? OnlineDuel.redView(data.frame) : data.frame);
+                    this.#receive(DuelPerspective.view(data.frame, this.guest));
                 }
             };
             worker.postMessage({ start: { id: matchId, seat: this.guest ? 'b' : 'a' } });
@@ -125,24 +126,8 @@ export class OnlineDuel {
     }
     sendInput(command) {
         if (!this.#active || this.#ended) return false;
-        this.#mailbox.accept(command, performance.now());
+        this.#mailbox.accept(DuelPerspective.command(command, this.guest), performance.now());
         return true;
-    }
-    static redView(f) {
-        const { opponent, match, net, ...blue } = f;
-        return {
-            ...opponent,
-            opponent: blue,
-            redSeat: true,
-            net,
-            targetPoise: blue.poise,
-            match: {
-                ...match,
-                playerHealth: match.opponentHealth,
-                opponentHealth: match.playerHealth,
-                winner: match.winner === 'player' ? 'opponent' : match.winner === 'opponent' ? 'player' : match.winner,
-            },
-        };
     }
     leave(status = 'idle') {
         const room = this.#room,
