@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
     ATTACKS,
     ATTACK_BUFFER_SECONDS,
-    createAttackBuffer,
+    AttackBuffer,
     createPoise,
     damageFor,
     POISE_MAX,
@@ -33,7 +33,7 @@ const tick = 1 / 120;
 const step = (g, attack = null, extra = {}) => g.advance({ dt: tick, x: 0, z: 0, attack, ...extra });
 
 // UI and simulation share the same one-slot rule, including transit age.
-const slot = createAttackBuffer();
+const slot = new AttackBuffer();
 slot.put(command('light'), 0);
 slot.put(command('heavy'), 0.05);
 const forwarded = slot.take(0.1);

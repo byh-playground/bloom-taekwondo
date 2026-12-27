@@ -26,42 +26,53 @@ export const POISE_DECAY = 10;
 
 // One intent per stage. Time is explicit so the UI and deterministic physics
 // use the same expiry rule. Forwarding preserves age instead of restarting it.
-export function createAttackBuffer() {
-    let pending = null;
-    function peek(now) {
-        if (!pending || now - pending.at >= ATTACK_BUFFER_SECONDS) {
-            pending = null;
-            return null;
-        }
-        return { ...pending.command, age: Math.max(0, now - pending.at) };
+export class AttackBuffer {
+    #pending = null;
+
+    put(command, now) {
+        if (!command) return;
+        const age = command.age ?? 0;
+        if (
+            !Object.hasOwn(ATTACKS, command.kind) ||
+            !command.target ||
+            !['x', 'y', 'z'].every((axis) => Number.isFinite(command.target[axis])) ||
+            !Number.isFinite(age) ||
+            age < 0
+        )
+            return;
+        this.#pending =
+            age < ATTACK_BUFFER_SECONDS
+                ? { command: { kind: command.kind, target: { ...command.target } }, at: now - age }
+                : null;
     }
-    return {
-        put(command, now) {
-            if (!command) return;
-            const age = command.age ?? 0;
-            if (
-                !Object.hasOwn(ATTACKS, command.kind) ||
-                !command.target ||
-                !['x', 'y', 'z'].every((axis) => Number.isFinite(command.target[axis])) ||
-                !Number.isFinite(age) ||
-                age < 0
-            )
-                return;
-            pending =
-                age < ATTACK_BUFFER_SECONDS
-                    ? { command: { kind: command.kind, target: { ...command.target } }, at: now - age }
-                    : null;
-        },
-        peek,
-        take(now) {
-            const command = peek(now);
-            pending = null;
-            return command;
-        },
-        clear() {
-            pending = null;
-        },
-    };
+
+    #isExpired(now) {
+        return this.#pending !== null && now - this.#pending.at >= ATTACK_BUFFER_SECONDS;
+    }
+
+    peek(now) {
+        const pending = this.#pending;
+        if (!pending || this.#isExpired(now)) return null;
+        return {
+            kind: pending.command.kind,
+            target: { ...pending.command.target },
+            age: Math.max(0, now - pending.at),
+        };
+    }
+
+    expire(now) {
+        if (this.#isExpired(now)) this.clear();
+    }
+
+    take(now) {
+        const command = this.peek(now);
+        this.clear();
+        return command;
+    }
+
+    clear() {
+        this.#pending = null;
+    }
 }
 
 export function strikeRate(action) {

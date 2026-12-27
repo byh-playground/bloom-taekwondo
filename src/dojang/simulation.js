@@ -1,4 +1,4 @@
-import { ATTACKS, MOVE_SPEED, COMBO_WINDOW, createAttackBuffer, createPoise, damageFor, strikeRate } from './combat.js';
+import { ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, createPoise, damageFor, strikeRate } from './combat.js';
 import { createRecovery } from './recovery.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
@@ -154,7 +154,7 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
             RECOVERY.impact(knockout);
         }
     }
-    const buffer = createAttackBuffer();
+    const buffer = new AttackBuffer();
     let action = null,
         inputClock = 0,
         yaw = facing,
@@ -571,7 +571,7 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
     }
     function advanceInputTime(seconds) {
         inputClock += seconds;
-        buffer.peek(inputClock);
+        buffer.expire(inputClock);
     }
     function snapshot() {
         return {

@@ -1,4 +1,4 @@
-import { createAttackBuffer } from './combat.js';
+import { AttackBuffer } from './combat.js';
 import { createScene } from './scene.js';
 import { createNavigation } from '../../sdk/navigation.js';
 import { createScenario } from '../../sdk/scenario.js';
@@ -35,7 +35,7 @@ let state = null,
     mark,
     announced = 0,
     until = 0;
-const attacks = createAttackBuffer();
+const attacks = new AttackBuffer();
 const KEYS = new Set(),
     STICK = { x: 0, z: 0, id: null };
 const screen = () => document.body.dataset.screen;
@@ -302,6 +302,8 @@ function rememberAttack(kind, point) {
     attacks.put({ kind, target }, performance.now() / 1000);
     mark = { point: target, end: state.clock + 0.67 };
     ID('aim').dataset.kind = kind;
+    // Discrete commands do not wait for a render callback when the Worker is free.
+    submitFrame();
 }
 function aimAttack(event, kind) {
     if (!state || !active()) return;
@@ -487,6 +489,8 @@ SIM.onmessage = ({ data: f }) => {
         attacks.clear();
     }
     state = f;
+    // Deliver a fresh click waiting for the Worker before potentially expensive paint.
+    if (active() && attacks.peek(performance.now() / 1000)) submitFrame();
     SCENE.paint(f);
     if (!inGame()) return;
     // 처리 중 이미 끝난 경기가 있었다면 일시정지 오버레이 대신 결과를 표시한다.
@@ -566,9 +570,10 @@ SIM.onmessage = ({ data: f }) => {
         broke ? 'break' : HIT ? 'hit' : '',
     );
 };
-function loop(now) {
-    requestAnimationFrame(loop);
+function submitFrame() {
     if (!canStep() || pending) return;
+    // Both edge-triggered dispatch and RAF share the same elapsed clock.
+    const now = performance.now();
     const acceptsInput = active();
     if (
         requestFrame({
@@ -578,7 +583,7 @@ function loop(now) {
             push: acceptsInput ? push : null,
             jump: acceptsInput && jump,
             clearAttack,
-            attack: acceptsInput ? attacks.peek(performance.now() / 1000) : null,
+            attack: acceptsInput ? attacks.peek(now / 1000) : null,
             dt: stamp && !reset ? (now - stamp) / 1000 : 1 / 60,
         })
     ) {
@@ -589,5 +594,9 @@ function loop(now) {
         attacks.clear();
         clearAttack = false;
     }
+}
+function loop() {
+    requestAnimationFrame(loop);
+    submitFrame();
 }
 requestAnimationFrame(loop);

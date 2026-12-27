@@ -52,12 +52,31 @@ try {
         await PAGE.locator('#reset')[MOBILE ? 'tap' : 'click']();
         await PAGE.waitForSelector('canvas[data-last-id="0"]');
         assert.equal(await PAGE.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-        if (MOBILE) {
-            await PAGE.touchscreen.tap(252, 416);
-        } else {
-            await PAGE.mouse.click(561, 291);
+        // A fresh real click after reset must reach the idle Worker even if
+        // rendering is throttled for longer than the 150 ms input lifetime.
+        // This suspends only RAF callbacks, not DOM events or Worker replies.
+        await PAGE.evaluate(() => {
+            const schedule = window.requestAnimationFrame.bind(window);
+            const held = [];
+            window.requestAnimationFrame = (callback) => schedule(() => held.push(callback));
+            window.resumeRender = () => {
+                window.requestAnimationFrame = schedule;
+                for (const callback of held) schedule(callback);
+                delete window.resumeRender;
+            };
+        });
+        try {
+            await PAGE.waitForTimeout(250);
+            await attack();
+            await PAGE.waitForFunction(() => document.querySelector('canvas').dataset.lastId === '1', null, {
+                polling: 20,
+            });
+            await PAGE.waitForTimeout(200);
+        } finally {
+            await PAGE.evaluate(() => window.resumeRender());
         }
         await PAGE.waitForFunction(() => document.querySelector('#hits').textContent === '01');
+        assert.equal(await PAGE.locator('canvas').getAttribute('data-last-id'), '1');
         if (MOBILE) {
             await PAGE.locator('#push').tap();
         } else {
