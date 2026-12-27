@@ -134,14 +134,23 @@ try {
         const firstPoise = Number(await opening.getAttribute('data-target-poise'));
         assert.ok(firstPoise > 0 && firstPoise < 32);
         assert.equal(await opening.getAttribute('data-target-poise-broken'), 'false');
-        // Send the next intentional click during the recovery window.
-        await PAGE.waitForFunction(() => {
-            const phase = Number(document.querySelector('canvas').dataset.phase);
-            return phase >= 0.85 || phase === 0;
-        });
+        // Advance at a controlled frame cadence so slow software rendering
+        // cannot age the click before a Worker request. A distinct click is
+        // made at the end of the first kick, within the combo window.
+        await PAGE.clock.pauseAt(new Date((await PAGE.evaluate(() => Date.now())) + 500));
+        for (let i = 0; i < 80 && Number(await opening.getAttribute('data-phase')) !== 0; i++) {
+            await PAGE.clock.runFor(17);
+            await PAGE.waitForTimeout(40);
+        }
+        assert.equal(Number(await opening.getAttribute('data-phase')), 0);
         if (MOBILE) await PAGE.locator('#attack-heavy').tap();
         else await PAGE.mouse.click(x, y, { button: 'right' });
-        await PAGE.waitForSelector('canvas[data-last-kind="heavy"]');
+        for (let i = 0; i < 80 && (await opening.getAttribute('data-last-kind')) !== 'heavy'; i++) {
+            await PAGE.clock.runFor(17);
+            await PAGE.waitForTimeout(40);
+        }
+        assert.equal(await opening.getAttribute('data-last-kind'), 'heavy');
+        await PAGE.clock.resume();
         assert.equal(await PAGE.locator('#combo').isVisible(), true);
         await press('#pause');
         await PAGE.waitForTimeout(100);
