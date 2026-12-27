@@ -305,12 +305,6 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
         } else {
             const DIRECTION = Math.atan2(ROOT.z - BAG_POS.z, BAG_POS.x - ROOT.x);
             yaw += Math.atan2(Math.sin(DIRECTION - yaw), Math.cos(DIRECTION - yaw)) * 0.125;
-            if (duel) {
-                const weight = Math.sin(clock * 4.4) * (1 - RUN) + Math.sin(gait) * RUN;
-                channels[3] += 0.1 * weight;
-                channels[4] += 0.2 * weight;
-                channels[9] += 0.13 * weight;
-            } else channels[3] += 0.03 * Math.sin(clock * 3);
         }
         const ORIGIN = ROOT.clone();
         if (duel && !RECOVERY.mode) ORIGIN.addScaledVector(VELOCITY.clone().setY(0), COMBAT.lead);
@@ -354,6 +348,12 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
         const DROP = LIMIT(STEPS[0][5], 0, 0.1) * (1 - BLEND);
         for (const I of [3, 4, 5, 8, 9]) {
             channels[I] = REST[I] + (channels[I] - REST[I]) * BLEND;
+        }
+        if (duel && !action && !RECOVERY.mode) {
+            const weight = Math.sin(clock * 4.4) * (1 - RUN) + Math.sin(gait) * RUN;
+            channels[3] += 0.065 * weight;
+            channels[4] += 0.11 * weight;
+            channels[9] += 0.09 * weight;
         }
         channels[3] += LEAN * 0.1 * (1 - BLEND);
         channels[4] += SIDE * STEPS[0][6] * (1 - BLEND);
