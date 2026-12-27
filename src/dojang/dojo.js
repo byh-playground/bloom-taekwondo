@@ -584,7 +584,8 @@ function submitFrame() {
             push: acceptsInput ? push : null,
             jump: acceptsInput && jump,
             clearAttack,
-            attack: attack ? { ...attack, sentAtMs: performance.timeOrigin + now } : null,
+            attack,
+            sentAtMs: performance.timeOrigin + now,
             dt: stamp && !reset ? (now - stamp) / 1000 : 1 / 60,
         })
     ) {

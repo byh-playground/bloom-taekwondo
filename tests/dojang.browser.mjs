@@ -14,7 +14,7 @@ try {
         await TRANSPORT.addInitScript(() => {
             const send = Worker.prototype.postMessage;
             Worker.prototype.postMessage = function (message, ...args) {
-                if (window.delayNextAttack && Number.isFinite(message.attack?.sentAtMs)) {
+                if (window.delayNextAttack && message.attack && Number.isFinite(message.sentAtMs)) {
                     window.delayNextAttack = false;
                     this.addEventListener(
                         'message',
@@ -51,10 +51,10 @@ try {
         await PAGE.addInitScript(() => {
             const send = Worker.prototype.postMessage;
             Worker.prototype.postMessage = function (message, ...args) {
-                if (Number.isFinite(message.attack?.sentAtMs)) {
+                if (message.attack && Number.isFinite(message.sentAtMs)) {
                     message = {
                         ...message,
-                        attack: { ...message.attack, sentAtMs: Date.prototype.constructor.now() },
+                        sentAtMs: Date.prototype.constructor.now(),
                     };
                 }
                 return send.call(this, message, ...args);

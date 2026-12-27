@@ -8,6 +8,7 @@ import {
     POISE_MAX,
 } from '../src/dojang/combat.js';
 import { READY } from '../src/rig.js';
+import { InputTiming } from '../src/dojang/input-timing.js';
 import { createDojang } from '../src/dojang/simulation.js';
 await READY;
 const light = damageFor('light', 5),
@@ -104,6 +105,42 @@ for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0
         const f = step(game, { ...command(), age: 0.16 });
         assert.equal(f.last, null);
         assert.equal(f.queued, false);
+    } finally {
+        game.free();
+    }
+}
+// A valid late follow-up that spent 90ms in transport must not expire
+// again on the next 95ms send-to-send frame, received only 5ms later.
+{
+    const game = createDojang();
+    const timing = new InputTiming();
+    try {
+        let f = step(game, command());
+        for (let i = 0; i < 120 && f.phase < 0.85; i++) f = step(game);
+        assert.ok(f.phase >= 0.85);
+        f = game.advance(timing.consume({ dt: 0, x: 0, z: 0, attack: command('heavy'), sentAtMs: 1000 }, 1090));
+        assert.ok(f.queued);
+        f = game.advance(timing.consume({ dt: 0.095, x: 0, z: 0, sentAtMs: 1095 }, 1095));
+        assert.equal(f.last.id, 2);
+        assert.equal(f.last.kind, 'heavy');
+        assert.equal(f.queued, false);
+    } finally {
+        game.free();
+    }
+}
+// Conversely, a delayed non-attack frame must age the previous command by
+// the actual worker interval, even if its physics/send interval was short.
+{
+    const game = createDojang();
+    const timing = new InputTiming();
+    try {
+        step(game, command());
+        let f = game.advance(timing.consume({ dt: 0, x: 0, z: 0, attack: command('heavy'), sentAtMs: 1000 }, 1000));
+        assert.ok(f.queued);
+        f = game.advance(timing.consume({ dt: 0.01, x: 0, z: 0, sentAtMs: 1010 }, 1170));
+        assert.equal(f.queued, false);
+        for (let i = 0; i < 240; i++) f = step(game);
+        assert.equal(f.last.id, 1);
     } finally {
         game.free();
     }

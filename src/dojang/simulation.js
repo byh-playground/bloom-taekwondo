@@ -740,9 +740,9 @@ export function createDojang({ pace, mode = 'practice' } = {}) {
         if (phase === 'result') return snapshot();
         const dt = Math.max(0, input.dt);
         const stepTime = Math.min(0.1, dt);
-        // Input expires against the full frame interval before catch-up physics.
-        // An old intent cannot become valid again in a historical substep.
-        fighter.advanceInputTime(dt);
+        // Real player input expires on the Worker consumption clock, before
+        // catch-up physics. Deterministic direct runs and AI retain their dt.
+        fighter.advanceInputTime(Math.max(0, input.inputElapsed ?? dt));
         opponent?.advanceInputTime(dt);
         if (phase === 'fighting') fighter.queue(input);
         if (bag && input.push) pendingPush = input.push;
