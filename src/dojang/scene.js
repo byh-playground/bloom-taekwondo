@@ -380,25 +380,27 @@ export function createScene(canvas) {
             FOCUS.set((X + 0.55) * 0.66, 1.14 + Y * 0.43, Z * 0.77);
             frame(Math.max(4.28, 3.94 / aspect));
         }
-        PLAYER_BURST(f, f.clock);
-        OPPONENT_BURST(opponent, f.clock);
+        const blue = f.redSeat ? opponent : f;
+        const red = f.redSeat ? f : opponent;
+        PLAYER_BURST(blue, f.clock);
+        OPPONENT_BURST(red, f.clock);
         CAM.position.copy(FOCUS).add(CAMERA_OFFSET);
         CAM.lookAt(FOCUS);
         CAM.updateMatrixWorld();
-        moveMarker(PLAYER_MARKER, f.root);
-        moveMarker(OPPONENT_MARKER, opponent?.root, !!opponent);
+        moveMarker(PLAYER_MARKER, blue.root);
+        moveMarker(OPPONENT_MARKER, red?.root, !!red);
         BAG.visible = !opponent;
         BAG_BASE.forEach((m) => (m.visible = !opponent));
         BAG.position.copy(f.bag);
         PARTS.forEach((p, i) => {
-            p.position.copy(f.parts[i][0]);
-            p.quaternion.copy(f.parts[i][1]);
+            p.position.copy(blue.parts[i][0]);
+            p.quaternion.copy(blue.parts[i][1]);
         });
         OPPONENT.forEach((p, i) => {
             p.visible = !!opponent;
             if (opponent) {
-                p.position.copy(opponent.parts[i][0]);
-                p.quaternion.copy(opponent.parts[i][1]);
+                p.position.copy(red.parts[i][0]);
+                p.quaternion.copy(red.parts[i][1]);
             }
         });
         R.render(SCENE, CAM);

@@ -198,6 +198,7 @@ export class OnlineDuel {
         const { opponent, match, ...blue } = f;
         return {
             ...opponent,
+            redSeat: true,
             opponent: blue,
             targetPoise: blue.poise,
             match: {
@@ -219,7 +220,7 @@ export class OnlineDuel {
         this.#room.app.send(DuelFrame.pack(seq, f));
     }
     sendInput(c, now) {
-        if (!this.#active || !this.guest || !this.#anchor) return false;
+        if (!this.#active || !this.guest || !this.#anchor || this.#room.app.bufferedAmount > 4096) return false;
         if (!c.clearAttack && !c.jump && !c.attack && now - this.#lastSent < 32) return false;
         this.#lastSent = now;
         return this.#send({

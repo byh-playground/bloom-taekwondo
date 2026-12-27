@@ -61,6 +61,7 @@ const online = new OnlineDuel(
         navigation.navigate({ screen: 'match' });
         ID('online-cancel').hidden = true;
         document.body.dataset.seat = online.guest ? 'red' : 'blue';
+        ID('mode-title').textContent = online.guest ? '온라인 · 홍' : '온라인 · 청';
     },
     (frame) => {
         guestView.capture(frame, performance.now());
