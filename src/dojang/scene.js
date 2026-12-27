@@ -1,3 +1,4 @@
+import { software } from './software.js';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 const V = (...args) => new T.Vector3(...args),
@@ -80,9 +81,13 @@ function panorama() {
 }
 
 export function createScene(canvas) {
-    const R = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
-    R.shadowMap.enabled = true;
-    R.shadowMap.type = T.PCFShadowMap;
+    const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
+    canvas.dataset.renderer = context ? 'webgl2' : 'canvas';
+    const R = context ? new T.WebGLRenderer({ canvas, context, antialias: true, alpha: false }) : software(canvas);
+    if (context) {
+        R.shadowMap.enabled = true;
+        R.shadowMap.type = T.PCFShadowMap;
+    }
     const SCENE = new T.Scene(),
         CAM = new T.OrthographicCamera(-4, 4, 2, -2, 0.1, 65);
     SCENE.background = new T.Color(0xffd697);
