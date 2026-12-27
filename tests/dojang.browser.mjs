@@ -87,19 +87,35 @@ try {
         assert.equal(await PAGE.locator('#push').isVisible(), false);
         assert.equal(await PAGE.locator('#player-health').textContent(), '100');
         assert.equal(await PAGE.locator('#opponent-health').textContent(), '100');
-        const [x, y, ox, oz] = await PAGE.locator('canvas').evaluate((el) => [
-            Number(el.dataset.opponentX),
-            Number(el.dataset.opponentY),
-            Number(el.dataset.opponentRootX),
-            Number(el.dataset.opponentRootZ),
-        ]);
-        if (MOBILE) await PAGE.touchscreen.tap(x, y);
-        else await PAGE.mouse.click(x, y);
-        await PAGE.waitForFunction(() => Number(document.querySelector('#opponent-health').textContent) < 100);
+        // The guard and torso move independently. Re-aim after a completed miss,
+        // never queue another kick during the first impact or get-up.
+        let origin;
+        for (let attempt = 0; attempt < 4; attempt++) {
+            await PAGE.waitForSelector('canvas[data-phase="0"][data-recovery=""][data-opponent-recovery=""]');
+            const [x, y, ox, oz] = await PAGE.locator('canvas').evaluate((el) => [
+                Number(el.dataset.opponentX),
+                Number(el.dataset.opponentY),
+                Number(el.dataset.opponentRootX),
+                Number(el.dataset.opponentRootZ),
+            ]);
+            origin = [ox, oz];
+            if (MOBILE) await PAGE.touchscreen.tap(x, y);
+            else await PAGE.mouse.click(x, y);
+            await PAGE.waitForFunction(() => Number(document.querySelector('canvas').dataset.phase) > 0);
+            await PAGE.waitForFunction(() => {
+                const d = document.querySelector('canvas').dataset;
+                return Number(d.opponentHealth) < 100 || d.phase === '0';
+            });
+            if (Number(await PAGE.locator('#opponent-health').textContent()) < 100) break;
+        }
+        assert.ok(
+            Number(await PAGE.locator('#opponent-health').textContent()) < 100,
+            'no contact after four aimed kicks',
+        );
         await PAGE.waitForSelector('canvas[data-opponent-down="true"]');
         const displacement = await PAGE.locator('canvas').evaluate(
             (el, [ox, oz]) => Math.hypot(Number(el.dataset.opponentRootX) - ox, Number(el.dataset.opponentRootZ) - oz),
-            [ox, oz],
+            origin,
         );
         assert.ok(displacement > 0.2, 'actual pelvis displacement: ' + displacement);
         await press('#pause');

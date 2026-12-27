@@ -10,13 +10,14 @@ const CLOSE = createMotionNetwork(DATA.approach, 2, 1);
 const V = () => new Vector3();
 const CLIP = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
-export function createRecovery(root, velocity, bodies, floor, pace = PACE) {
+export function createRecovery(root, velocity, bodies, floor, pace = PACE, duelHz = 0) {
     if (!pace) throw Error('기상 정책 누락');
     const IMPULSE = V(),
         DIR = V(),
         START = V(),
         LIMBS = [];
-    let progress = 0,
+    let groundedTicks = 0,
+        progress = 0,
         ticks = 0,
         age = 0,
         mode = '',
@@ -74,6 +75,7 @@ export function createRecovery(root, velocity, bodies, floor, pace = PACE) {
         return mode === 'impact' || mode === 'fall' || mode === 'ko';
     }
     function impact(ko = false) {
+        groundedTicks = 0;
         ticks = 0;
         approach = false;
         down = false;
@@ -139,6 +141,7 @@ export function createRecovery(root, velocity, bodies, floor, pace = PACE) {
                 [0, 1, 2].some((i) => floor.contactCollider(bodies[i].collider(0), 0.005))
             ) {
                 down = true;
+                groundedTicks++;
             }
             if (mode === 'impact') {
                 const upright = CHEST.y - HIP.y > 0.18 && HIP.y > 0.69;
@@ -153,7 +156,7 @@ export function createRecovery(root, velocity, bodies, floor, pace = PACE) {
             if (
                 mode === 'fall' &&
                 down &&
-                age > 64 &&
+                (duelHz ? groundedTicks >= 0.95 * duelHz : age > 64) &&
                 HIP.y < 0.38 &&
                 Math.abs(bodies[0].linvel().y) < 1.5 &&
                 READY > 0.56
@@ -167,7 +170,7 @@ export function createRecovery(root, velocity, bodies, floor, pace = PACE) {
             }
         } else if (mode === 'rise') {
             const [, RATE] = pace(observation(progress));
-            progress = CLIP(progress + CLIP(RATE, 0.58, 1.3) / 126);
+            progress = CLIP(progress + CLIP(RATE, 0.58, 1.3) / (duelHz ? 1.65 * duelHz : 126));
             const P = progress;
             const HIP = bodies[0].translation(),
                 CHEST = bodies[1].translation();
@@ -195,10 +198,10 @@ export function createRecovery(root, velocity, bodies, floor, pace = PACE) {
         }
     }
     function adjust(parts) {
-        if (!rise) {
+        if (!rise && !(duelHz && mode === 'rise')) {
             return;
         }
-        const GAIN = CLIP(rise[3]);
+        const GAIN = duelHz ? progress * progress * (3 - 2 * progress) : CLIP(rise[3]);
         for (const [I, P] of parts.entries()) {
             P.center.lerp(LIMBS[I].center, 1 - GAIN);
             P.rotation.slerp(LIMBS[I].rotation, 1 - GAIN);
