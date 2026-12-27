@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { READY } from '../src/rig.js';
+import { READY, pose } from '../src/rig.js';
 import { createDojang } from '../src/dojang/simulation.js';
 await READY;
 function strike(steps, y, jump = false, strafe = false) {
@@ -9,7 +9,7 @@ function strike(steps, y, jump = false, strafe = false) {
         for (let i = 0; i < Math.abs(steps); i++) {
             GAME.advance({ dt: 1 / 60, x: Math.sign(steps), z: 0 });
         }
-        for (let i = 0; i < 60; i++) {
+        for (let i = 0; i < 90; i++) {
             frame = GAME.advance({
                 dt: 1 / 60,
                 x: 0,
@@ -122,4 +122,123 @@ try {
     console.log('sparring: first-hit displacement (m)', displaced.toFixed(3), 'KO', f.match);
 } finally {
     DUEL.free();
+}
+
+// In the absence of contact, mode selection must not change the learned motion.
+// Use independent worlds and a repeatable sequence short enough to avoid AI attacks.
+{
+    // A bounding sphere for each capsule certifies that the two fighters did not touch.
+    const bounds = pose([0.18, -0.89, 0.155, 0.04, 0, 0, 0, 0, 0, 0.6], 1).map(
+        (p) => Math.max(0.001, p.length / 2 - p.radius * 0.55) + p.radius,
+    );
+    const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    const relative = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+    // q and -q represent the same rotation. Account for tiny solver normalization errors.
+    function angle(a, b) {
+        const dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+        const norm = Math.hypot(a.x, a.y, a.z, a.w) * Math.hypot(b.x, b.y, b.z, b.w);
+        return 2 * Math.acos(Math.min(1, Math.abs(dot) / norm));
+    }
+    const scenarios = [
+        { name: 'retreat', frames: 120, retreat: 120 },
+        { name: 'jump', frames: 220, retreat: 100, jump: 120 },
+        { name: 'ground kick miss', frames: 204, retreat: 114, kick: 119 },
+        { name: 'jump kick miss', frames: 225, retreat: 100, jump: 116, kick: 128 },
+    ];
+    for (const scenario of scenarios) {
+        const practice = createDojang();
+        const match = createDojang({ mode: 'match' });
+        try {
+            const initial = practice.advance({ dt: 0, x: 0, z: 0 });
+            const opponentInitial = match.advance({ dt: 0, x: 0, z: 0 });
+            assert.deepEqual(initial.root, opponentInitial.root);
+            assert.deepEqual(initial.parts, opponentInitial.parts);
+            const start = initial.parts[0][0];
+            const sampleFrom = scenario.jump ?? scenario.kick ?? 0;
+            const position = bounds.map(() => 0);
+            const rotation = bounds.map(() => 0);
+            let root = 0,
+                samples = 0,
+                clearance = Infinity,
+                phaseError = 0,
+                peakPhase = 0,
+                peakRise = 0,
+                retreat = 0;
+            let a, b;
+            for (let i = 0; i < scenario.frames; i++) {
+                const input = {
+                    dt: 1 / 120,
+                    x: i < scenario.retreat ? -1 : 0,
+                    z: 0,
+                    jump: i === scenario.jump,
+                    // Deliberately far from the retreating athlete, identical in both worlds.
+                    target: i === scenario.kick ? { x: 0.328, y: 1.75, z: 0 } : null,
+                };
+                a = practice.advance(input);
+                b = match.advance(input);
+                assert.ok(!a.recovery && !b.recovery && !b.opponent.recovery, scenario.name);
+                assert.equal(a.airCount, b.airCount, scenario.name);
+                assert.equal(a.hits + b.hits + b.opponent.hits, 0, scenario.name);
+                assert.equal(b.match.playerHealth, b.match.maxHealth, scenario.name);
+                assert.equal(b.match.opponentHealth, b.match.maxHealth, scenario.name);
+                const p = a.parts[0][0],
+                    q = b.parts[0][0];
+                retreat = Math.max(retreat, start.x - p.x);
+                peakRise = Math.max(peakRise, p.y - start.y);
+                peakPhase = Math.max(peakPhase, a.phase);
+                phaseError = Math.max(phaseError, Math.abs(a.phase - b.phase));
+                for (let j = 0; j < bounds.length; j++) {
+                    const center = a.parts[j][0];
+                    // Horizontal separation is sufficient to exclude contact with the practice cylinder.
+                    clearance = Math.min(
+                        clearance,
+                        Math.hypot(center.x - a.bag.x, center.z - a.bag.z) - bounds[j] - 0.26,
+                    );
+                    for (let k = 0; k < bounds.length; k++) {
+                        clearance = Math.min(
+                            clearance,
+                            distance(b.parts[j][0], b.opponent.parts[k][0]) - bounds[j] - bounds[k],
+                        );
+                    }
+                    if (i >= sampleFrom) {
+                        position[j] += distance(relative(center, p), relative(b.parts[j][0], q)) ** 2;
+                        rotation[j] += angle(a.parts[j][1], b.parts[j][1]) ** 2;
+                    }
+                }
+                if (i >= sampleFrom) {
+                    root += distance(p, q) ** 2;
+                    samples++;
+                }
+            }
+            const rootRms = Math.sqrt(root / samples);
+            const partRms = Math.sqrt(Math.max(...position) / samples);
+            const jointRms = Math.sqrt(Math.max(...rotation) / samples);
+            console.log(
+                `mode parity ${scenario.name}: pelvis ${rootRms.toFixed(3)}m / worst part ${partRms.toFixed(3)}m / worst rotation ${jointRms.toFixed(3)}rad / clearance ${clearance.toFixed(3)}m`,
+            );
+            assert.ok(clearance > 0, `${scenario.name}: non-contact test must not touch either target`);
+            assert.ok(retreat > 0.8, `${scenario.name}: retreat must actually move the athlete`);
+            if (scenario.jump !== undefined) {
+                assert.equal(a.airCount, 1, scenario.name);
+                assert.ok(peakRise > 0.35, `${scenario.name}: jump must leave the ground`);
+            }
+            if (scenario.kick !== undefined) {
+                assert.ok(peakPhase > 0.5 && a.last && b.last, `${scenario.name}: kick must actually execute`);
+                assert.equal(a.last.label, b.last.label, scenario.name);
+                assert.equal(a.last.side, b.last.side, scenario.name);
+                assert.equal(a.last.air, scenario.jump !== undefined, scenario.name);
+                assert.equal(a.last.air, b.last.air, scenario.name);
+                assert.ok(!a.last.hit && !b.last.hit, scenario.name);
+            }
+            assert.ok(phaseError < 0.04, `${scenario.name}: action phase mismatch`);
+            // Allow small target-facing differences due to the moving opponent and solver variation.
+            // Check the worst individual body, rather than averaging away a divergent arm or foot.
+            assert.ok(rootRms < 0.04, `${scenario.name}: pelvis trajectory mismatch`);
+            assert.ok(partRms < 0.055, `${scenario.name}: body position mismatch`);
+            assert.ok(jointRms < 0.3, `${scenario.name}: body rotation mismatch`);
+        } finally {
+            practice.free();
+            match.free();
+        }
+    }
 }

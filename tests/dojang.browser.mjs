@@ -30,17 +30,21 @@ try {
         }
         assert.equal(await PAGE.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         if (MOBILE) {
-            await PAGE.locator('#push').tap();
-        } else {
-            await PAGE.keyboard.press('q');
-        }
-        await PAGE.waitForSelector('canvas[data-push="true"]');
-        if (MOBILE) {
             await PAGE.touchscreen.tap(252, 416);
         } else {
             await PAGE.mouse.click(561, 291);
         }
         await PAGE.waitForFunction(() => document.querySelector('#hits').textContent === '01');
+        if (MOBILE) {
+            await PAGE.locator('#push').tap();
+        } else {
+            await PAGE.keyboard.press('q');
+        }
+        await PAGE.waitForSelector('canvas[data-push="true"]');
+        await PAGE.waitForSelector('canvas[data-down="true"]');
+        await PAGE.waitForSelector('canvas[data-recovery=""][data-down="false"]');
+        await PAGE.locator('#reset')[MOBILE ? 'tap' : 'click']();
+        await PAGE.waitForSelector('canvas[data-x][data-jumps="0"]');
         if (!MOBILE) {
             await PAGE.keyboard.down('w');
             await PAGE.keyboard.down('a');
@@ -75,9 +79,11 @@ try {
             await PAGE.keyboard.press('e');
             await PAGE.waitForSelector('canvas[data-down="true"]');
             await PAGE.waitForSelector('canvas[data-recovery=""]');
-            const X = await PAGE.locator('canvas').evaluate((el) => Number(el.dataset.x));
-            await PAGE.mouse.click(480 + ((0.58 - (X + 0.55) * 0.66) * 600) / 4.28, 291);
-            await PAGE.waitForFunction(() => document.querySelector('#hits').textContent === '01');
+            // Return to range manually after knockback, just as in a duel.
+            assert.ok(Number(await PAGE.locator('canvas').getAttribute('data-x')) < -0.7);
+            await PAGE.keyboard.down('d');
+            await PAGE.waitForFunction(() => Number(document.querySelector('canvas').dataset.x) > -0.85);
+            await PAGE.keyboard.up('d');
         }
         // Main -> actual collision -> health loss and physical fall -> pause/retry -> KO.
         const press = (selector) => PAGE.locator(selector)[MOBILE ? 'tap' : 'click']();

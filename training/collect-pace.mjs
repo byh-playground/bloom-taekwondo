@@ -10,8 +10,8 @@ for (let j = 0; j < 48; j++) {
             },
         }),
         ANGLE = j * 2.4,
-        POWER = 750 + (j % 6) * 16;
-    for (let t = -42; t < 257; t++) {
+        POWER = 4 + (j % 6) * 1.5;
+    for (let t = -42; t < 500; t++) {
         GAME.advance({
             dt: 1 / 120,
             x: t < 0 ? 0.5 * Math.sin(j * 2) : 0,
