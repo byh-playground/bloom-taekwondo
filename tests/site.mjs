@@ -17,12 +17,14 @@ const server = createServer(async (req, res) => {
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 try {
-    const child = spawn(process.execPath, ['tests/dojang.browser.mjs'], {
-        stdio: 'inherit',
-        env: { ...process.env, SITE: 'http://127.0.0.1:' + server.address().port + '/' },
-    });
-    const [code] = await once(child, 'exit');
-    process.exitCode = code ?? 1;
+    for (const suite of ['canvas', 'dojang.browser']) {
+        const child = spawn(process.execPath, ['tests/' + suite + '.mjs'], {
+            stdio: 'inherit',
+            env: { ...process.env, SITE: 'http://127.0.0.1:' + server.address().port + '/' },
+        });
+        const [code] = await once(child, 'exit');
+        if (code !== 0) throw Error(suite + ' failed');
+    }
 } finally {
     server.close();
 }
