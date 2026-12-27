@@ -28,6 +28,29 @@ try {
             await PAGE.waitForFunction((label) => document.querySelector('canvas').dataset.demo === label, name);
             await PAGE.waitForFunction(() => document.querySelector('canvas').dataset.demo === '');
         }
+        // Rapid input at the beginning of a kick must expire before the
+        // recovery window, including clicks while the Worker is busy.
+        await PAGE.clock.pauseAt(new Date((await PAGE.evaluate(() => Date.now())) + 1000));
+        const attack = async (heavy = false) => {
+            if (MOBILE) {
+                if (heavy) await PAGE.locator('#attack-heavy').tap();
+                else await PAGE.touchscreen.tap(252, 416);
+            } else await PAGE.mouse.click(561, 291, { button: heavy ? 'right' : 'left' });
+        };
+        await attack();
+        for (let i = 0; i < 60 && (await PAGE.locator('canvas').getAttribute('data-last-id')) !== '1'; i++) {
+            await PAGE.clock.runFor(17);
+            await PAGE.waitForTimeout(25);
+        }
+        assert.equal(await PAGE.locator('canvas').getAttribute('data-last-id'), '1');
+        assert.ok(Number(await PAGE.locator('canvas').getAttribute('data-phase')) < 0.25);
+        for (let i = 0; i < 8; i++) await attack(i % 2 === 1);
+        await PAGE.clock.resume();
+        await PAGE.waitForSelector('canvas[data-phase="0"][data-queued="false"]');
+        await PAGE.waitForFunction(() => document.querySelector('canvas').dataset.combo === '');
+        assert.equal(await PAGE.locator('canvas').getAttribute('data-last-id'), '1');
+        await PAGE.locator('#reset')[MOBILE ? 'tap' : 'click']();
+        await PAGE.waitForSelector('canvas[data-last-id="0"]');
         assert.equal(await PAGE.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         if (MOBILE) {
             await PAGE.touchscreen.tap(252, 416);
@@ -111,6 +134,11 @@ try {
         const firstPoise = Number(await opening.getAttribute('data-target-poise'));
         assert.ok(firstPoise > 0 && firstPoise < 32);
         assert.equal(await opening.getAttribute('data-target-poise-broken'), 'false');
+        // Send the next intentional click during the recovery window.
+        await PAGE.waitForFunction(() => {
+            const phase = Number(document.querySelector('canvas').dataset.phase);
+            return phase >= 0.85 || phase === 0;
+        });
         if (MOBILE) await PAGE.locator('#attack-heavy').tap();
         else await PAGE.mouse.click(x, y, { button: 'right' });
         await PAGE.waitForSelector('canvas[data-last-kind="heavy"]');

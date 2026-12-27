@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { ATTACKS, createPoise, damageFor, POISE_MAX } from '../src/dojang/combat.js';
+import {
+    ATTACKS,
+    ATTACK_BUFFER_SECONDS,
+    createAttackBuffer,
+    createPoise,
+    damageFor,
+    POISE_MAX,
+} from '../src/dojang/combat.js';
 import { READY } from '../src/rig.js';
 import { createDojang } from '../src/dojang/simulation.js';
 await READY;
@@ -21,18 +28,132 @@ assert.equal(meter.snapshot().value, light);
 meter.tick(2);
 assert.ok(meter.snapshot().value < light);
 
+const command = (kind = 'light') => ({ kind, target: { x: 0.328, y: 1.29, z: 0 } });
+const tick = 1 / 120;
+const step = (g, attack = null, extra = {}) => g.advance({ dt: tick, x: 0, z: 0, attack, ...extra });
+
+// UI and simulation share the same one-slot rule, including transit age.
+const slot = createAttackBuffer();
+slot.put(command('light'), 0);
+slot.put(command('heavy'), 0.05);
+const forwarded = slot.take(0.1);
+assert.equal(forwarded.kind, 'heavy');
+assert.equal(slot.take(0.1), null);
+slot.put(forwarded, 1);
+assert.equal(slot.peek(1.09).kind, 'heavy');
+assert.equal(slot.peek(1.101), null);
+slot.put(command(), 2);
+assert.equal(slot.peek(2 + ATTACK_BUFFER_SECONDS + tick), null);
+slot.put({ ...command(), age: 0.16 }, 3);
+assert.equal(slot.peek(3), null);
+
+// Repeated clicks early in the first kick cannot survive until recovery.
+for (const mode of ['practice', 'match']) {
+    const game = createDojang({ mode });
+    try {
+        let f = step(game, command());
+        for (let i = 0; i < 12; i++) f = step(game, command(i % 2 ? 'heavy' : 'light'));
+        assert.ok(f.queued);
+        for (let i = 0; i < 240; i++) f = step(game);
+        assert.equal(f.last.id, 1, mode + ': burst must not autoplay');
+        assert.equal(f.phase, 0);
+        assert.equal(f.queued, false);
+        assert.equal(f.combo, '');
+    } finally {
+        game.free();
+    }
+}
+// Explicitly deliver several commands without advancing physics. The latest
+// one wins, and no additional command remains after it starts.
+{
+    const game = createDojang();
+    try {
+        const target = { x: 0.328, y: 1.29, z: 0 };
+        for (const kind of ['light', 'heavy', 'light', 'heavy']) {
+            game.advance({ dt: 0, x: 0, z: 0, attack: { kind, target } });
+        }
+        let f = step(game);
+        assert.equal(f.last.kind, 'heavy');
+        for (let i = 0; i < 160; i++) f = step(game);
+        assert.equal(f.last.id, 1);
+        assert.equal(f.queued, false);
+    } finally {
+        game.free();
+    }
+}
+// An expired intent is discarded despite physics catch-up capping.
+// Explicit cancellation covers pause, blur and reset coordination.
+for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0 } }]) {
+    const game = createDojang();
+    try {
+        step(game, command());
+        const pending = step(game, command('heavy'));
+        assert.ok(pending.queued);
+        let f = step(game, null, extra);
+        assert.equal(f.queued, false);
+        for (let i = 0; i < 720; i++) f = step(game);
+        assert.equal(f.last.id, 1);
+        assert.equal(f.queued, false);
+    } finally {
+        game.free();
+    }
+}
+{
+    const game = createDojang();
+    try {
+        const f = step(game, { ...command(), age: 0.16 });
+        assert.equal(f.last, null);
+        assert.equal(f.queued, false);
+    } finally {
+        game.free();
+    }
+}
+// Ordinary sparring contact clears the buffered follow-up even when the
+// posture meter has not broken and the active kick is still completing.
+{
+    const game = createDojang({ mode: 'match' });
+    try {
+        let f,
+            hit = false;
+        for (let i = 0; i < 500; i++) {
+            const before = f;
+            f = step(game, i >= 375 ? { kind: 'light', target: { x: 4, y: 1.29, z: 0 } } : null);
+            if (before && f.match.playerHealth < before.match.playerHealth) {
+                assert.ok(before.queued);
+                assert.equal(f.recovery, '');
+                assert.ok(f.phase > 0);
+                assert.equal(f.queued, false);
+                hit = true;
+                break;
+            }
+        }
+        assert.ok(hit);
+        const id = f.last.id;
+        for (let i = 0; i < 120; i++) f = step(game);
+        assert.equal(f.last.id, id);
+        assert.equal(f.queued, false);
+    } finally {
+        game.free();
+    }
+}
 const sequences = ['평강', '평강강', '평평강', '평평강강', '평평평강강', '강평강평', '강강', '평평평평'];
 for (const chain of sequences) {
     const game = createDojang();
     try {
-        const attacks = [...chain].map((letter) => ({
-            kind: letter === '평' ? 'light' : 'heavy',
-            target: { x: 0.328, y: letter === '평' ? 1.29 : 1.65, z: 0 },
-        }));
         const seen = [];
-        let f;
-        for (let i = 0; i < 600; i++) {
-            f = game.advance({ dt: 1 / 120, x: 0, z: 0, attacks: i === 0 ? attacks : [] });
+        let f,
+            sent = 0;
+        for (let i = 0; i < 800; i++) {
+            // Simulate deliberate new clicks near recovery, not a preloaded list.
+            let attack = null;
+            if (sent < chain.length && (!f || (f.last?.id === sent && (f.phase >= 0.85 || !f.phase)))) {
+                const letter = chain[sent++];
+                attack = {
+                    kind: letter === '평' ? 'light' : 'heavy',
+                    target: { x: 0.328, y: letter === '평' ? 1.29 : 1.65, z: 0 },
+                };
+            }
+            f = step(game, attack);
             if (f.last && f.last.id > seen.length) seen.push(f.last.kind === 'light' ? '평' : '강');
             if (seen.length === chain.length && !f.phase) break;
         }
@@ -54,7 +175,7 @@ for (const kind of ['light', 'heavy']) {
                 dt: 1 / 120,
                 x: 0,
                 z: 0,
-                attacks: i === 0 ? [{ kind, target: { x: 0.328, y: 1.29, z: 0 } }] : [],
+                attack: i === 0 ? command(kind) : null,
             });
             if (f.hits) hitTick ??= i;
             if (f.last && !f.phase) {

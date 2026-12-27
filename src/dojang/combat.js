@@ -19,10 +19,50 @@ export const ATTACKS = Object.freeze({
 });
 export const MOVE_SPEED = 2.75;
 export const COMBO_WINDOW = 0.65;
-export const BUFFER_LIMIT = 6;
+export const ATTACK_BUFFER_SECONDS = 0.15;
 export const POISE_MAX = 32;
 export const POISE_DELAY = 3;
 export const POISE_DECAY = 10;
+
+// One intent per stage. Time is explicit so the UI and deterministic physics
+// use the same expiry rule. Forwarding preserves age instead of restarting it.
+export function createAttackBuffer() {
+    let pending = null;
+    function peek(now) {
+        if (!pending || now - pending.at >= ATTACK_BUFFER_SECONDS) {
+            pending = null;
+            return null;
+        }
+        return { ...pending.command, age: Math.max(0, now - pending.at) };
+    }
+    return {
+        put(command, now) {
+            if (!command) return;
+            const age = command.age ?? 0;
+            if (
+                !Object.hasOwn(ATTACKS, command.kind) ||
+                !command.target ||
+                !['x', 'y', 'z'].every((axis) => Number.isFinite(command.target[axis])) ||
+                !Number.isFinite(age) ||
+                age < 0
+            )
+                return;
+            pending =
+                age < ATTACK_BUFFER_SECONDS
+                    ? { command: { kind: command.kind, target: { ...command.target } }, at: now - age }
+                    : null;
+        },
+        peek,
+        take(now) {
+            const command = peek(now);
+            pending = null;
+            return command;
+        },
+        clear() {
+            pending = null;
+        },
+    };
+}
 
 export function strikeRate(action) {
     return action.phase > action.clip.contact + 0.12 ? action.profile.recoveryRate : action.profile.rate;

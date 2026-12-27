@@ -20,7 +20,7 @@ self.onmessage = async ({ data }) => {
                 preview.done ||
                 data.show ||
                 data.target ||
-                data.attacks?.length ||
+                data.attack ||
                 data.jump ||
                 data.push ||
                 data.x ||

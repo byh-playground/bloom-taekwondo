@@ -1,3 +1,4 @@
+import { createAttackBuffer } from './combat.js';
 import { createScene } from './scene.js';
 import { createNavigation } from '../../sdk/navigation.js';
 import { createScenario } from '../../sdk/scenario.js';
@@ -29,11 +30,12 @@ let state = null,
     push = null,
     pushIndex = 0,
     jump = false,
-    attacks = [],
+    clearAttack = false,
     stamp = 0,
     mark,
     announced = 0,
     until = 0;
+const attacks = createAttackBuffer();
 const KEYS = new Set(),
     STICK = { x: 0, z: 0, id: null };
 const screen = () => document.body.dataset.screen;
@@ -61,7 +63,8 @@ function clear() {
     STICK.id = null;
     ID('stick').firstElementChild.style.transform = '';
     jump = false;
-    attacks = [];
+    attacks.clear();
+    clearAttack = true;
     mark = null;
     ID('aim').hidden = true;
 }
@@ -138,14 +141,12 @@ const preview = createScenario({
                     z: moving ? 1 : 0,
                     dt: dtMs / 1000,
                     jump: !!command.jump,
-                    attacks: aim
-                        ? [
-                              {
-                                  kind: command.kick === 'high' ? 'heavy' : 'light',
-                                  target: { ...aim, y: aim.y + (command.kick === 'high' ? 0.45 : 0) },
-                              },
-                          ]
-                        : [],
+                    attack: aim
+                        ? {
+                              kind: command.kick === 'high' ? 'heavy' : 'light',
+                              target: { ...aim, y: aim.y + (command.kick === 'high' ? 0.45 : 0) },
+                          }
+                        : null,
                 });
             },
             dispose() {},
@@ -206,6 +207,8 @@ function activate(mode) {
         'combo',
         'lastLabel',
         'lastKind',
+        'lastId',
+        'queued',
     ]) {
         delete CANVAS.dataset[key];
     }
@@ -292,12 +295,11 @@ window.addEventListener('keydown', (e) => {
     }
 });
 window.addEventListener('keyup', (e) => KEYS.delete(e.code));
-function enqueueAttack(kind, point) {
+function rememberAttack(kind, point) {
     if (!active() || !state || !point) return;
     const target = { x: point.x, y: point.y, z: point.z };
-    // 각 버튼을 누른 순간의 명령을 보존한다. Worker가 이전 프레임을
-    // 처리 중이어도 나중 입력으로 먼저 입력한 공격을 덮지 않는다.
-    attacks.push({ kind, target });
+    // Worker가 처리 중인 동안에도 마지막 입력 하나만 보존한다.
+    attacks.put({ kind, target }, performance.now() / 1000);
     mark = { point: target, end: state.clock + 0.67 };
     ID('aim').dataset.kind = kind;
 }
@@ -305,7 +307,7 @@ function aimAttack(event, kind) {
     if (!state || !active()) return;
     event.preventDefault();
     CANVAS.focus();
-    enqueueAttack(kind, SCENE.target(event.clientX, event.clientY, state));
+    rememberAttack(kind, SCENE.target(event.clientX, event.clientY, state));
 }
 // 마우스는 chord(좌·우 버튼을 연속/동시 누름)에서도 버튼마다 발생하는
 // mousedown을 쓴다. 터치는 한 번의 pointerdown만 처리한다.
@@ -322,7 +324,7 @@ document.addEventListener('contextmenu', (event) => {
     if (inGame()) event.preventDefault();
 });
 function autoHeavy() {
-    if (state) enqueueAttack('heavy', state.bag);
+    if (state) rememberAttack('heavy', state.bag);
 }
 ID('attack-heavy').onpointerdown = (event) => {
     if (event.button === 0) autoHeavy();
@@ -480,6 +482,10 @@ SIM.onmessage = ({ data: f }) => {
         return;
     }
     const previousMatchPhase = state?.match?.phase;
+    // Clear click intent that arrived while the Worker was resolving a hit.
+    if (f.recovery || (state?.match && f.match?.playerHealth < state.match.playerHealth)) {
+        attacks.clear();
+    }
     state = f;
     SCENE.paint(f);
     if (!inGame()) return;
@@ -497,6 +503,8 @@ SIM.onmessage = ({ data: f }) => {
     CANVAS.dataset.combo = f.combo ?? '';
     CANVAS.dataset.lastLabel = f.last?.label ?? '';
     CANVAS.dataset.lastKind = f.last?.kind ?? '';
+    CANVAS.dataset.lastId = String(f.last?.id ?? 0);
+    CANVAS.dataset.queued = String(f.queued);
     if (inPractice()) ID('hits').textContent = String(f.hits).padStart(2, '0');
     ID('cue').hidden = !!f.recovery || !!f.last || ending() || result() || f.clock > 5 || !!mark;
     ID('cue').firstElementChild.textContent = '대상을 눌러 평타!';
@@ -569,7 +577,8 @@ function loop(now) {
             show: acceptsInput && show,
             push: acceptsInput ? push : null,
             jump: acceptsInput && jump,
-            attacks: acceptsInput ? attacks : [],
+            clearAttack,
+            attack: acceptsInput ? attacks.peek(performance.now() / 1000) : null,
             dt: stamp && !reset ? (now - stamp) / 1000 : 1 / 60,
         })
     ) {
@@ -577,7 +586,8 @@ function loop(now) {
         show = false;
         stamp = now;
         jump = false;
-        attacks = [];
+        attacks.clear();
+        clearAttack = false;
     }
 }
 requestAnimationFrame(loop);
