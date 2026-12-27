@@ -33,6 +33,16 @@ try {
                         body: await readFile('site/' + p),
                     });
                 });
+            await c.addInitScript(() => {
+                const Native = window.RTCPeerConnection;
+                window.__duelPeers = [];
+                window.RTCPeerConnection = class extends Native {
+                    constructor(...args) {
+                        super(...args);
+                        window.__duelPeers.push(this);
+                    }
+                };
+            });
             const p = await c.newPage();
             p.on('pageerror', (e) => {
                 errors.push(e.message);
@@ -75,13 +85,37 @@ try {
         if (isTouch) await p.touchscreen.tap(x, y);
         else await p.mouse.click(x, y);
     };
+    const firstSend = performance.now();
     await strike(desktop, false);
     await desktop.waitForFunction(() => +document.querySelector('canvas').dataset.opponentHealth < 100);
     await touch.waitForFunction(() => +document.querySelector('canvas').dataset.playerHealth < 100);
+    const firstReceipt = performance.now() - firstSend;
     await touch.waitForTimeout(2000);
+    const secondSend = performance.now();
     await strike(touch, true);
     await touch.waitForFunction(() => +document.querySelector('canvas').dataset.opponentHealth < 100);
     await desktop.waitForFunction(() => +document.querySelector('canvas').dataset.playerHealth < 100);
+    const secondReceipt = performance.now() - secondSend;
+    console.log(
+        'click to score visible on both pages, includes kick, render, polling and Playwright (ms):',
+        firstReceipt,
+        secondReceipt,
+    );
+    const metrics = await desktop.evaluate(async () => {
+        const pc = window.__duelPeers.find((p) => p.connectionState === 'connected');
+        if (!pc) return null;
+        const stats = await pc.getStats();
+        const transport = [...stats.values()].find((s) => s.type === 'transport' && s.selectedCandidatePairId);
+        const pair = transport && stats.get(transport.selectedCandidatePairId);
+        return pair
+            ? {
+                  rttMs: pair.currentRoundTripTime * 1000,
+                  local: stats.get(pair.localCandidateId)?.candidateType,
+                  remote: stats.get(pair.remoteCandidateId)?.candidateType,
+              }
+            : null;
+    });
+    console.log('ICE', metrics);
     const scored = await Promise.all(pages.map(snap));
     console.log(
         'paired seats and score',
@@ -90,6 +124,29 @@ try {
     );
     assert.equal(scored[0].playerHealth, scored[1].opponentHealth);
     assert.equal(scored[1].playerHealth, scored[0].opponentHealth);
+    const x0 = +scored[0].x,
+        z0 = +scored[1].z;
+    await desktop.keyboard.down('KeyA');
+    await desktop.waitForTimeout(300);
+    await desktop.keyboard.up('KeyA');
+    await touch.waitForFunction(
+        (x) => Math.abs(+document.querySelector('canvas').dataset.opponentRootX - x) > 0.04,
+        x0,
+    );
+    const pad = await touch.locator('#stick').boundingBox();
+    assert.ok(pad);
+    const cdp = await touch.context().newCDPSession(touch);
+    const x = pad.x + pad.width / 2,
+        y = pad.y + pad.height / 2;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + pad.height * 0.3 }] });
+    await touch.waitForTimeout(350);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await desktop.waitForFunction(
+        (z) => Math.abs(+document.querySelector('canvas').dataset.opponentRootZ - z) > 0.04,
+        z0,
+    );
+    console.log('desktop movement / touch stick seen by opponent');
     await Promise.all(pages.map((p) => p.waitForSelector('canvas[data-match-phase="result"]', { timeout: 65000 })));
     const results = await Promise.all(pages.map(snap));
     assert.equal(results[0].matchReason, results[1].matchReason);
