@@ -1,7 +1,51 @@
 import assert from 'node:assert/strict';
-import { READY, pose } from '../src/rig.js';
+import { Quaternion, Vector3 } from 'three';
+import { READY, pose, limitNeck } from '../src/rig.js';
 import { createDojang } from '../src/dojang/simulation.js';
 await READY;
+
+// Published neck poses stay inside the ball-joint cone and keep the torso joint pivot.
+{
+    const raw = (q) => ({ x: q.x, y: q.y, z: q.z, w: q.w });
+    const torsoQ = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.3),
+        torso = [{ x: 0.1, y: 1.2, z: -0.05 }, raw(torsoQ)],
+        rest = [
+            { x: 0, y: 0, z: 0 },
+            { x: 0, y: 0, z: 0, w: 1 },
+        ];
+    const bent = [
+        rest,
+        torso,
+        [
+            { x: 9, y: 9, z: 9 },
+            raw(torsoQ.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 2.2))),
+        ],
+    ];
+    limitNeck(bent);
+    const headQ = new Quaternion().copy(bent[2][1]),
+        rel = torsoQ.clone().invert().multiply(headQ);
+    assert.ok(Math.abs(rel.w - Math.cos(0.35)) < 1e-9 && Math.abs(rel.x - Math.sin(0.35)) < 1e-9);
+    const pivot = new Vector3(0, 0.24, 0).applyQuaternion(torsoQ).add(new Vector3(0.1, 1.2, -0.05)),
+        head = new Vector3(0, 0.135, 0).applyQuaternion(headQ).add(pivot);
+    assert.ok(
+        Math.abs(bent[2][0].x - head.x) + Math.abs(bent[2][0].y - head.y) + Math.abs(bent[2][0].z - head.z) < 1e-9,
+    );
+    const turned = [
+        rest,
+        torso,
+        [
+            { x: 9, y: 9, z: 9 },
+            raw(torsoQ.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 2))),
+        ],
+    ];
+    limitNeck(turned);
+    const twist = torsoQ.clone().invert().multiply(new Quaternion().copy(turned[2][1]));
+    assert.ok(Math.abs(twist.y - Math.sin(0.5)) < 1e-9 && Math.abs(twist.w - Math.cos(0.5)) < 1e-9);
+    const free = [{ x: 0.2, y: 1.2, z: 0 }, raw(torsoQ)],
+        idle = [rest, torso, free];
+    limitNeck(idle);
+    assert.equal(idle[2], free);
+}
 function strike(steps, y, jump = false, strafe = false) {
     const GAME = createDojang();
     try {

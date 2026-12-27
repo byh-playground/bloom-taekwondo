@@ -115,16 +115,43 @@ export function createScene(canvas) {
         return M;
     }
     function box(p, w, h, d, c, x = 0, y = 0, z = 0, r = 0) {
-        return mesh(p, r ? new RoundedBoxGeometry(w, h, d, 2, r) : new T.BoxGeometry(w, h, d), c, x, y, z, !!r);
+        return mesh(p, r ? new RoundedBoxGeometry(w, h, d, 3, r) : new T.BoxGeometry(w, h, d), c, x, y, z, !!r);
     }
     function disc(p, a, b, h, n, c, x, y, z) {
         return mesh(p, new T.CylinderGeometry(a, b, h, n), c, x, y, z);
+    }
+    function ball(p, r, c, x = 0, y = 0, z = 0) {
+        return mesh(p, new T.SphereGeometry(r, 14, 10), c, x, y, z, true);
+    }
+    // Stamped plate: a 2D silhouette extruded along +Z, then turned to face
+    // front (+X, face = 1) or back (-X, face = -1) of the torso.
+    function plate(p, shape, depth, bevel, c, x, face, y = 0, z = 0) {
+        const M = mesh(
+            p,
+            new T.ExtrudeGeometry(shape, {
+                depth,
+                bevelEnabled: true,
+                bevelSegments: 2,
+                bevelSize: bevel,
+                bevelThickness: bevel,
+                curveSegments: 5,
+            }),
+            c,
+            x,
+            y,
+            z,
+            true,
+        );
+        M.rotation.y = (face * Math.PI) / 2;
+        return M;
     }
     const INK = 0x142443,
         WHITE = 0xfff6df,
         BLUE = 0x1461bb,
         RED = 0xdc3929,
-        GOLD = 0xffca54;
+        GOLD = 0xffca54,
+        SKIN = 0xffbb84,
+        ACCENT = 0x328eed;
     mesh(SCENE, new T.PlaneGeometry(25.6, 9.6), new T.MeshBasicMaterial({ map: panorama() }), 0, 2.98, -6.8);
     box(SCENE, 24, 0.16, 16, 0xb56a46, 0, -0.09, 0);
     for (let i = -17; i <= 17; i++) {
@@ -222,53 +249,123 @@ export function createScene(canvas) {
         disc(SCENE, 0.27, 0.39, 0.17, 32, 0x12233a, 0.58, 0.102, 0),
         disc(SCENE, 0.29, 0.31, 0.035, 32, RED, 0.58, 0.18, 0),
     ];
+    // Hogu shell silhouettes in the YZ plane (z = width, y = height).
+    // The top dips into a V notch where the dobok lapels show through.
+    function shellShape() {
+        const S = new T.Shape();
+        S.moveTo(-0.092, -0.15);
+        S.quadraticCurveTo(-0.176, -0.144, -0.184, -0.06);
+        S.quadraticCurveTo(-0.189, 0.02, -0.179, 0.086);
+        S.quadraticCurveTo(-0.17, 0.142, -0.104, 0.15);
+        S.lineTo(-0.088, 0.155);
+        S.lineTo(0, 0.06);
+        S.lineTo(0.088, 0.155);
+        S.lineTo(0.104, 0.15);
+        S.quadraticCurveTo(0.17, 0.142, 0.179, 0.086);
+        S.quadraticCurveTo(0.189, 0.02, 0.184, -0.06);
+        S.quadraticCurveTo(0.176, -0.144, 0.092, -0.15);
+        S.closePath();
+        return S;
+    }
+    function lapelShape() {
+        const S = new T.Shape();
+        S.moveTo(-0.088, 0.166);
+        S.lineTo(0, 0.05);
+        S.lineTo(0.088, 0.166);
+        S.closePath();
+        return S;
+    }
+    function padShape() {
+        const S = new T.Shape(),
+            W = 0.095,
+            TOP = 0.045,
+            BOTTOM = -0.125,
+            R = 0.026;
+        S.moveTo(-W + R, TOP);
+        S.lineTo(W - R, TOP);
+        S.quadraticCurveTo(W, TOP, W, TOP - R);
+        S.lineTo(W, BOTTOM + R);
+        S.quadraticCurveTo(W, BOTTOM, W - R, BOTTOM);
+        S.lineTo(-W + R, BOTTOM);
+        S.quadraticCurveTo(-W, BOTTOM, -W, BOTTOM + R);
+        S.lineTo(-W, TOP - R);
+        S.quadraticCurveTo(-W, TOP, -W + R, TOP);
+        S.closePath();
+        return S;
+    }
     const PARTS = Array.from({ length: 15 }, (_, i) => {
         const P = new T.Group();
         SCENE.add(P);
-        function part(w, h, d, c, x = 0, y = 0, z = 0, r = 0.026) {
+        function part(w, h, d, c, x = 0, y = 0, z = 0, r = 0.045) {
             return box(P, w, h, d, c, x, y, z, r);
         }
         if (i === 0) {
-            part(0.255, 0.19, 0.35, WHITE);
-            part(0.29, 0.068, 0.37, INK, 0, 0.034);
-            part(0.07, 0.12, 0.06, INK, 0.15, -0.02);
-            for (const S of [-1, 1]) {
-                part(0.035, 0.18, 0.052, INK, 0.154, -0.068, 0.055 * S).rotation.x = -0.4 * S;
-            }
+            part(0.255, 0.19, 0.35, WHITE, 0, 0, 0, 0.07);
+            part(0.294, 0.072, 0.37, INK, 0, 0.036, 0, 0.032);
+            for (const S of [-1, 1]) ball(P, 0.09, WHITE, 0, 0, 0.1 * S);
+            // Black belt knot on the right-front corner (+Z when facing +X) with
+            // two hanging tails that present their wide faces to the side camera.
+            part(0.072, 0.086, 0.08, INK, 0.132, 0.032, 0.152, 0.03).rotation.set(0, 0.62, 0.15);
+            part(0.064, 0.205, 0.022, INK, 0.1, -0.072, 0.18, 0.011).rotation.set(0.1, 0.55, -0.14);
+            part(0.058, 0.175, 0.02, INK, 0.16, -0.055, 0.16, 0.01).rotation.set(-0.1, 0.72, 0.16);
         } else if (i === 1) {
-            part(0.28, 0.46, 0.38, WHITE);
-            part(0.308, 0.332, 0.4, BLUE, 0, 0.004);
+            part(0.28, 0.46, 0.38, WHITE, 0, 0, 0, 0.07);
+            part(0.308, 0.332, 0.4, BLUE, 0, 0.004, 0, 0.065);
+            const PLATE = shellShape();
+            plate(P, PLATE, 0.032, 0.012, BLUE, 0.142, 1);
+            plate(P, PLATE, 0.032, 0.012, BLUE, -0.142, -1);
+            // Dobok V-neck bib tucked into each shell notch, with INK piping.
+            const BIB = lapelShape();
+            plate(P, BIB, 0.02, 0.006, WHITE, 0.158, 1);
+            plate(P, BIB, 0.02, 0.006, WHITE, -0.158, -1);
+            plate(P, padShape(), 0.012, 0.008, ACCENT, 0.176, 1);
+            for (const Z of [-0.048, 0, 0.048]) {
+                part(0.014, 0.07, 0.024, WHITE, 0.196, -0.038, Z, 0.007);
+            }
             for (const S of [-1, 1]) {
-                part(0.036, 0.18, 0.04, INK, 0.15, 0.16, 0.055 * S).rotation.x = 0.58 * S;
-                part(0.15, 0.14, 0.022, 0x328eed, 0, 0.04, 0.196 * S);
+                part(0.14, 0.13, 0.03, ACCENT, 0, 0.03, 0.19 * S, 0.02);
                 for (let j = -1; j <= 1; j++) {
-                    part(0.022, 0.064, 0.009, WHITE, 0.04 * j, 0.04, 0.21 * S, 0.003);
+                    part(0.022, 0.064, 0.012, WHITE, 0.042 * j, 0.03, 0.204 * S, 0.008);
+                }
+                ball(P, 0.086, WHITE, 0, 0.19, 0.19 * S);
+            }
+            ball(P, 0.1, SKIN, 0, 0.24, 0);
+            for (const F of [-1, 1]) {
+                for (const S of [-1, 1]) {
+                    part(0.014, 0.112, 0.02, INK, 0.182 * F, 0.1035, 0.029 * S, 0.007).rotation.x = 0.61 * S;
                 }
             }
         } else if (i === 2) {
-            part(0.26, 0.276, 0.255, 0xffbb84, 0.02, 0, 0, 0.06);
-            part(0.29, 0.155, 0.3, 0x182039, -0.008, 0.115, 0, 0.045);
-            part(0.16, 0.19, 0.28, 0x182039, -0.065, 0.024);
-            part(0.294, 0.046, 0.31, BLUE, 0, 0.076);
+            part(0.26, 0.276, 0.255, SKIN, 0.02, 0, 0, 0.075);
+            part(0.29, 0.155, 0.3, 0x182039, -0.008, 0.115, 0, 0.06);
+            part(0.16, 0.19, 0.28, 0x182039, -0.065, 0.024, 0, 0.06);
+            part(0.105, 0.07, 0.275, 0x182039, 0.07, 0.148, 0, 0.032);
+            part(0.294, 0.046, 0.31, BLUE, 0, 0.076, 0, 0.022);
             for (const S of [-1, 1]) {
-                part(0.032, 0.045, 0.033, 0x231a28, 0.137, 0.009, 0.073 * S);
-                part(0.072, 0.019, 0.035, 0x231a28, 0.122, 0.045, 0.078 * S).rotation.z = -0.19;
-                part(0.063, 0.071, 0.04, 0xfd9768, 0.016, -0.016, 0.128 * S);
+                part(0.034, 0.048, 0.033, 0x231a28, 0.14, 0.009, 0.073 * S, 0.015);
+                part(0.072, 0.02, 0.035, 0x231a28, 0.124, 0.046, 0.078 * S, 0.009).rotation.z = -0.19;
+                part(0.063, 0.071, 0.04, 0xfd9768, 0.016, -0.016, 0.128 * S, 0.019);
             }
         } else if (i === 5 || i === 8) {
-            part(0.118, 0.243, 0.143, INK);
-            part(0.121, 0.148, 0.148, BLUE, 0, 0.035);
-            part(0.12, 0.04, 0.151, WHITE, 0, -0.03);
+            part(0.118, 0.243, 0.143, INK, 0, 0, 0, 0.052);
+            part(0.122, 0.15, 0.149, BLUE, 0, 0.032, 0, 0.05);
+            part(0.122, 0.042, 0.152, WHITE, 0, -0.036, 0, 0.021);
         } else if (i === 11 || i === 14) {
-            part(0.152, 0.167, 0.152, BLUE);
-            part(0.158, 0.05, 0.158, INK, 0, 0.05);
+            part(0.152, 0.167, 0.152, BLUE, 0, 0, 0, 0.062);
+            part(0.158, 0.05, 0.158, INK, 0, 0.05, 0, 0.023);
         } else {
             const LEG = i < 9,
-                W = LEG ? (i === 3 || i === 6 ? 0.187 : 0.155) : 0.136;
-            part(W, LEG ? 0.489 : i === 9 || i === 12 ? 0.303 : 0.266, W, WHITE);
+                UPPER = LEG ? i === 3 || i === 6 : i === 9 || i === 12,
+                W = LEG ? (UPPER ? 0.187 : 0.155) : 0.136;
+            part(W, LEG ? 0.489 : UPPER ? 0.303 : 0.266, W, WHITE, 0, 0, 0, LEG ? (UPPER ? 0.074 : 0.066) : 0.062);
             if ([4, 7, 10, 13].includes(i)) {
-                part(W + 0.008, 0.045, W + 0.008, BLUE, 0, LEG ? -0.19 : -0.102);
+                part(W + 0.01, 0.05, W + 0.01, BLUE, 0, LEG ? -0.19 : -0.102, 0, 0.024);
             }
+            // Rounded ball joints at pivots so the doll stays connected when limbs fold.
+            if (i === 3 || i === 6) ball(P, 0.084, WHITE, 0, 0.235, 0);
+            if (i === 4 || i === 7) ball(P, 0.067, WHITE, 0, 0.235, 0);
+            if (i === 9 || i === 12) ball(P, 0.072, WHITE, 0, 0.145, 0);
+            if (i === 10 || i === 13) ball(P, 0.065, BLUE, 0, 0.13, 0);
         }
         return P;
     });
@@ -278,7 +375,7 @@ export function createScene(canvas) {
         const copy = part.clone();
         for (const child of copy.children) {
             if (child.material === MATERIALS.get(BLUE)) child.material = MATERIALS.get(RED);
-            if (child.material === MATERIALS.get(0x328eed)) child.material = RED_ACCENT;
+            if (child.material === MATERIALS.get(ACCENT)) child.material = RED_ACCENT;
         }
         copy.visible = false;
         SCENE.add(copy);

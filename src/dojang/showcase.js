@@ -2,6 +2,7 @@ import * as three from 'three';
 import rapier from '@dimforge/rapier3d-compat';
 import { createMotionActor } from '../../sdk/motion-matching.js';
 import data from '../controller.json' with { type: 'json' };
+import { limitNeck } from '../rig.js';
 import { CLIPS } from '../clips.js';
 export function demonstration(index) {
     const world = new rapier.World({ x: 0, y: -9.81, z: 0 });
@@ -23,7 +24,14 @@ export function demonstration(index) {
                 world.step();
                 remaining -= world.timestep;
             }
-            return { label, parts: actor.bodies.map((b) => [b.translation(), b.rotation()]) };
+            return {
+                label,
+                parts: limitNeck(
+                    actor.bodies.map((b) => [b.translation(), b.rotation()]),
+                    data.model.rig[1].length,
+                    data.model.rig[2].length,
+                ),
+            };
         },
     };
 }
