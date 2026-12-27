@@ -1,0 +1,16 @@
+name: Isolated physical rollback evidence
+on:
+  push:
+    branches: [spike/physical-duel-rollback]
+permissions: {contents: read}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium firefox
+      - run: node tests/rollback-ci.mjs

@@ -28,6 +28,8 @@ export const POISE_DECAY = 10;
 // use the same expiry rule. Forwarding preserves age instead of restarting it.
 export class AttackBuffer {
     #pending = null;
+    capture(){return structuredClone(this.#pending);}
+    load(data){this.#pending=structuredClone(data);}
 
     put(command, now) {
         if (!command) return;
@@ -89,6 +91,8 @@ export function createPoise() {
         quiet = 0,
         broken = false;
     return {
+        capture(){return [value,quiet,broken];},
+        load(data){[value,quiet,broken]=data;},
         hit(damage, force = false) {
             if (broken && !force) return false;
             quiet = 0;
