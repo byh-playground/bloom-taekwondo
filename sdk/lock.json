@@ -1,0 +1,11 @@
+{
+  "repository": "byh-playground/bloom-gamekit",
+  "version": "0.82.0",
+  "source": "84e049d3c6a64371d397f4370e3bca054d11a9b7",
+  "dist": "e929603974b7f86ea2aa66e38c361ef17fd2041b",
+  "sha256": {
+    "motion-training.js": "8b873f6b2d0a14fef8a8856e2d1a73fe5fc6ef1a5bd22639b411fa35be09788d",
+    "kinematics.js": "e2a5b6a4a2f58763591cfa9d88ed22cdf7fbf5c61e0005c4ac993b6ed13ef9bb",
+    "motion-matching.js": "c811e6258e00a27d5b7ff7f2c80c52068153b0803bbada77d0848acbf1d2477c"
+  }
+}
