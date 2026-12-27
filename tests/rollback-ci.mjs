@@ -3,8 +3,10 @@ import { build } from 'esbuild';
 import { chromium, firefox } from 'playwright';
 import { unlink } from 'node:fs/promises';
 const print = (r) => {
-    const { summary, heads, ...rest } = r;
-    return rest;
+    const x = { ...r };
+    delete x.summary;
+    delete x.heads;
+    return x;
 };
 function diffs(a, b, path = '', out = []) {
     if (out.length >= 8) return out;
@@ -54,7 +56,7 @@ for (const [name, engine] of [
             });
             const p = await b.newPage();
             await p.addScriptTag({ content: bundle.outputFiles[0].text });
-            const result = await p.evaluate(async () => await Probe.probe(600, false));
+            const result = await p.evaluate(async () => await globalThis.Probe.probe(600, false));
             await p.close();
             const bad = result.summary.findIndex((h, i) => h[0] !== canonical.summary[i]?.[0]),
                 phys = result.summary.findIndex((h, i) => h[2] !== canonical.summary[i]?.[2]);

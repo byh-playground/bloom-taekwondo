@@ -39,7 +39,6 @@ for (const [latency, attacker] of [
     );
     let lastAttack = -50,
         t = 0,
-        health = 100,
         submitted = 0;
     try {
         for (let step = 0; step < 26000; step++, now += 5) {
@@ -82,7 +81,7 @@ for (const [latency, attacker] of [
             for (const p of pairs) assert.equal(p.session.failure, null);
         }
         const [a, b] = pairs;
-        health = attacker ? a.adapter.frame.match.playerHealth : a.adapter.frame.match.opponentHealth;
+        const health = attacker ? a.adapter.frame.match.playerHealth : a.adapter.frame.match.opponentHealth;
         console.log({
             latency,
             attacker,
