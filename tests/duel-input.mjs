@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { DuelInput, PhysicalDuelSession } from '../src/dojang/duel-rollback.js';
-import { OnlineDuel } from '../src/dojang/online-room.js';
+import { DuelPerspective } from '../src/dojang/duel-perspective.js';
 import { READY } from '../src/rig.js';
 const aim = { x: 0.5, y: 1.3, z: 0 },
     edge = (kind, age) => ({ kind, age, target: aim });
@@ -93,7 +93,7 @@ try {
     assert.deepEqual(a, b);
     assert.equal(a.match.reason, 'time');
     assert.equal(peers[0].resultConfirmed, true);
-    assert.equal(OnlineDuel.redView(b).match.playerHealth, a.match.opponentHealth);
+    assert.equal(DuelPerspective.view(b, true).match.playerHealth, a.match.opponentHealth);
     console.log(
         'One latest edge on its historical tick; strict stale/clear/release; real both-confirmed timed match and opposite seating.',
     );

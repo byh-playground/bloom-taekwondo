@@ -1,3 +1,4 @@
+import { SpatialHud } from './spatial-hud.js';
 import { PeerPoseView } from './online-pose.js';
 import { OnlineDuel } from './online-room.js';
 import { AttackBuffer } from './combat.js';
@@ -10,6 +11,7 @@ const CANVAS = document.querySelector('canvas');
 const HUD = ID('result');
 const ACTION_LABEL = ID('action-label');
 const SCENE = createScene(CANVAS);
+const spatialHud = new SpatialHud(SCENE, CANVAS, ID);
 const SOURCE = globalThis.__motionLabSource;
 const WORKER_URL = SOURCE ? URL.createObjectURL(new Blob([SOURCE], { type: 'text/javascript' })) : './worker.js';
 const SIM = new Worker(WORKER_URL, { type: SOURCE ? 'classic' : 'module' });
@@ -41,7 +43,7 @@ const attacks = new AttackBuffer();
 const KEYS = new Set(),
     STICK = { x: 0, z: 0, id: null };
 const screen = () => document.body.dataset.screen;
-let guestView;
+let onlinePose;
 const online = new OnlineDuel(
     (status) => {
         const labels = {
@@ -57,7 +59,7 @@ const online = new OnlineDuel(
         ID('online-start').disabled = !!online.pending;
     },
     () => {
-        guestView = new PeerPoseView();
+        onlinePose = new PeerPoseView();
         navigation.navigate({ screen: 'match' });
         ID('online-cancel').hidden = true;
         document.body.dataset.seat = online.guest ? 'red' : 'blue';
@@ -65,7 +67,7 @@ const online = new OnlineDuel(
         ID('mode-title').textContent = online.guest ? '온라인 · 홍' : '온라인 · 청';
     },
     (frame) => {
-        guestView.capture(frame, performance.now());
+        onlinePose.capture(frame, performance.now());
         CANVAS.dataset.netTick = frame.net.tick;
         CANVAS.dataset.netConfirmed = frame.net.confirmed;
         CANVAS.dataset.netRollbacks = frame.net.rollbacks;
@@ -204,6 +206,7 @@ function activate(mode) {
     preview.stop();
     if (mode === 'main' && online.pending) online.leave();
     if (!online.active) {
+        onlinePose = null;
         delete document.body.dataset.seat;
         ID('restart-match').textContent = '다시 겨루기';
     }
@@ -229,6 +232,8 @@ function activate(mode) {
         'demo',
         'winner',
         'phase',
+        'playerScreenX',
+        'presentedClock',
         'opponentX',
         'opponentY',
         'opponentRootX',
@@ -291,14 +296,14 @@ for (const id of ['reset', 'pause-restart', 'restart-match']) {
         if (online.active) {
             if (result()) {
                 navigation.navigate({ screen: 'main' });
-                online.join(version ?? '0.4.0');
+                online.join(version ?? '0.4.1');
             }
             return;
         }
         if (inGame() && !ending()) activate(screen());
     };
 }
-ID('online-start').onclick = () => online.join(version ?? '0.4.0');
+ID('online-start').onclick = () => online.join(version ?? '0.4.1');
 ID('online-cancel').onclick = () => online.leave();
 ID('match-start').onclick = () => {
     online.leave();
@@ -368,7 +373,8 @@ function aimAttack(event, kind) {
     if (!state || !active()) return;
     event.preventDefault();
     CANVAS.focus();
-    rememberAttack(kind, SCENE.target(event.clientX, event.clientY, state));
+    const visible = online.active ? onlinePose?.presented : state;
+    if (visible) rememberAttack(kind, SCENE.target(event.clientX, event.clientY, visible));
 }
 // 마우스는 chord(좌·우 버튼을 연속/동시 누름)에서도 버튼마다 발생하는
 // mousedown을 쓴다. 터치는 한 번의 pointerdown만 처리한다.
@@ -385,7 +391,8 @@ document.addEventListener('contextmenu', (event) => {
     if (inGame()) event.preventDefault();
 });
 function autoHeavy() {
-    if (state) rememberAttack('heavy', state.bag);
+    const visible = online.active ? onlinePose?.presented : state;
+    if (visible) rememberAttack('heavy', visible.bag);
 }
 ID('attack-heavy').onpointerdown = (event) => {
     if (event.button === 0) autoHeavy();
@@ -430,11 +437,6 @@ ID('jump').onpointerdown = () => {
     if (active()) jump = true;
 };
 
-function move(id, point) {
-    const [X, Y] = SCENE.project(point);
-    ID(id).style.left = X + 'px';
-    ID(id).style.top = Y + 'px';
-}
 function fail(error) {
     if (error) console.error(error);
     failed = true;
@@ -575,9 +577,8 @@ function paintFrame(f) {
     if (inPractice()) ID('hits').textContent = String(f.hits).padStart(2, '0');
     ID('cue').hidden = !!f.recovery || !!f.last || ending() || result() || f.clock > 5 || !!mark;
     ID('cue').firstElementChild.textContent = '대상을 눌러 평타!';
-    if (!ID('cue').hidden) move('cue', { ...f.bag, y: f.bag.y + (inPractice() ? 0.91 : 0.42) });
     ID('aim').hidden = !mark || mark.end <= f.clock || ending() || result();
-    if (!ID('aim').hidden) move('aim', mark.point);
+    if (!online.active) spatialHud.present(f, inPractice(), mark);
     CANVAS.dataset.x = f.root[0].toFixed(3);
     CANVAS.dataset.z = f.root[2].toFixed(3);
     CANVAS.dataset.recovery = f.recovery;
@@ -589,9 +590,6 @@ function paintFrame(f) {
     CANVAS.dataset.height = f.root[1].toFixed(3);
     CANVAS.dataset.phase = String(f.phase);
     if (f.opponent) {
-        const [x, y] = SCENE.project(f.opponent.parts[1][0]);
-        CANVAS.dataset.opponentX = String(x);
-        CANVAS.dataset.opponentY = String(y);
         CANVAS.dataset.opponentRootX = f.opponent.root[0].toFixed(3);
         CANVAS.dataset.opponentRootY = f.opponent.root[1].toFixed(3);
         CANVAS.dataset.opponentRootZ = f.opponent.root[2].toFixed(3);
@@ -663,8 +661,11 @@ function loop() {
     requestAnimationFrame(loop);
     submitFrame();
     if (online.active) {
-        const pose = guestView.sample(performance.now());
-        if (pose) SCENE.paint(pose);
+        const pose = onlinePose?.sample(performance.now());
+        if (pose) {
+            SCENE.paint(pose);
+            spatialHud.present(pose, inPractice(), mark);
+        }
     }
 }
 requestAnimationFrame(loop);

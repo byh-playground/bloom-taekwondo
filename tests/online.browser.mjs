@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 const site = 'https://byh-playground.github.io/bloom-taekwondo/';
+const quick = process.env.QUICK === '1';
 const browser = await chromium.launch({
-    channel: 'chrome',
+    channel: process.env.CHROMIUM_EXECUTABLE_PATH ? undefined : 'chrome',
+    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
     headless: true,
     args: [
         '--autoplay-policy=no-user-gesture-required',
@@ -13,6 +15,7 @@ const browser = await chromium.launch({
         '--disable-backgrounding-occluded-windows',
     ],
 });
+const deadline = quick ? setTimeout(() => browser.close().catch(() => {}), 37000) : null;
 try {
     const errors = [];
     const pages = await Promise.all(
@@ -95,6 +98,19 @@ try {
     const snap = (p) => p.locator('canvas').evaluate((c) => ({ ...c.dataset }));
     const seats = await Promise.all(pages.map((p) => p.locator('body').getAttribute('data-seat')));
     assert.deepEqual([...seats].sort(), ['blue', 'red']);
+    await Promise.all(pages.map((p) => p.waitForSelector('canvas[data-player-screen-x][data-presented-clock]')));
+    const starts = await Promise.all(pages.map(snap));
+    for (const start of starts) {
+        assert.ok(+start.playerScreenX < +start.opponentX, 'own fighter begins on the left in both seats');
+        assert.ok(+start.x < 0 && +start.opponentRootX > 0, 'local display coordinates use the same orientation');
+    }
+    for (const [i, page] of pages.entries()) {
+        const color = await page.locator('#player-health-fill').evaluate((el) => getComputedStyle(el).backgroundImage);
+        assert.ok(
+            color.includes(seats[i] === 'red' ? '255, 186, 153' : '147, 219, 255'),
+            'own gauge matches the fighter color',
+        );
+    }
     const strike = async (p, isTouch) => {
         const s = await snap(p);
         const x = +s.opponentX,
@@ -146,15 +162,52 @@ try {
     );
     assert.equal(scored[0].playerHealth, scored[1].opponentHealth);
     assert.equal(scored[1].playerHealth, scored[0].opponentHealth);
+    const observe = (p) =>
+        p.evaluate(
+            () =>
+                new Promise((resolve) => {
+                    const rows = [];
+                    const start = performance.now();
+                    const sample = (now) => {
+                        const c = document.querySelector('canvas').dataset;
+                        rows.push([now, Number(c.presentedClock), Number(c.playerScreenX), Number(c.opponentX)]);
+                        if (now - start < 850) requestAnimationFrame(sample);
+                        else resolve(rows);
+                    };
+                    requestAnimationFrame(sample);
+                }),
+        );
     const x0 = +scored[0].x,
-        z0 = +scored[1].z;
+        remoteX0 = +scored[1].opponentRootX;
+    const traces = Promise.all(pages.map(observe));
     await desktop.keyboard.down('KeyA');
-    await desktop.waitForTimeout(300);
+    await desktop.waitForTimeout(500);
     await desktop.keyboard.up('KeyA');
-    await touch.waitForFunction(
-        (x) => Math.abs(+document.querySelector('canvas').dataset.opponentRootX - x) > 0.04,
-        x0,
-    );
+    await desktop.waitForFunction((x) => +document.querySelector('canvas').dataset.x < x - 0.04, x0);
+    await touch.waitForFunction((x) => +document.querySelector('canvas').dataset.opponentRootX > x + 0.04, remoteX0);
+    const sampled = await traces;
+    for (const [i, rows] of sampled.entries()) {
+        const ds = rows
+            .slice(1)
+            .map((row, k) => row[0] - rows[k][0])
+            .sort((a, b) => a - b);
+        const poseChanges = rows.slice(1).filter((row, k) => row[1] > rows[k][1]).length;
+        const coordinateChanges = rows
+            .slice(1)
+            .filter((row, k) => Math.abs(row[2] - rows[k][2]) + Math.abs(row[3] - rows[k][3]) > 1e-5).length;
+        const hz = ((rows.length - 1) * 1000) / (rows.at(-1)[0] - rows[0][0]);
+        console.log('native sampled display', seats[i], {
+            rows: rows.length,
+            rafHz: hz,
+            p95Ms: ds[Math.ceil(ds.length * 0.95) - 1],
+            poseChanges,
+            coordinateChanges,
+        });
+        assert.ok(poseChanges > 0 && coordinateChanges > 0, 'actual  render shows changing pose and screen projection');
+    }
+    const beforeTouch = await Promise.all(pages.map(snap));
+    const z0 = +beforeTouch[1].z,
+        remoteZ0 = +beforeTouch[0].opponentRootZ;
     const pad = await touch.locator('#stick').boundingBox();
     assert.ok(pad);
     const cdp = await touch.context().newCDPSession(touch);
@@ -164,31 +217,37 @@ try {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + pad.height * 0.3 }] });
     await touch.waitForTimeout(350);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await desktop.waitForFunction(
-        (z) => Math.abs(+document.querySelector('canvas').dataset.opponentRootZ - z) > 0.04,
-        z0,
-    );
+    await touch.waitForFunction((z) => +document.querySelector('canvas').dataset.z > z + 0.04, z0);
+    await desktop.waitForFunction((z) => +document.querySelector('canvas').dataset.opponentRootZ < z - 0.04, remoteZ0);
     console.log('desktop movement / touch stick seen by opponent');
-    await Promise.all(pages.map((p) => p.waitForSelector('canvas[data-match-phase="result"]', { timeout: 65000 })));
-    const results = await Promise.all(pages.map(snap));
-    assert.equal(results[0].matchReason, results[1].matchReason);
-    assert.equal(results[0].winner, { player: 'opponent', opponent: 'player', draw: 'draw' }[results[1].winner]);
-    assert.equal(results[0].lastId, scored[0].lastId);
-    assert.equal(results[1].lastId, scored[1].lastId);
-    console.log(
-        'final',
-        results.map((s) => [s.winner, s.matchReason, s.lastId]),
-    );
-    await desktop.locator('#restart-match').click();
-    await touch.locator('#restart-match').tap();
-    await Promise.all(
-        pages.map((p) => p.waitForSelector('body[data-seat] canvas[data-match-phase="fighting"]', { timeout: 90000 })),
-    );
-    await touch.close();
-    await desktop.waitForFunction(() => document.body.dataset.screen === 'main', { timeout: 30000 });
-    assert.equal(await desktop.locator('#online-start').isEnabled(), true);
+    if (!quick) {
+        await Promise.all(pages.map((p) => p.waitForSelector('canvas[data-match-phase="result"]', { timeout: 65000 })));
+        const results = await Promise.all(pages.map(snap));
+        assert.equal(results[0].matchReason, results[1].matchReason);
+        assert.equal(results[0].winner, { player: 'opponent', opponent: 'player', draw: 'draw' }[results[1].winner]);
+        assert.equal(results[0].lastId, scored[0].lastId);
+        assert.equal(results[1].lastId, scored[1].lastId);
+        console.log(
+            'final',
+            results.map((s) => [s.winner, s.matchReason, s.lastId]),
+        );
+        await desktop.locator('#restart-match').click();
+        await touch.locator('#restart-match').tap();
+        await Promise.all(
+            pages.map((p) =>
+                p.waitForSelector('body[data-seat] canvas[data-match-phase="fighting"]', { timeout: 90000 }),
+            ),
+        );
+        await touch.close();
+        await desktop.waitForFunction(() => document.body.dataset.screen === 'main', { timeout: 30000 });
+        assert.equal(await desktop.locator('#online-start').isEnabled(), true);
+    }
     assert.deepEqual(errors, []);
-    console.log('cancel/rematch/disconnect passed');
+    console.log(
+        quick ? 'Paired perspective, confirmed score, desktop/touch motion passed' : 'cancel/rematch/disconnect passed',
+    );
 } finally {
+    if (deadline) clearTimeout(deadline);
     await browser.close();
+    console.log('browser closed');
 }
