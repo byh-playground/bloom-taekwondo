@@ -34,7 +34,7 @@ try {
     brain.correction = fit('accuracy', measure());
     let best = Infinity,
         winner;
-    for (const gain of [0, 0.3, 0.6, 0.9, 1.2]) {
+    for (const gain of [0, 0.3, 0.6]) {
         brain.gain = gain;
         save();
         const rows = JSON.parse(measure());
@@ -47,7 +47,7 @@ try {
     }
     brain.gain = winner;
     save();
-    for (const name of ['dojang', 'footwork.bench', 'reaction.bench', 'recovery.bench'])
+    for (const name of ['combat', 'dojang', 'footwork.bench', 'reaction.bench', 'recovery.bench'])
         console.log(String(run('tests/' + name + '.mjs', [], undefined, dir)));
     renameSync(asset, 'src/controller.json');
 } finally {

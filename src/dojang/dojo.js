@@ -5,6 +5,7 @@ import { createScenario } from '../../sdk/scenario.js';
 const ID = (id) => document.getElementById(id);
 const CANVAS = document.querySelector('canvas');
 const HUD = ID('result');
+const ACTION_LABEL = ID('action-label');
 const SCENE = createScene(CANVAS);
 const SOURCE = globalThis.__motionLabSource;
 const WORKER_URL = SOURCE ? URL.createObjectURL(new Blob([SOURCE], { type: 'text/javascript' })) : './worker.js';
@@ -28,7 +29,7 @@ let state = null,
     push = null,
     pushIndex = 0,
     jump = false,
-    target = null,
+    attacks = [],
     stamp = 0,
     mark,
     announced = 0,
@@ -44,6 +45,14 @@ const canStep = () => inGame() && !paused && !failed && !result() && !document.h
 const active = () => canStep() && !ending();
 const inPractice = () => screen() === 'practice';
 
+function displayAction(label, combo = '', kind = '') {
+    if (ACTION_LABEL.textContent !== label) ACTION_LABEL.textContent = label;
+    ACTION_LABEL.hidden = !label;
+    if (ID('combo').textContent !== combo) ID('combo').textContent = combo;
+    ID('combo').hidden = !combo;
+    HUD.dataset.kind = kind;
+    HUD.hidden = !label && !combo;
+}
 function clear() {
     push = null;
     show = false;
@@ -52,7 +61,9 @@ function clear() {
     STICK.id = null;
     ID('stick').firstElementChild.style.transform = '';
     jump = false;
-    target = null;
+    attacks = [];
+    mark = null;
+    ID('aim').hidden = true;
 }
 function updateModal() {
     const ended = inGame() && result();
@@ -80,8 +91,7 @@ function pause(on) {
     stamp = 0;
     ID('icon').setAttribute('d', on ? 'M8 5L18 12L8 19Z' : 'M8 5v14M16 5v14');
     ID('pause').setAttribute('aria-label', on ? '계속하기' : '일시 정지');
-    HUD.textContent = on ? '일시 정지' : '';
-    HUD.dataset.kind = '';
+    displayAction(on ? '일시 정지' : '');
     updateModal();
     (on ? ID('resume') : CANVAS).focus({ preventScroll: true });
 }
@@ -128,7 +138,14 @@ const preview = createScenario({
                     z: moving ? 1 : 0,
                     dt: dtMs / 1000,
                     jump: !!command.jump,
-                    target: aim ? { ...aim, y: aim.y + (command.kick === 'high' ? 0.45 : 0) } : null,
+                    attacks: aim
+                        ? [
+                              {
+                                  kind: command.kick === 'high' ? 'heavy' : 'light',
+                                  target: { ...aim, y: aim.y + (command.kick === 'high' ? 0.45 : 0) },
+                              },
+                          ]
+                        : [],
                 });
             },
             dispose() {},
@@ -180,6 +197,15 @@ function activate(mode) {
         'maxHealth',
         'matchPhase',
         'matchReason',
+        'poise',
+        'poiseMax',
+        'poiseBroken',
+        'targetPoise',
+        'targetPoiseMax',
+        'targetPoiseBroken',
+        'combo',
+        'lastLabel',
+        'lastKind',
     ]) {
         delete CANVAS.dataset[key];
     }
@@ -187,20 +213,21 @@ function activate(mode) {
     ID('mode-title').textContent = mode === 'match' ? '겨루기' : '자유 연습';
     document.title = 'BLOOM 태권도' + (mode === 'main' ? '' : ' · ' + ID('mode-title').textContent);
     CANVAS.setAttribute('aria-label', mode === 'main' ? '태권도 시연' : '태권도 ' + ID('mode-title').textContent);
-    ID('match-hud').hidden = mode !== 'match';
+    ID('match-hud').hidden = mode === 'main';
     ID('finish-call').hidden = true;
     ID('menu-error').hidden = true;
     // A loading HUD is not an authoritative reset acknowledgement.
     ID('hits').textContent = '—';
     displayHealth('player', null, null);
     displayHealth('opponent', null, null);
+    displayPoise('player', null);
+    displayPoise('target', null);
     ID('match-time').textContent = '—';
     ID('cue').hidden = true;
     ID('aim').hidden = true;
     ID('icon').setAttribute('d', 'M8 5v14M16 5v14');
     ID('pause').setAttribute('aria-label', '일시 정지');
-    HUD.textContent = mode === 'main' ? '' : '도장 준비 중…';
-    HUD.dataset.kind = '';
+    displayAction(mode === 'main' ? '' : '도장 준비 중…');
     updateModal();
     if (mode === 'main') {
         ID('match-start').focus({ preventScroll: true });
@@ -265,11 +292,44 @@ window.addEventListener('keydown', (e) => {
     }
 });
 window.addEventListener('keyup', (e) => KEYS.delete(e.code));
-CANVAS.onpointerdown = (e) => {
-    if (!state || !active() || e.button !== 0) return;
-    CANVAS.focus();
-    target = SCENE.target(e.clientX, e.clientY, state);
+function enqueueAttack(kind, point) {
+    if (!active() || !state || !point) return;
+    const target = { x: point.x, y: point.y, z: point.z };
+    // 각 버튼을 누른 순간의 명령을 보존한다. Worker가 이전 프레임을
+    // 처리 중이어도 나중 입력으로 먼저 입력한 공격을 덮지 않는다.
+    attacks.push({ kind, target });
     mark = { point: target, end: state.clock + 0.67 };
+    ID('aim').dataset.kind = kind;
+}
+function aimAttack(event, kind) {
+    if (!state || !active()) return;
+    event.preventDefault();
+    CANVAS.focus();
+    enqueueAttack(kind, SCENE.target(event.clientX, event.clientY, state));
+}
+// 마우스는 chord(좌·우 버튼을 연속/동시 누름)에서도 버튼마다 발생하는
+// mousedown을 쓴다. 터치는 한 번의 pointerdown만 처리한다.
+CANVAS.addEventListener('mousedown', (event) => {
+    if (event.button === 0 || event.button === 2) aimAttack(event, event.button === 2 ? 'heavy' : 'light');
+});
+CANVAS.addEventListener('pointerdown', (event) => {
+    if (event.pointerType !== 'mouse' && (event.button === 0 || event.button === 2)) {
+        event.preventDefault(); // 터치 호환 mousedown의 중복 공격 방지
+        aimAttack(event, event.button === 2 ? 'heavy' : 'light');
+    }
+});
+document.addEventListener('contextmenu', (event) => {
+    if (inGame()) event.preventDefault();
+});
+function autoHeavy() {
+    if (state) enqueueAttack('heavy', state.bag);
+}
+ID('attack-heavy').onpointerdown = (event) => {
+    if (event.button === 0) autoHeavy();
+};
+ID('attack-heavy').onclick = (event) => {
+    // 키보드로 버튼을 활성화할 때만 click을 별도 처리한다.
+    if (event.detail === 0) autoHeavy();
 };
 function joystick(e) {
     if (STICK.id !== e.pointerId) return;
@@ -318,7 +378,7 @@ function fail(error) {
     pending = null;
     preview.pause();
     clear();
-    if (inGame()) HUD.textContent = '실행 오류 · 새로고침해 주세요';
+    if (inGame()) displayAction('실행 오류 · 새로고침해 주세요');
     else ID('menu-error').hidden = false;
 }
 SIM.onerror = fail;
@@ -342,6 +402,39 @@ function displayHealth(side, health, maxHealth) {
     meter.setAttribute('aria-valuenow', String(health));
     fill.style.transform = 'scaleX(' + Math.max(0, Math.min(1, health / maxHealth)) + ')';
 }
+function displayPoise(side, poise) {
+    const meter = ID(side + '-poise-meter');
+    const fill = ID(side + '-poise-fill');
+    const label = ID(side + '-poise-label');
+    const value = ID(side + '-poise-value');
+    const name = inPractice() ? (side === 'player' ? '내 강인도' : '대상 강인도') : '강인도';
+    if (!poise) {
+        label.textContent = name;
+        value.textContent = '—';
+        for (const key of ['value', 'max', 'broken']) delete meter.dataset[key];
+        for (const attribute of ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'])
+            meter.removeAttribute(attribute);
+        fill.style.transform = 'scaleX(0)';
+        return;
+    }
+    const broken = String(!!poise.broken);
+    if (
+        meter.dataset.value === String(poise.value) &&
+        meter.dataset.max === String(poise.max) &&
+        meter.dataset.broken === broken
+    )
+        return;
+    meter.dataset.value = String(poise.value);
+    meter.dataset.max = String(poise.max);
+    meter.dataset.broken = broken;
+    value.textContent = String(Math.ceil(poise.value));
+    label.textContent = poise.broken ? name + ' 붕괴' : name;
+    meter.setAttribute('aria-valuemin', '0');
+    meter.setAttribute('aria-valuemax', String(poise.max));
+    meter.setAttribute('aria-valuenow', String(poise.value));
+    meter.setAttribute('aria-valuetext', poise.broken ? '균형 붕괴' : String(poise.value));
+    fill.style.transform = 'scaleX(' + Math.max(0, Math.min(1, poise.max > 0 ? poise.value / poise.max : 0)) + ')';
+}
 function displayMatch(match, previousPhase) {
     displayHealth('player', match.playerHealth, match.maxHealth);
     displayHealth('opponent', match.opponentHealth, match.maxHealth);
@@ -360,7 +453,7 @@ function displayMatch(match, previousPhase) {
         clear();
         paused = false;
         mark = null;
-        HUD.textContent = '';
+        displayAction('');
         ID('cue').hidden = ID('aim').hidden = true;
     }
     const reason = match.reason === 'ko' ? 'K.O.' : '시간 종료';
@@ -393,9 +486,20 @@ SIM.onmessage = ({ data: f }) => {
     // 처리 중 이미 끝난 경기가 있었다면 일시정지 오버레이 대신 결과를 표시한다.
     if (f.match) displayMatch(f.match, previousMatchPhase);
     if (paused) return;
+    displayPoise('player', f.poise);
+    displayPoise('target', f.targetPoise);
+    CANVAS.dataset.poise = f.poise?.value ?? '';
+    CANVAS.dataset.poiseMax = f.poise?.max ?? '';
+    CANVAS.dataset.poiseBroken = String(!!f.poise?.broken);
+    CANVAS.dataset.targetPoise = f.targetPoise?.value ?? '';
+    CANVAS.dataset.targetPoiseMax = f.targetPoise?.max ?? '';
+    CANVAS.dataset.targetPoiseBroken = String(!!f.targetPoise?.broken);
+    CANVAS.dataset.combo = f.combo ?? '';
+    CANVAS.dataset.lastLabel = f.last?.label ?? '';
+    CANVAS.dataset.lastKind = f.last?.kind ?? '';
     if (inPractice()) ID('hits').textContent = String(f.hits).padStart(2, '0');
     ID('cue').hidden = !!f.recovery || !!f.last || ending() || result() || f.clock > 5 || !!mark;
-    ID('cue').firstElementChild.textContent = inPractice() ? '차고 싶은 곳을 눌러봐!' : '상대를 눌러 발차기!';
+    ID('cue').firstElementChild.textContent = '대상을 눌러 평타!';
     if (!ID('cue').hidden) move('cue', { ...f.bag, y: f.bag.y + (inPractice() ? 0.91 : 0.42) });
     ID('aim').hidden = !mark || mark.end <= f.clock || ending() || result();
     if (!ID('aim').hidden) move('aim', mark.point);
@@ -426,7 +530,6 @@ SIM.onmessage = ({ data: f }) => {
         until = f.clock + 0.52;
     }
     const HIT = L?.hit && f.clock < until;
-    HUD.dataset.kind = HIT ? 'hit' : '';
     const LABEL = {
         impact: '피격',
         fall: '넘어짐',
@@ -437,17 +540,23 @@ SIM.onmessage = ({ data: f }) => {
     if (f.demo) {
         ID('cue').hidden = true;
         ID('aim').hidden = true;
-        HUD.textContent = '시범 · ' + f.demo;
+        displayAction('시범 · ' + f.demo);
         return;
     }
-    HUD.textContent = LABEL
+    const label = LABEL
         ? LABEL + (f.queued ? ' · 발차기 대기' : '')
-        : L && (f.phase || HIT)
+        : L && (f.phase || HIT || f.combo)
           ? (L.air ? '공중 ' : '') +
             (L.side === 1 ? '오른발 ' : '왼발 ') +
             L.label +
             (HIT ? ' · 적중!' : f.phase > 0.78 && !L.hit ? ' · 빗나감' : '')
           : '';
+    const broke = !!f.poise?.broken || (!!f.targetPoise?.broken && HIT);
+    displayAction(
+        label + (broke ? (label ? ' · ' : '') + '균형 붕괴!' : ''),
+        f.combo ?? '',
+        broke ? 'break' : HIT ? 'hit' : '',
+    );
 };
 function loop(now) {
     requestAnimationFrame(loop);
@@ -460,7 +569,7 @@ function loop(now) {
             show: acceptsInput && show,
             push: acceptsInput ? push : null,
             jump: acceptsInput && jump,
-            target: acceptsInput ? target : null,
+            attacks: acceptsInput ? attacks : [],
             dt: stamp && !reset ? (now - stamp) / 1000 : 1 / 60,
         })
     ) {
@@ -468,7 +577,7 @@ function loop(now) {
         show = false;
         stamp = now;
         jump = false;
-        target = null;
+        attacks = [];
     }
 }
 requestAnimationFrame(loop);
