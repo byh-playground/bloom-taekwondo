@@ -52,7 +52,9 @@ for (const [down, up] of [
         assert.equal(f.opponent.last.id, 1);
         assert.ok(f.match.opponentHealth < 100, 'host hit');
         console.log(
-            'synthetic down/up',
+            'synthetic RTT',
+            rtt,
+            'down/up',
             down,
             up,
             'effective guest attack age ms',
