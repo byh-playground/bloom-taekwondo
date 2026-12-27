@@ -198,7 +198,7 @@ export function createRecovery(root, velocity, bodies, floor, pace = PACE, duelH
         }
     }
     function adjust(parts) {
-        if (!rise) {
+        if (!rise && !(duelHz && mode === 'rise')) {
             return;
         }
         const GAIN = duelHz ? progress * progress * (3 - 2 * progress) : CLIP(rise[3]);
