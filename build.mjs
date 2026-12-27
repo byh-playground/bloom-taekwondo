@@ -17,7 +17,10 @@ const bundle = async (file, define = {}) => {
 };
 const worker = await bundle('worker.js');
 const main = await bundle('dojo.js', { 'globalThis.__motionLabSource': JSON.stringify(worker) });
-const html = await readFile('index.html', 'utf8');
+const html = (await readFile('index.html', 'utf8')).replace(
+    '<head>',
+    '<head><meta name="bloom-version" content="' + pkg.version + '">',
+);
 await writeFile(
     'portable.html',
     html.replace(
@@ -44,12 +47,7 @@ const outDir = 'site';
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir);
 await writeFile('site/entry.js', main);
-await writeFile(
-    'site/index.html',
-    html
-        .replace('./src/dojang/dojo.js', './entry.js')
-        .replace('<head>', '<head><meta name="bloom-version" content="' + pkg.version + '">'),
-);
+await writeFile('site/index.html', html.replace('./src/dojang/dojo.js', './entry.js'));
 await stageBrowserRelease({ outDir });
 await rm('site/entry.js');
 await verifyBrowserRelease({ outDir });

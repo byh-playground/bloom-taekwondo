@@ -218,8 +218,10 @@ export function createScene(canvas) {
         }
     }
     disc(BAG, 0.078, 0.078, 0.47, 24, INK, 0, -1, 0);
-    disc(SCENE, 0.27, 0.39, 0.17, 32, 0x12233a, 0.58, 0.102, 0);
-    disc(SCENE, 0.29, 0.31, 0.035, 32, RED, 0.58, 0.18, 0);
+    const BAG_BASE = [
+        disc(SCENE, 0.27, 0.39, 0.17, 32, 0x12233a, 0.58, 0.102, 0),
+        disc(SCENE, 0.29, 0.31, 0.035, 32, RED, 0.58, 0.18, 0),
+    ];
     const PARTS = Array.from({ length: 15 }, (_, i) => {
         const P = new T.Group();
         SCENE.add(P);
@@ -270,32 +272,96 @@ export function createScene(canvas) {
         }
         return P;
     });
-    const CIRCLE = ring(SCENE, 0.46, 0.027, new T.MeshBasicMaterial({ color: 0x87fff0 }), 0, 0.022, 0);
-    const SHADOW = mesh(
-        SCENE,
-        new T.CircleGeometry(0.41, 32),
-        new T.MeshBasicMaterial({ color: INK, transparent: true, opacity: 0.28 }),
-        0,
-        0.018,
-        0,
-    );
-    SHADOW.rotation.x = -Math.PI / 2;
-    const SPARKS = Array.from({ length: 14 }, () =>
-        mesh(SCENE, new T.OctahedronGeometry(0.042), new T.MeshBasicMaterial({ color: GOLD })),
-    );
+    // Same geometry and part index schema for both athletes; only team materials differ.
+    const RED_ACCENT = new T.MeshStandardMaterial({ color: 0xff7054, roughness: 0.83 });
+    const OPPONENT = PARTS.map((part) => {
+        const copy = part.clone();
+        for (const child of copy.children) {
+            if (child.material === MATERIALS.get(BLUE)) child.material = MATERIALS.get(RED);
+            if (child.material === MATERIALS.get(0x328eed)) child.material = RED_ACCENT;
+        }
+        copy.visible = false;
+        SCENE.add(copy);
+        return copy;
+    });
+    function marker(color) {
+        const circle = ring(SCENE, 0.46, 0.027, new T.MeshBasicMaterial({ color }), 0, 0.022, 0);
+        const shadow = mesh(
+            SCENE,
+            new T.CircleGeometry(0.41, 32),
+            new T.MeshBasicMaterial({ color: INK, transparent: true, opacity: 0.28 }),
+            0,
+            0.018,
+            0,
+        );
+        shadow.rotation.x = -Math.PI / 2;
+        return { circle, shadow };
+    }
+    const PLAYER_MARKER = marker(0x87fff0),
+        OPPONENT_MARKER = marker(0xffb4a1);
+    function moveMarker({ circle, shadow }, root, visible = true) {
+        circle.visible = shadow.visible = visible;
+        if (!visible) return;
+        const [x, y, z] = root;
+        circle.position.set(x, 0.022, z);
+        shadow.position.set(x, 0.018, z);
+        shadow.material.opacity = 0.29 - y * 0.2;
+    }
+    moveMarker(OPPONENT_MARKER, null, false);
+    function burst(color) {
+        const geometry = new T.OctahedronGeometry(0.042),
+            material = new T.MeshBasicMaterial({ color });
+        const sparks = Array.from({ length: 14 }, () => mesh(SCENE, geometry, material));
+        let impact = -10,
+            seen = 0;
+        const point = V();
+        return (fighter, clock) => {
+            if (fighter?.hits !== seen && fighter?.last?.impact) {
+                impact = clock;
+                point.copy(fighter.last.impact);
+                seen = fighter.hits;
+            }
+            if (!fighter?.hits) {
+                impact = -10;
+                seen = 0;
+            }
+            const age = clock - impact;
+            sparks.forEach((m, i) => {
+                m.visible = age < 0.28;
+                if (m.visible) {
+                    const a = (i * TAU) / sparks.length,
+                        distance = 0.08 + age * 1.65;
+                    m.position.set(
+                        point.x + Math.cos(a) * distance,
+                        point.y + Math.sin(a) * distance,
+                        point.z + 0.38 * distance,
+                    );
+                    m.scale.set(3, 1, 1).multiplyScalar(1 - age / 0.28);
+                    m.rotation.z = a;
+                }
+            });
+        };
+    }
+    const PLAYER_BURST = burst(GOLD),
+        OPPONENT_BURST = burst(0xff805c);
     const RAY = new T.Raycaster(),
-        FOCUS = V();
-    let impact = -10,
-        point = V(),
-        seen = 0;
-    function resize() {
-        const ASPECT = innerWidth / innerHeight;
-        const H = Math.max(4.28, 3.94 / ASPECT);
-        CAM.top = H / 2;
-        CAM.bottom = -H / 2;
-        CAM.right = (H * ASPECT) / 2;
+        FOCUS = V(),
+        CAMERA_OFFSET = V(0, 3.3, 10);
+    let aspect = 1,
+        cameraHeight = 0;
+    function frame(height) {
+        if (height === cameraHeight) return;
+        cameraHeight = height;
+        CAM.top = height / 2;
+        CAM.bottom = -height / 2;
+        CAM.right = (height * aspect) / 2;
         CAM.left = -CAM.right;
         CAM.updateProjectionMatrix();
+    }
+    function resize() {
+        aspect = innerWidth / innerHeight;
+        cameraHeight = 0;
+        frame(Math.max(4.28, 3.94 / aspect));
         R.setPixelRatio(Math.min(devicePixelRatio, 1.6));
         R.setSize(innerWidth, innerHeight, false);
     }
@@ -303,36 +369,37 @@ export function createScene(canvas) {
     window.addEventListener('resize', resize);
     function paint(f) {
         const [X, Y, Z] = f.root;
-        if (f.hits !== seen && f.last?.impact) {
-            impact = f.clock;
-            point = V().copy(f.last.impact);
-            seen = f.hits;
+        const opponent = f.match && f.opponent;
+        if (opponent) {
+            const [ox, oy, oz] = opponent.root;
+            FOCUS.set((X + ox) * 0.5, 1.14 + (Y + oy) * 0.215, (Z + oz) * 0.5);
+            const spanX = Math.abs(X - ox) + 2.0;
+            const spanY = 4.28 + Math.abs(Y - oy) + Math.abs(Z - oz) * 0.32;
+            frame(Math.max(spanY, Math.max(3.94, spanX) / aspect));
+        } else {
+            FOCUS.set((X + 0.55) * 0.66, 1.14 + Y * 0.43, Z * 0.77);
+            frame(Math.max(4.28, 3.94 / aspect));
         }
-        if (!f.hits) {
-            impact = -10;
-            seen = 0;
-        }
-        const AGE = f.clock - impact;
-        SPARKS.forEach((m, i) => {
-            m.visible = AGE < 0.28;
-            if (m.visible) {
-                const A = (i * TAU) / SPARKS.length;
-                m.position.copy(point).addScaledVector(V(Math.cos(A), Math.sin(A), 0.38), 0.08 + AGE * 1.65);
-                m.scale.set(3, 1, 1).multiplyScalar(1 - AGE / 0.28);
-                m.rotation.z = A;
-            }
-        });
-        FOCUS.set((X + 0.55) * 0.66, 1.14 + Y * 0.43, Z * 0.77);
-        CAM.position.copy(FOCUS).add(V(0, 3.3, 10));
+        PLAYER_BURST(f, f.clock);
+        OPPONENT_BURST(opponent, f.clock);
+        CAM.position.copy(FOCUS).add(CAMERA_OFFSET);
         CAM.lookAt(FOCUS);
         CAM.updateMatrixWorld();
-        CIRCLE.position.set(X, 0.022, Z);
-        SHADOW.position.set(X, 0.018, Z);
-        SHADOW.material.opacity = 0.29 - Y * 0.2;
+        moveMarker(PLAYER_MARKER, f.root);
+        moveMarker(OPPONENT_MARKER, opponent?.root, !!opponent);
+        BAG.visible = !opponent;
+        BAG_BASE.forEach((m) => (m.visible = !opponent));
         BAG.position.copy(f.bag);
         PARTS.forEach((p, i) => {
             p.position.copy(f.parts[i][0]);
             p.quaternion.copy(f.parts[i][1]);
+        });
+        OPPONENT.forEach((p, i) => {
+            p.visible = !!opponent;
+            if (opponent) {
+                p.position.copy(opponent.parts[i][0]);
+                p.quaternion.copy(opponent.parts[i][1]);
+            }
         });
         R.render(SCENE, CAM);
     }
@@ -342,6 +409,23 @@ export function createScene(canvas) {
     }
     function target(x, y, f) {
         RAY.setFromCamera(new T.Vector2((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight), CAM);
+        if (f.match && f.opponent) {
+            // Aim at the actual torso or head position, on the side facing the player.
+            // The generous click area is only input assistance, not a hit/score condition.
+            for (const [index, width, height, radius] of [
+                [2, 0.23, 0.17, 0.119],
+                [1, 0.28, 0.24, 0.145],
+            ]) {
+                const body = f.opponent.parts[index][0];
+                const hit = RAY.ray.intersectPlane(new T.Plane(V(0, 0, 1), -body.z), V());
+                if (Math.abs(hit.x - body.x) < width && Math.abs(hit.y - body.y) < height) {
+                    const toward = V(f.root[0] - body.x, 0, f.root[2] - body.z).normalize();
+                    const aimY = Math.max(body.y - height * 0.5, Math.min(body.y + height * 0.5, hit.y));
+                    return V(body.x, aimY, body.z).addScaledVector(toward, radius);
+                }
+            }
+            return RAY.ray.intersectPlane(new T.Plane(V(0, 0, 1), -f.root[2]), V());
+        }
         const BAG_POINT = RAY.ray.intersectPlane(new T.Plane(V(0, 0, 1), -(f.bag.z + 0.26)), V());
         if (Math.abs(BAG_POINT.x - f.bag.x) < 0.32 && Math.abs(BAG_POINT.y - f.bag.y) < 0.87) {
             const TOWARD = V(f.root[0] - f.bag.x, 0, f.root[2] - f.bag.z).normalize();

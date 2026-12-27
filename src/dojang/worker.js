@@ -3,22 +3,32 @@ import { createDojang } from './simulation.js';
 import { demonstration } from './showcase.js';
 let game,
     preview,
-    count = 0;
+    count = 0,
+    mode = 'practice';
 self.onmessage = async ({ data }) => {
     try {
         await READY;
-        if (!game || data.reset) {
+        if (!game || data.reset || (data.mode && data.mode !== mode)) {
             game?.free();
-            game = createDojang();
+            mode = data.mode ?? 'practice';
+            game = createDojang({ mode });
         }
         if (
             preview &&
-            (data.reset || preview.done || data.show || data.target || data.jump || data.push || data.x || data.z)
+            (mode !== 'practice' ||
+                data.reset ||
+                preview.done ||
+                data.show ||
+                data.target ||
+                data.jump ||
+                data.push ||
+                data.x ||
+                data.z)
         ) {
             preview.dispose();
             preview = null;
         }
-        if (data.show) {
+        if (data.show && mode === 'practice') {
             preview = demonstration(count++);
         }
         if (preview) {
@@ -35,6 +45,6 @@ self.onmessage = async ({ data }) => {
             self.postMessage(game.advance(data));
         }
     } catch (error) {
-        self.postMessage({ error: error.message });
+        self.postMessage({ error });
     }
 };

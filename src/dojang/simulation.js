@@ -28,54 +28,49 @@ function height(y, vy, t) {
     return Math.max(0, y + vy * t - (GRAVITY * t * t) / 2);
 }
 
-export function createDojang({ pace } = {}) {
-    const fullBody = createMotionController(brain.model);
-    const WORLD = new RAPIER.World(V(0, -9.81));
-    WORLD.timestep = DT;
-    const FLOOR = WORLD.createCollider(
-        RAPIER.ColliderDesc.cuboid(8, 0.05, 8).setTranslation(0, -0.05, 0).setCollisionGroups(0x20001),
+// Each athlete owns the same trained movement, strike and recovery controller.
+const MATCH = Object.freeze({ points: 3, duration: 30, firstAttack: 3, attackInterval: 3 });
+function createWorld(duel = false) {
+    const world = new RAPIER.World(V(0, -9.81));
+    world.timestep = DT;
+    const groups = duel ? 0x2001d : 0x20001;
+    const floor = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(8, 0.05, 8).setTranslation(0, -0.05, 0).setCollisionGroups(groups),
     );
-    // Keep a passive body inside the mat even when it is hit again on the ground.
-    for (const SIGN of [-1, 1]) {
-        WORLD.createCollider(
+    for (const sign of [-1, 1]) {
+        world.createCollider(
             RAPIER.ColliderDesc.cuboid(0.12, 3, 4)
-                .setTranslation(SIGN * 4.12, 3, 0)
-                .setCollisionGroups(0x20001),
+                .setTranslation(sign * 4.12, 3, 0)
+                .setCollisionGroups(groups),
         );
-        WORLD.createCollider(
+        world.createCollider(
             RAPIER.ColliderDesc.cuboid(5, 3, 0.12)
-                .setTranslation(0, 3, SIGN * 3.12)
-                .setCollisionGroups(0x20001),
+                .setTranslation(0, 3, sign * 3.12)
+                .setCollisionGroups(groups),
         );
     }
-    const BAG = WORLD.createRigidBody(
-        RAPIER.RigidBodyDesc.dynamic()
-            .setTranslation(...CENTER.toArray())
-            .lockRotations()
-            .setGravityScale(0)
-            .setLinearDamping(3)
-            .setCcdEnabled(true),
-    );
-    const PAD = WORLD.createCollider(
-        RAPIER.ColliderDesc.cylinder(0.8, 0.26).setMass(6).setRestitution(0.32).setCollisionGroups(0x40001),
-        BAG,
-    );
+    return { world, floor };
+}
+
+function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, target, groups, spring }) {
+    const fullBody = createMotionController(brain.model);
     const PLANTS = [null, null];
-    const ROOT = V(-0.55),
+    const ROOT = V(startX),
         VELOCITY = V();
     const START = pose(REST, 1);
+    const startRotation = new Quaternion().setFromAxisAngle(UP, facing);
     for (const P of START) {
-        P.center.add(ROOT);
-        P.anchor.add(ROOT);
+        P.center.applyQuaternion(startRotation).add(ROOT);
+        P.anchor.applyQuaternion(startRotation).add(ROOT);
+        P.rotation.premultiply(startRotation);
     }
-    const BODIES = createRig(WORLD, START, true);
+    const BODIES = createRig(WORLD, START, true, groups);
     const RECOVERY = createRecovery(ROOT, VELOCITY, BODIES, FLOOR, pace);
     let action = null,
         buffer = null,
-        yaw = 0,
+        yaw = facing,
         gait = 0,
         clock = 0,
-        remaining = 0,
         hits = 0,
         seq = 0,
         jump = 0,
@@ -154,8 +149,9 @@ export function createDojang({ pace } = {}) {
     }
     let pulse = 0,
         elapsed = Infinity;
-    function step(input) {
+    function prepare(input) {
         clock += DT;
+        const { body: BAG, pads } = target();
         const ASSIST = RECOVERY.update(BAG.translation(), buffer, input);
         const RUN = Math.min(1, Math.hypot(VELOCITY.x, VELOCITY.z) / 2.55);
         const SUPPORT = LIMIT(lateral * 10, -1, 1);
@@ -335,13 +331,14 @@ export function createDojang({ pace } = {}) {
         } else {
             driveRig(BODIES, PARTS, LIMIT(CONTROL([lateral, rate])[0], -10, 10), AXIS);
         }
-        BAG.applyImpulse(
-            CENTER.clone()
-                .sub(BAG_POS)
-                .multiplyScalar(360 * DT)
-                .addScaledVector(BAG.linvel(), -26 * DT),
-            true,
-        );
+        if (spring)
+            BAG.applyImpulse(
+                CENTER.clone()
+                    .sub(BAG_POS)
+                    .multiplyScalar(360 * DT)
+                    .addScaledVector(BAG.linvel(), -26 * DT),
+                true,
+            );
         const FOOT = BODIES[SIDE === 1 ? 5 : 8];
         const INCOMING = V().copy(FOOT.linvel()).sub(BAG.linvel());
         const BEFORE = momentum();
@@ -349,8 +346,18 @@ export function createDojang({ pace } = {}) {
             BODIES[1].applyImpulse(PUSH, true);
             pulse--;
         }
-        WORLD.step();
-        const CHANGE = momentum().sub(BEFORE);
+        return {
+            before: BEFORE,
+            incoming: INCOMING,
+            foot: FOOT,
+            targetPosition: BAG_POS,
+            parts: PARTS,
+            axis: AXIS,
+            pads,
+        };
+    }
+    function finish({ before, incoming, foot, targetPosition, parts, axis, pads }) {
+        const CHANGE = momentum().sub(before);
         if (RECOVERY.observe(CHANGE)) {
             action = null;
             PLANTS.fill(null);
@@ -360,21 +367,21 @@ export function createDojang({ pace } = {}) {
         const IMPULSE = CHANGE.length();
         feedbackTicks = IMPULSE > 13 ? 24 : Math.max(0, feedbackTicks - 1);
         elapsed += DT;
-        const DIFF = V().copy(BODIES[1].translation()).sub(PARTS[1].center).dot(AXIS);
+        const DIFF = V().copy(BODIES[1].translation()).sub(parts[1].center).dot(axis);
         rate = (DIFF - lateral) * HZ;
         lateral = DIFF;
         if (action) {
             const A = action;
-            const POINT = V().copy(FOOT.translation());
-            const NORMAL = BAG_POS.clone().sub(POINT).setY(0).normalize();
-            const APPROACH = INCOMING.dot(NORMAL);
+            const POINT = V().copy(foot.translation());
+            const NORMAL = targetPosition.clone().sub(POINT).setY(0).normalize();
+            const APPROACH = incoming.dot(NORMAL);
             if (
                 !A.hit &&
                 A.phase > 0.34 &&
                 POINT.y > 0.54 &&
                 A.phase < A.clip.contact + 0.1 &&
                 APPROACH > 0.45 &&
-                PAD.contactCollider(FOOT.collider(0), 0.005)
+                pads.some((pad) => pad.contactCollider(foot.collider(0), 0.005))
             ) {
                 A.hit = true;
                 hits++;
@@ -388,7 +395,7 @@ export function createDojang({ pace } = {}) {
             }
         }
     }
-    function advance(input) {
+    function queue(input) {
         if (input.push && Number.isFinite(input.push.x) && Number.isFinite(input.push.z)) {
             PUSH.set(input.push.x, 0, input.push.z)
                 .clampLength(0, 840)
@@ -402,14 +409,11 @@ export function createDojang({ pace } = {}) {
         if (input.target) {
             buffer = { ...input.target };
         }
-        remaining += Math.min(0.1, input.dt);
-        while (remaining >= DT) {
-            remaining -= DT;
-            step(input);
-        }
+    }
+    function snapshot() {
         return {
             root: ROOT.toArray(),
-            bag: BAG.translation(),
+            bag: target().body.translation(),
             parts: BODIES.map((b) => [b.translation(), b.rotation()]),
             phase: action?.phase ?? 0,
             hits,
@@ -423,5 +427,126 @@ export function createDojang({ pace } = {}) {
             clock,
         };
     }
-    return { advance, free: () => WORLD.free() };
+    const contactTarget = { body: BODIES[1], pads: [BODIES[1].collider(0), BODIES[2].collider(0)] };
+    return {
+        queue,
+        prepare,
+        finish,
+        snapshot,
+        target: () => contactTarget,
+        root: ROOT,
+        get phase() {
+            return action?.phase ?? 0;
+        },
+        get hits() {
+            return hits;
+        },
+    };
+}
+
+/** Practice keeps its original bag; both match athletes use the same physical contact rule. */
+export function createDojang({ pace, mode = 'practice' } = {}) {
+    const duel = mode === 'match';
+    const { world, floor } = createWorld(duel);
+    let bag, pad, opponent, practiceTarget;
+    if (!duel) {
+        bag = world.createRigidBody(
+            RAPIER.RigidBodyDesc.dynamic()
+                .setTranslation(...CENTER.toArray())
+                .lockRotations()
+                .setGravityScale(0)
+                .setLinearDamping(3)
+                .setCcdEnabled(true),
+        );
+        pad = world.createCollider(
+            RAPIER.ColliderDesc.cylinder(0.8, 0.26).setMass(6).setRestitution(0.32).setCollisionGroups(0x40001),
+            bag,
+        );
+        practiceTarget = { body: bag, pads: [pad] };
+    }
+    const fighter = createFighter({
+        world,
+        floor,
+        pace,
+        startX: -0.55,
+        target: () => (duel ? opponent.target() : practiceTarget),
+        // Each body only collides with the floor and the other athlete's kicking feet.
+        groups: duel ? (i) => (i === 5 || i === 8 ? 0x80006 : 0x10012) : undefined,
+        spring: !duel,
+    });
+    if (duel) {
+        opponent = createFighter({
+            world,
+            floor,
+            startX: 0.58,
+            facing: Math.PI,
+            target: () => fighter.target(),
+            groups: (i) => (i === 5 || i === 8 ? 0x100003 : 0x4000a),
+        });
+    }
+    let remaining = 0,
+        elapsed = 0,
+        nextAttack = MATCH.firstAttack,
+        winner = null;
+    function opponentInput() {
+        const difference = V().copy(fighter.root).sub(opponent.root).setY(0);
+        const distance = difference.length();
+        const direction = difference.normalize();
+        // The beginner opponent closes the gap before attacking; it cannot score from a distance.
+        const speed = opponent.phase ? 0 : distance > 1.12 ? 0.55 : distance < 0.82 ? -0.5 : 0;
+        const input = { x: direction.x * speed, z: direction.z * speed };
+        if (elapsed >= nextAttack && !opponent.phase && distance <= 1.22) {
+            nextAttack = elapsed + MATCH.attackInterval;
+            input.target = V().copy(fighter.target().body.translation()).addScaledVector(direction, -0.14);
+        }
+        return input;
+    }
+    function snapshot() {
+        const frame = fighter.snapshot();
+        if (!duel) return frame;
+        return {
+            ...frame,
+            opponent: opponent.snapshot(),
+            match: {
+                points: MATCH.points,
+                duration: MATCH.duration,
+                playerScore: fighter.hits,
+                opponentScore: opponent.hits,
+                remaining: Math.max(0, MATCH.duration - elapsed),
+                winner,
+            },
+        };
+    }
+    function advance(input) {
+        if (winner) return snapshot();
+        fighter.queue(duel ? { ...input, push: null } : input);
+        remaining += Math.min(0.1, Math.max(0, input.dt));
+        while (remaining >= DT && !winner) {
+            remaining -= DT;
+            const a = fighter.prepare(input);
+            let b;
+            if (duel) {
+                const command = opponentInput();
+                opponent.queue(command);
+                b = opponent.prepare(command);
+            }
+            world.step();
+            fighter.finish(a);
+            if (duel) {
+                opponent.finish(b);
+                elapsed += DT;
+                if (elapsed >= MATCH.duration - DT / 2) elapsed = MATCH.duration;
+                if (
+                    fighter.hits >= MATCH.points ||
+                    opponent.hits >= MATCH.points ||
+                    elapsed >= MATCH.duration - DT / 2
+                ) {
+                    winner =
+                        fighter.hits === opponent.hits ? 'draw' : fighter.hits > opponent.hits ? 'player' : 'opponent';
+                }
+            }
+        }
+        return snapshot();
+    }
+    return { advance, free: () => world.free() };
 }

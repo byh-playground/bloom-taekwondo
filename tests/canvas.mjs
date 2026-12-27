@@ -9,6 +9,7 @@ try {
     const p = await browser.newPage({ viewport: { width: 960, height: 600 } });
     p.on('pageerror', console.error);
     await p.goto(process.env.SITE || pathToFileURL('portable.html').href);
+    await p.locator('#practice-start').click();
     await p.waitForSelector('canvas[data-renderer="canvas"][data-x]');
     const first = await p.locator('canvas').screenshot();
     if (process.env.CAPTURE) await p.screenshot({ path: process.env.CAPTURE });

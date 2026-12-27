@@ -159,7 +159,7 @@ export function simulate(samples, side, target, options = {}) {
     }
 }
 
-export function createRig(world, start, both = false) {
+export function createRig(world, start, both = false, groups) {
     const RIG = start.map((p, i) => ({
         name: 'body' + i,
         parent: p.parent,
@@ -168,7 +168,7 @@ export function createRig(world, start, both = false) {
         anchor: p.anchor.toArray(),
         rest: [...p.center.toArray(), ...p.rotation.toArray()],
         mass: i < 2 ? 8 : 2,
-        groups: i === 5 || (both && i === 8) ? 0x10006 : 0x10002,
+        groups: groups ? groups(i) : i === 5 || (both && i === 8) ? 0x10006 : 0x10002,
     }));
     return createMotionRig({ world, rig: RIG, rapier: RAPIER, three: THREE }).bodies;
 }
