@@ -1,8 +1,8 @@
-import PACING from './pace.json' with { type: 'json' };
+import brain from '../controller.json' with { type: 'json' };
 import { Vector3, Quaternion } from 'three';
 import { createMotionNetwork } from '../../sdk/motion-matching.js';
-import DATA from './recover.json' with { type: 'json' };
-const PACE = createMotionNetwork(PACING, 6, 2);
+const { pace: PACING, recover: DATA } = brain;
+const PACE = PACING ? createMotionNetwork(PACING, 6, 2) : undefined;
 const DECIDE = createMotionNetwork(DATA.decision, 3, 3);
 const STEP = createMotionNetwork(DATA.stride, 3, 6);
 const RISE = createMotionNetwork(DATA.stand, 3, 4);
@@ -11,6 +11,7 @@ const V = () => new Vector3();
 const CLIP = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
 export function createRecovery(root, velocity, bodies, floor, pace = PACE) {
+    if (!pace) throw Error('기상 정책 누락');
     const IMPULSE = V(),
         DIR = V(),
         START = V(),

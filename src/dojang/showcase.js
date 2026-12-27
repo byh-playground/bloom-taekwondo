@@ -1,7 +1,7 @@
 import * as three from 'three';
 import rapier from '@dimforge/rapier3d-compat';
 import { createMotionActor } from '../../sdk/motion-matching.js';
-import data from '../techniques.json' with { type: 'json' };
+import data from '../controller.json' with { type: 'json' };
 import { CLIPS } from '../clips.js';
 export function demonstration(index) {
     const world = new rapier.World({ x: 0, y: -9.81, z: 0 });

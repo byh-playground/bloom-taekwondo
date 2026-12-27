@@ -17,7 +17,6 @@ export function condition(i, phase, x, y, z) {
 }
 export function engine(model) {
     if (
-        model.version !== 'bloom-strike-1' ||
         model.poseSize !== 10 ||
         model.querySize !== 15 ||
         model.conditionSize !== 12 ||

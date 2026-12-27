@@ -1,0 +1,11 @@
+{
+    "repository": "byh-playground/bloom-gamekit",
+    "version": "0.82.0",
+    "tag": "v0.82.0",
+    "modules": {
+        "kinematics": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/kinematics.js",
+        "motion-training": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/motion-training.js",
+        "motion-matching": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/motion-matching.js",
+        "browser-loader": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/browser-loader.js"
+    }
+}

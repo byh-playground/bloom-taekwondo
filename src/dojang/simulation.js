@@ -1,19 +1,19 @@
 import { createRecovery } from './recovery.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
-import { createLatentMatcher, createMotionNetwork } from '../../sdk/motion-matching.js';
+import { createLatentMatcher, createMotionNetwork, createMotionController } from '../../sdk/motion-matching.js';
 import { CLIPS } from '../clips.js';
 import { condition } from '../taekwondo.js';
 import { pose, createRig, driveRig, HEIGHT, HZ } from '../rig.js';
-import RESPONSE from './reaction.json' with { type: 'json' };
-import FOOTWORK from './footwork.json' with { type: 'json' };
-import MODEL from '../strike.json' with { type: 'json' };
+import brain from '../controller.json' with { type: 'json' };
+const { reaction: RESPONSE, footwork: FOOTWORK, strike: MODEL } = brain;
 
 const V = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
 const UP = V(0, 1, 0),
     CENTER = V(0.58, 1.29, 0),
     DT = 1 / HZ;
 const LIMIT = (x, a, b) => Math.max(a, Math.min(b, x));
+const CORRECT = brain.correction && createMotionNetwork(brain.correction, 2, 1);
 const LMM = createLatentMatcher(MODEL);
 const CONTROL = createMotionNetwork(MODEL.policy, 2, 1);
 const PLANT = createMotionNetwork(RESPONSE.plant, 5, 1);
@@ -29,6 +29,7 @@ function height(y, vy, t) {
 }
 
 export function createDojang({ pace } = {}) {
+    const fullBody = createMotionController(brain.model);
     const WORLD = new RAPIER.World(V(0, -9.81));
     WORLD.timestep = DT;
     const FLOOR = WORLD.createCollider(
@@ -118,7 +119,15 @@ export function createDojang({ pace } = {}) {
             }
         }
         const CHOICE = OPTIONS.sort((a, b) => b.score - a.score)[0];
-        action = { ...CHOICE, phase: 0, hit: false, point, id: ++seq, air: ROOT.y > 0.01 };
+        // Continuous search selects the kick and leg. The shared body decoder supplies the canonical guard.
+        const motion = fullBody.start(brain.goals[CHOICE.index]);
+        if (motion.id !== CHOICE.clip.id) throw Error('동작 모델과 기술 순서 불일치');
+        const offset =
+            brain.correction && ROOT.y === 0 && Math.abs(VELOCITY.z) < 0.45 && !jump
+                ? LIMIT(CORRECT([Math.hypot(ROOT.x - point.x, ROOT.z - point.z), point.y])[0], -0.12, 0.12)
+                : 0;
+        point = { ...point, y: point.y + offset * brain.gain };
+        action = { duration: motion.durationMs, ...CHOICE, phase: 0, hit: false, point, id: ++seq, air: ROOT.y > 0.01 };
         last = { id: seq, label: CHOICE.clip.label, side: CHOICE.side, hit: false, air: action.air };
     }
     // Integrate N·s over eight fixed ticks, independent of display frame rate.
@@ -283,6 +292,19 @@ export function createDojang({ pace } = {}) {
             }
             for (let i = 9; i < 12; i++) {
                 [PARTS[i], PARTS[i + 3]] = [PARTS[i + 3], PARTS[i]];
+            }
+        }
+        if (action) {
+            const f = fullBody.step((1300 * DT * action.duration) / action.clip.durationMs);
+            const q = new Quaternion();
+            for (const i of [1, 2, 9, 10, 11, 12, 13, 14]) {
+                const source = SIDE === 1 || i < 9 ? i : i < 12 ? i + 3 : i - 3;
+                q.fromArray(f.pose, source * 7 + 3);
+                if (SIDE < 0) {
+                    q.x *= -1;
+                    q.y *= -1;
+                }
+                PARTS[i].rotation.slerp(q, BLEND * brain.guard);
             }
         }
         const AXIS = axis();
