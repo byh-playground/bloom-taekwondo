@@ -20,6 +20,7 @@ try {
             await PAGE.unroute('**/gamekit-app/*');
             await PAGE.locator('[data-gamekit-load-error] button').click();
         } else await PAGE.goto(process.env.SITE || pathToFileURL('portable.html').href);
+        await PAGE.locator('#practice-start')[MOBILE ? 'tap' : 'click']();
         await PAGE.waitForSelector('canvas[data-x]');
         for (const name of ['앞차기', '돌려차기', '옆차기', '내려차기']) {
             await PAGE.locator('#show')[MOBILE ? 'tap' : 'click']();
@@ -54,6 +55,7 @@ try {
             await PAGE.keyboard.up('s');
             await PAGE.keyboard.up('d');
             await PAGE.keyboard.press('r');
+            await PAGE.waitForSelector('canvas[data-x][data-jumps="0"]');
             await PAGE.waitForFunction(() => document.querySelector('#hits').textContent === '00');
             await PAGE.keyboard.press('Space');
             await PAGE.mouse.click(561, 232);
@@ -75,6 +77,55 @@ try {
             const X = await PAGE.locator('canvas').evaluate((el) => Number(el.dataset.x));
             await PAGE.mouse.click(480 + ((0.58 - (X + 0.55) * 0.66) * 600) / 4.28, 291);
             await PAGE.waitForFunction(() => document.querySelector('#hits').textContent === '01');
+        }
+        // Main -> real sparring -> score -> pause/resume -> result -> retry -> home.
+        const press = (selector) => PAGE.locator(selector)[MOBILE ? 'tap' : 'click']();
+        await press('#home');
+        await press('#match-start');
+        await PAGE.waitForSelector('canvas[data-x]');
+        await PAGE.waitForFunction(() => document.querySelector('#match-time').textContent !== '—');
+        assert.equal(await PAGE.locator('#show').isVisible(), false);
+        assert.equal(await PAGE.locator('#push').isVisible(), false);
+        assert.equal(await PAGE.locator('#player-score').textContent(), '0');
+        for (let score = 1; score <= 3; score++) {
+            await PAGE.waitForSelector('canvas[data-phase="0"][data-opponent-x]');
+            const [x, y] = await PAGE.locator('canvas').evaluate((el) => [
+                Number(el.dataset.opponentX),
+                Number(el.dataset.opponentY),
+            ]);
+            if (MOBILE) await PAGE.touchscreen.tap(x, y);
+            else await PAGE.mouse.click(x, y);
+            console.log('match strike', MOBILE, score, x, y);
+            await PAGE.waitForFunction(
+                (value) => Number(document.querySelector('#player-score').textContent) >= value,
+                score,
+            );
+            if (score === 1) {
+                await press('#pause');
+                await PAGE.waitForTimeout(100);
+                const time = await PAGE.locator('#match-time').textContent();
+                await PAGE.waitForTimeout(1100);
+                assert.equal(await PAGE.locator('#match-time').textContent(), time);
+                await press('#resume');
+            }
+        }
+        await PAGE.waitForSelector('#match-result:not([hidden])');
+        assert.equal(await PAGE.locator('#final-player-score').textContent(), '3');
+        await press('#restart-match');
+        await PAGE.waitForSelector('canvas[data-x]');
+        assert.equal(await PAGE.locator('#player-score').textContent(), '0');
+        assert.equal(await PAGE.locator('#opponent-score').textContent(), '0');
+        if (!MOBILE) {
+            await PAGE.waitForSelector('#match-result:not([hidden])', { timeout: 60_000 });
+            assert.equal(await PAGE.locator('#final-opponent-score').textContent(), '3');
+            await press('#result-home');
+            await PAGE.waitForSelector('#main-menu');
+            await PAGE.goBack();
+            await PAGE.waitForSelector('body[data-screen="match"] canvas[data-x]');
+            assert.equal(await PAGE.locator('#player-score').textContent(), '0');
+        } else {
+            await press('#home');
+            await PAGE.waitForSelector('#main-menu');
         }
         assert.deepEqual(ERRORS, []);
         console.log(MOBILE ? 'touch passed' : 'keyboard and mouse passed');

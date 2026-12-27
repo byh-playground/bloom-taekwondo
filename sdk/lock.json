@@ -1,16 +1,18 @@
 {
-  "repository": "byh-playground/bloom-gamekit",
-  "version": "0.82.0",
-  "source": "84e049d3c6a64371d397f4370e3bca054d11a9b7",
-  "dist": "e929603974b7f86ea2aa66e38c361ef17fd2041b",
-  "sha256": {
-    "motion-training.js": "8b873f6b2d0a14fef8a8856e2d1a73fe5fc6ef1a5bd22639b411fa35be09788d",
-    "kinematics.js": "e2a5b6a4a2f58763591cfa9d88ed22cdf7fbf5c61e0005c4ac993b6ed13ef9bb",
-    "motion-matching.js": "c811e6258e00a27d5b7ff7f2c80c52068153b0803bbada77d0848acbf1d2477c",
-    "motion_trainer.py": "7b549594a0920bcf56da7e7f3ca9a35e7c7ac388b2f3b4b37ec4ca059951f666",
-    "browser-loader.js": "2a9ad0639e3a0eb1a13d9a46f31467281bbb33ffb3be025151279f36852045ed",
-    "browser-build.mjs": "f9956035f57acd96e9df4af19487e93d3189faa1906289bc43be1d0f3f92b9b3"
-  },
-  "trainerSource": "8c3f14210b0dc86134c4af61e304f4a4800a7421",
-  "tag": "v0.82.0"
+    "repository": "byh-playground/bloom-gamekit",
+    "version": "0.82.0",
+    "source": "84e049d3c6a64371d397f4370e3bca054d11a9b7",
+    "dist": "e929603974b7f86ea2aa66e38c361ef17fd2041b",
+    "sha256": {
+        "motion-training.js": "8b873f6b2d0a14fef8a8856e2d1a73fe5fc6ef1a5bd22639b411fa35be09788d",
+        "kinematics.js": "e2a5b6a4a2f58763591cfa9d88ed22cdf7fbf5c61e0005c4ac993b6ed13ef9bb",
+        "motion-matching.js": "c811e6258e00a27d5b7ff7f2c80c52068153b0803bbada77d0848acbf1d2477c",
+        "motion_trainer.py": "7b549594a0920bcf56da7e7f3ca9a35e7c7ac388b2f3b4b37ec4ca059951f666",
+        "browser-loader.js": "2a9ad0639e3a0eb1a13d9a46f31467281bbb33ffb3be025151279f36852045ed",
+        "browser-build.mjs": "f9956035f57acd96e9df4af19487e93d3189faa1906289bc43be1d0f3f92b9b3",
+        "navigation.js": "89d5bdaa88775e87891e59ad02f3ba4005f3bec0739a224ea6994eb32cfcc5c6",
+        "scenario.js": "396e41ccff13b09cf4405985a05ad68a8dce198f1541ce196a58a1e917a4640d"
+    },
+    "trainerSource": "8c3f14210b0dc86134c4af61e304f4a4800a7421",
+    "tag": "v0.82.0"
 }

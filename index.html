@@ -3,7 +3,7 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-        <title>BLOOM 태권도 · 자유 연습</title>
+        <title>BLOOM 태권도</title>
         <style>
             * {
                 box-sizing: border-box;
@@ -371,10 +371,346 @@
                     font-size: 12px;
                 }
             }
+            [hidden] {
+                display: none !important;
+            }
+            button:focus-visible {
+                outline: 3px solid #ffd572;
+                outline-offset: 3px;
+            }
+            #main-menu {
+                position: fixed;
+                inset: 0;
+                display: flex;
+                flex-direction: column;
+                justify-content: space-between;
+                pointer-events: none;
+                background: linear-gradient(180deg, #0b1b35de 0%, #111f3700 30%, #111f3700 63%, #0b192fe8 100%);
+            }
+            .title-art {
+                text-align: center;
+                padding: max(22px, env(safe-area-inset-top)) 12px 0;
+                text-shadow:
+                    0 3px 12px #11213b,
+                    0 2px 3px #11213b;
+            }
+            .title-wordmark {
+                font-size: clamp(14px, 2vw, 22px);
+                letter-spacing: 0.32em;
+                color: #ffca58;
+                font-weight: 900;
+                margin-left: 0.32em;
+            }
+            .title-art h1 {
+                font-size: clamp(42px, 7vw, 86px);
+                font-weight: 950;
+                line-height: 1.09;
+                letter-spacing: -0.08em;
+                margin: 1px 0;
+            }
+            .title-english {
+                margin: 5px 0;
+                font-size: clamp(11px, 1.2vw, 16px);
+                letter-spacing: 0.25em;
+                font-weight: 800;
+            }
+            .menu-bottom {
+                display: grid;
+                gap: 10px;
+                justify-items: center;
+                padding: 0 max(18px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom))
+                    max(18px, env(safe-area-inset-left));
+            }
+            .menu-actions {
+                width: min(100%, 550px);
+                display: grid;
+                grid-template-columns: 3fr 2fr;
+                gap: 10px;
+            }
+            .action-button {
+                border: 0;
+                width: 100%;
+                height: auto;
+                min-height: 54px;
+                padding: 12px 18px;
+                font-size: clamp(16px, 2vw, 20px);
+                font-weight: 900;
+                gap: 12px;
+            }
+            .primary {
+                background: #ffca58;
+                color: #14253b;
+                box-shadow: 0 3px 0 #ab731f;
+            }
+            .primary:hover,
+            .primary:active {
+                background: #ffe19c;
+            }
+            .secondary {
+                background: #1e3552;
+                color: #fff8df;
+                border: 1px solid #fff3;
+            }
+            #version {
+                color: #c9d5e5;
+                font-size: 11px;
+                line-height: 12px;
+            }
+            #version:empty {
+                display: none;
+            }
+            #menu-error {
+                margin: 0;
+                font-size: 12px;
+                pointer-events: auto;
+            }
+            #reload {
+                display: inline-flex;
+                width: auto;
+                height: 44px;
+                padding: 0 12px;
+            }
+            body[data-screen='main'] header,
+            body[data-screen='main'] footer,
+            body[data-screen='main'] #result,
+            body[data-screen='main'] #cue,
+            body[data-screen='main'] #aim,
+            body[data-screen='main'] #touch,
+            body:not([data-screen='practice']) #push,
+            body:not([data-screen='practice']) #heavy,
+            body:not([data-screen='practice']) #show,
+            body:not([data-screen='practice']) #practice-score {
+                display: none;
+            }
+            body:not([data-screen='main']) #main-menu {
+                display: none;
+            }
+            body[data-screen='main'] canvas {
+                cursor: default;
+                pointer-events: none;
+            }
+            #match-score {
+                position: fixed;
+                top: max(84px, calc(env(safe-area-inset-top) + 70px));
+                left: 50%;
+                transform: translateX(-50%);
+                display: flex;
+                align-items: stretch;
+                justify-content: center;
+                border-radius: 14px;
+                overflow: hidden;
+                box-shadow: 0 3px 0 #080e2440;
+                pointer-events: none;
+            }
+            .competitor,
+            .match-clock {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 10px;
+                padding: 8px 15px;
+                white-space: nowrap;
+            }
+            .competitor b,
+            .match-clock b {
+                font-size: 29px;
+                line-height: 1;
+                font-variant-numeric: tabular-nums;
+            }
+            .competitor span,
+            .match-clock span {
+                font-size: 12px;
+            }
+            .player {
+                background: #2160b4;
+            }
+            .opponent {
+                background: #ac413c;
+            }
+            .match-clock {
+                flex-direction: column;
+                gap: 4px;
+                min-width: 86px;
+                background: #11203a;
+            }
+            .match-clock b {
+                font-size: 20px;
+            }
+            body[data-screen='match'] #result {
+                top: max(155px, calc(env(safe-area-inset-top) + 145px));
+                left: 50%;
+                max-width: 80vw;
+            }
+            .overlay {
+                position: fixed;
+                inset: 0;
+                display: grid;
+                place-items: center;
+                z-index: 10;
+                background: #0b192fb3;
+                padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+            }
+            .dialog {
+                width: min(100%, 350px);
+                border: 1px solid #fff3;
+                border-radius: 22px;
+                background: #142940;
+                padding: clamp(16px, 4vh, 28px);
+                text-align: center;
+                box-shadow: 0 8px 36px #0818288a;
+            }
+            .dialog h2 {
+                margin: 0 0 18px;
+                font-size: 30px;
+            }
+            .dialog-actions {
+                display: grid;
+                gap: 10px;
+            }
+            .final-scores {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 25px;
+                margin: 0 0 20px;
+                font-size: 24px;
+            }
+            .final-scores span:first-child b {
+                color: #80bfff;
+            }
+            .final-scores span:last-child b {
+                color: #ff9a90;
+            }
+            .final-scores b {
+                font-size: 48px;
+                line-height: 1;
+            }
+            @media (min-width: 740px) {
+                #match-score {
+                    top: max(18px, env(safe-area-inset-top));
+                }
+                body[data-screen='match'] #result {
+                    top: max(90px, calc(env(safe-area-inset-top) + 70px));
+                }
+            }
+            @media (max-width: 530px) {
+                header button {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 12px;
+                }
+                header {
+                    inset: max(10px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto
+                        max(8px, env(safe-area-inset-left));
+                    gap: 4px;
+                }
+                header .brand svg {
+                    display: none;
+                }
+                header .brand {
+                    min-width: 0;
+                    padding: 6px 8px;
+                }
+                header .brand h1 {
+                    font-size: 16px;
+                    white-space: nowrap;
+                }
+                .score {
+                    padding: 0 8px;
+                }
+                #match-score {
+                    top: max(65px, calc(env(safe-area-inset-top) + 55px));
+                }
+                body[data-screen='match'] #result {
+                    top: max(142px, calc(env(safe-area-inset-top) + 132px));
+                }
+                .menu-actions {
+                    grid-template-columns: 1fr;
+                    max-width: 340px;
+                }
+            }
+            @media (max-height: 490px) {
+                .title-art {
+                    padding-top: max(8px, env(safe-area-inset-top));
+                }
+                .title-art h1 {
+                    font-size: 46px;
+                }
+                .title-wordmark {
+                    font-size: 12px;
+                }
+                .title-english {
+                    font-size: 10px;
+                }
+                .menu-bottom {
+                    gap: 5px;
+                    padding-bottom: max(8px, env(safe-area-inset-bottom));
+                }
+                .dialog {
+                    padding: 12px 16px;
+                }
+                .dialog h2 {
+                    margin-bottom: 10px;
+                    font-size: 23px;
+                }
+                .dialog-actions {
+                    gap: 7px;
+                }
+                .dialog-actions .action-button {
+                    min-height: 44px;
+                    padding: 8px;
+                }
+                .final-scores {
+                    margin-bottom: 10px;
+                }
+                .final-scores b {
+                    font-size: 36px;
+                }
+                .competitor,
+                .match-clock {
+                    padding: 7px 10px;
+                    gap: 4px;
+                }
+                .competitor b {
+                    font-size: 23px;
+                }
+                .match-clock b {
+                    font-size: 18px;
+                }
+            }
+            @media (max-height: 490px) and (min-width: 600px) {
+                #match-score {
+                    top: 10px;
+                }
+                body[data-screen='match'] #result {
+                    top: 76px;
+                }
+            }
         </style>
     </head>
-    <body>
-        <canvas aria-label="태권도 자유 연습장" tabindex="0"></canvas>
+    <body data-screen="main">
+        <canvas aria-label="태권도 도장" tabindex="-1"></canvas>
+        <main id="main-menu">
+            <div class="title-art">
+                <div class="title-wordmark">BLOOM</div>
+                <h1>태권도</h1>
+                <p class="title-english">TAEKWONDO</p>
+            </div>
+            <div class="menu-bottom">
+                <div class="menu-actions">
+                    <button class="primary action-button" id="match-start" type="button" disabled>
+                        겨루기 시작 <span aria-hidden="true">▶</span>
+                    </button>
+                    <button class="secondary action-button" id="practice-start" type="button" disabled>
+                        자유 연습
+                    </button>
+                </div>
+                <span id="version"></span>
+                <p id="menu-error" hidden>
+                    도장을 불러오지 못했습니다. <button id="reload" type="button">다시 시도</button>
+                </p>
+            </div>
+        </main>
         <header>
             <div class="brand">
                 <svg viewBox="0 0 48 48">
@@ -386,11 +722,14 @@
                 </svg>
                 <div>
                     <small>BLOOM TKD</small>
-                    <h1>자유 연습</h1>
+                    <h1 id="mode-title">자유 연습</h1>
                 </div>
             </div>
             <nav>
-                <div class="score">적중<b id="hits">00</b></div>
+                <div class="score" id="practice-score">적중<b id="hits">00</b></div>
+                <button id="home" aria-label="처음으로" title="처음으로">
+                    <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3Z" /></svg>
+                </button>
                 <button id="reset" aria-label="위치와 기록 초기화" title="초기화 (R)">
                     <svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7" /></svg>
                 </button>
@@ -399,6 +738,13 @@
                 </button>
             </nav>
         </header>
+        <div id="match-score" hidden aria-label="겨루기 점수판">
+            <div class="competitor player"><span>나</span><b id="player-score">0</b></div>
+            <div class="match-clock">
+                <span id="match-goal">남은 시간</span><b id="match-time" aria-label="남은 시간">—</b>
+            </div>
+            <div class="competitor opponent"><span>상대</span><b id="opponent-score">0</b></div>
+        </div>
         <div id="result" aria-live="polite">도장 준비 중…</div>
         <div id="cue" hidden><span>차고 싶은 곳을 눌러봐!</span></div>
         <div id="aim" hidden></div>
@@ -412,6 +758,37 @@
         <div id="touch">
             <div id="stick"><i></i></div>
             <span>탭으로 발차기</span><button id="jump">점프</button>
+        </div>
+        <div class="overlay" id="pause-panel" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+            <div class="dialog">
+                <h2 id="pause-title">일시 정지</h2>
+                <div class="dialog-actions">
+                    <button class="primary action-button" id="resume" type="button">계속하기</button>
+                    <button class="secondary action-button" id="pause-restart" type="button">다시 시작</button>
+                    <button class="secondary action-button" id="pause-home" type="button">처음으로</button>
+                </div>
+            </div>
+        </div>
+        <div
+            class="overlay"
+            id="match-result"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="match-result-title"
+            hidden
+        >
+            <div class="dialog">
+                <h2 id="match-result-title"></h2>
+                <div class="final-scores">
+                    <span><small>나</small><b id="final-player-score">0</b></span>
+                    <span aria-hidden="true">:</span>
+                    <span><small>상대</small><b id="final-opponent-score">0</b></span>
+                </div>
+                <div class="dialog-actions">
+                    <button class="primary action-button" id="restart-match" type="button">다시 겨루기</button>
+                    <button class="secondary action-button" id="result-home" type="button">처음으로</button>
+                </div>
+            </div>
         </div>
         <script type="module" src="./src/dojang/dojo.js"></script>
     </body>
