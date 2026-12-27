@@ -1,5 +1,5 @@
 import { PeerPoseView } from './online-pose.js';
-import { OnlineDuel } from './online.js';
+import { OnlineDuel } from './online-room.js';
 import { AttackBuffer } from './combat.js';
 import { createScene } from './scene.js';
 import { createNavigation } from '../../sdk/navigation.js';
@@ -57,7 +57,7 @@ const online = new OnlineDuel(
         ID('online-start').disabled = !!online.pending;
     },
     () => {
-        guestView = online.guest ? new PeerPoseView() : null;
+        guestView = new PeerPoseView();
         navigation.navigate({ screen: 'match' });
         ID('online-cancel').hidden = true;
         document.body.dataset.seat = online.guest ? 'red' : 'blue';
@@ -66,6 +66,9 @@ const online = new OnlineDuel(
     },
     (frame) => {
         guestView.capture(frame, performance.now());
+        CANVAS.dataset.netTick = frame.net.tick;
+        CANVAS.dataset.netConfirmed = frame.net.confirmed;
+        CANVAS.dataset.netRollbacks = frame.net.rollbacks;
         paintFrame(frame);
     },
 );
@@ -539,7 +542,7 @@ SIM.onmessage = ({ data: f }) => {
         fail(f.error);
         return;
     }
-    if (online.active && !online.guest) online.publish(f);
+    if (online.active) return;
     paintFrame(f);
 };
 function paintFrame(f) {
@@ -551,7 +554,7 @@ function paintFrame(f) {
     state = f;
     // Deliver a fresh click waiting for the Worker before potentially expensive paint.
     if (active() && attacks.peek(performance.now() / 1000)) submitFrame();
-    if (!online.guest) SCENE.paint(f);
+    if (!online.active) SCENE.paint(f);
     if (!inGame()) return;
     // 처리 중 이미 끝난 경기가 있었다면 일시정지 오버레이 대신 결과를 표시한다.
     if (f.match) displayMatch(f.match, previousMatchPhase);
@@ -631,7 +634,7 @@ function paintFrame(f) {
     );
 }
 function submitFrame() {
-    if (!canStep() || (pending && !online.guest)) return;
+    if (!canStep() || (pending && !online.active)) return;
     // Both edge-triggered dispatch and RAF share the same elapsed clock.
     const now = performance.now();
     const acceptsInput = active();
@@ -647,8 +650,7 @@ function submitFrame() {
         sentAtMs: performance.timeOrigin + now,
         dt: stamp && !reset ? (now - stamp) / 1000 : 1 / 60,
     };
-    if (online.active && !online.guest) command.remote = online.remote(now);
-    if (online.guest ? online.sendInput(command, now) : requestFrame(command)) {
+    if (online.active ? online.sendInput(command) : requestFrame(command)) {
         push = null;
         show = false;
         stamp = now;
@@ -660,7 +662,7 @@ function submitFrame() {
 function loop() {
     requestAnimationFrame(loop);
     submitFrame();
-    if (online.guest && online.active) {
+    if (online.active) {
         const pose = guestView.sample(performance.now());
         if (pose) SCENE.paint(pose);
     }

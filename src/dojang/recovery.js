@@ -124,9 +124,28 @@ export function createRecovery(root, velocity, bodies, floor, pace = PACE, hz) {
     }
     return {
         impact,
-        rebind(next){floor=next;},
-        capture(){return {groundedTicks,progress,age,mode,rise,down,limbs:LIMBS.map(l=>[l.center.toArray(),l.rotation.toArray()])};},
-        load(d){({groundedTicks,progress,age,mode,rise,down}=d);LIMBS.splice(0,Infinity,...d.limbs.map(([p,q])=>({center:V().fromArray(p),rotation:new Quaternion().fromArray(q)})));},
+        rebind(next) {
+            floor = next;
+        },
+        capture() {
+            return {
+                groundedTicks,
+                progress,
+                age,
+                mode,
+                rise,
+                down,
+                limbs: LIMBS.map((l) => [l.center.toArray(), l.rotation.toArray()]),
+            };
+        },
+        load(d) {
+            ({ groundedTicks, progress, age, mode, rise, down } = d);
+            LIMBS.splice(
+                0,
+                Infinity,
+                ...d.limbs.map(([p, q]) => ({ center: V().fromArray(p), rotation: new Quaternion().fromArray(q) })),
+            );
+        },
         passive,
         update,
         adjust,

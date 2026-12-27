@@ -95,13 +95,29 @@ function createWorld() {
 }
 
 class CheckpointMotion {
-    #controller=createMotionController(brain.model);
-    #goal=null;
-    #steps=[];
-    start(goal){this.#goal=goal;this.#steps=[];return this.#controller.start(goal);}
-    step(dt){this.#steps.push(dt);return this.#controller.step(dt);}
-    capture(){return {goal:this.#goal,steps:this.#steps};}
-    load(d){this.#goal=d.goal;this.#steps=d.steps;if(d.goal){this.#controller.start(d.goal);for(const dt of d.steps)this.#controller.step(dt);}}
+    #controller = createMotionController(brain.model);
+    #goal = null;
+    #steps = [];
+    start(goal) {
+        this.#goal = goal;
+        this.#steps = [];
+        return this.#controller.start(goal);
+    }
+    step(dt) {
+        this.#steps.push(dt);
+        return this.#controller.step(dt);
+    }
+    capture() {
+        return { goal: this.#goal, steps: this.#steps };
+    }
+    load(d) {
+        this.#goal = d.goal;
+        this.#steps = d.steps;
+        if (d.goal) {
+            this.#controller.start(d.goal);
+            for (const dt of d.steps) this.#controller.step(dt);
+        }
+    }
 }
 function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, target, groups }) {
     const fullBody = new CheckpointMotion();
@@ -607,15 +623,84 @@ function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, t
         queue,
         advanceInputTime,
         receiveImpact,
-        capture(){return {scalars:{airborne,combo,comboUntil,previousKick,wasRecovering,action,inputClock,yaw,gait,clock,hits,seq,jump,last,lateral,rate,landing,airCount,risk,ready,feedbackTicks,elapsed},root:ROOT.toArray(),vel:VELOCITY.toArray(),refs:REFERENCE.map(v=>v.toArray()),plants:PLANTS.map(v=>v?.toArray()??null),poise:poise.capture(),buffer:buffer.capture(),recovery:RECOVERY.capture(),motion:fullBody.capture()};},
-        load(d){({airborne,combo,comboUntil,previousKick,wasRecovering,action,inputClock,yaw,gait,clock,hits,seq,jump,last,lateral,rate,landing,airCount,risk,ready,feedbackTicks,elapsed}=d.scalars); ROOT.fromArray(d.root);VELOCITY.fromArray(d.vel);d.refs.forEach((v,i)=>REFERENCE[i].fromArray(v));d.plants.forEach((v,i)=>PLANTS[i]=v?V().fromArray(v):null);
-            poise.load(d.poise);buffer.load(d.buffer);RECOVERY.load(d.recovery);fullBody.load(d.motion);if(action?.contact)action.contact.incoming=V().copy(action.contact.incoming);
+        capture() {
+            return {
+                scalars: {
+                    airborne,
+                    combo,
+                    comboUntil,
+                    previousKick,
+                    wasRecovering,
+                    action,
+                    inputClock,
+                    yaw,
+                    gait,
+                    clock,
+                    hits,
+                    seq,
+                    jump,
+                    last,
+                    lateral,
+                    rate,
+                    landing,
+                    airCount,
+                    risk,
+                    ready,
+                    feedbackTicks,
+                    elapsed,
+                },
+                root: ROOT.toArray(),
+                vel: VELOCITY.toArray(),
+                refs: REFERENCE.map((v) => v.toArray()),
+                plants: PLANTS.map((v) => v?.toArray() ?? null),
+                poise: poise.capture(),
+                buffer: buffer.capture(),
+                recovery: RECOVERY.capture(),
+                motion: fullBody.capture(),
+            };
         },
-        rebind(next,nextFloor) {
-            WORLD=next;FLOOR=nextFloor;
-            for(let i=0;i<BODIES.length;i++)BODIES[i]=WORLD.getRigidBody(BODIES[i].handle);
+        load(d) {
+            ({
+                airborne,
+                combo,
+                comboUntil,
+                previousKick,
+                wasRecovering,
+                action,
+                inputClock,
+                yaw,
+                gait,
+                clock,
+                hits,
+                seq,
+                jump,
+                last,
+                lateral,
+                rate,
+                landing,
+                airCount,
+                risk,
+                ready,
+                feedbackTicks,
+                elapsed,
+            } = d.scalars);
+            ROOT.fromArray(d.root);
+            VELOCITY.fromArray(d.vel);
+            d.refs.forEach((v, i) => REFERENCE[i].fromArray(v));
+            d.plants.forEach((v, i) => (PLANTS[i] = v ? V().fromArray(v) : null));
+            poise.load(d.poise);
+            buffer.load(d.buffer);
+            RECOVERY.load(d.recovery);
+            fullBody.load(d.motion);
+            if (action?.contact) action.contact.incoming = V().copy(action.contact.incoming);
+        },
+        rebind(next, nextFloor) {
+            WORLD = next;
+            FLOOR = nextFloor;
+            for (let i = 0; i < BODIES.length; i++) BODIES[i] = WORLD.getRigidBody(BODIES[i].handle);
             RECOVERY.rebind(nextFloor);
-            contactTarget.body=BODIES[1];contactTarget.pads=[BODIES[1].collider(0),BODIES[2].collider(0)];
+            contactTarget.body = BODIES[1];
+            contactTarget.pads = [BODIES[1].collider(0), BODIES[2].collider(0)];
         },
         injectImpact(push) {
             if (RECOVERY.mode || !Number.isFinite(push.x) || !Number.isFinite(push.z)) return;
@@ -824,23 +909,58 @@ export function createDojang({ pace, mode = 'practice' } = {}) {
         }
         return snapshot();
     }
-    function checkpoint(){
-        const meta={remaining,elapsed,nextAttack,playerHealth,opponentHealth,phase,reason,ending,winner,aiStrike,pendingPush,
-            blue:fighter.capture(),red:opponent.capture()};
-        const head=new TextEncoder().encode(JSON.stringify(meta,(_,v)=>v===Infinity?'#inf':v===-Infinity?'#-inf':v));
-        const raw=world.takeSnapshot(),out=new Uint8Array(4+head.length+raw.length);
-        new DataView(out.buffer).setUint32(0,head.length,true);out.set(head,4);out.set(raw,4+head.length);return out;
+    function checkpoint() {
+        const meta = {
+            remaining,
+            elapsed,
+            nextAttack,
+            playerHealth,
+            opponentHealth,
+            phase,
+            reason,
+            ending,
+            winner,
+            aiStrike,
+            pendingPush,
+            blue: fighter.capture(),
+            red: opponent.capture(),
+        };
+        const head = new TextEncoder().encode(
+            JSON.stringify(meta, (_, v) => (v === Infinity ? '#inf' : v === -Infinity ? '#-inf' : v)),
+        );
+        const raw = world.takeSnapshot(),
+            out = new Uint8Array(4 + head.length + raw.length);
+        new DataView(out.buffer).setUint32(0, head.length, true);
+        out.set(head, 4);
+        out.set(raw, 4 + head.length);
+        return out;
     }
-    function restore(buf){
-        const size=new DataView(buf.buffer,buf.byteOffset,buf.byteLength).getUint32(0,true);
-        const d=JSON.parse(new TextDecoder().decode(buf.subarray(4,4+size)),(_,v)=>v==='#inf'?Infinity:v==='#-inf'?-Infinity:v);
-        const old=world;world=RAPIER.World.restoreSnapshot(buf.subarray(4+size));floor=world.getCollider(floor.handle);
-        fighter.rebind(world,floor);opponent.rebind(world,floor);
-        fighter.load(d.blue);opponent.load(d.red);({remaining,elapsed,nextAttack,playerHealth,opponentHealth,phase,reason,ending,winner,aiStrike,pendingPush}=d);old.free();
+    function restore(buf) {
+        const size = new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(0, true);
+        const d = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + size)), (_, v) =>
+            v === '#inf' ? Infinity : v === '#-inf' ? -Infinity : v,
+        );
+        const old = world;
+        world = RAPIER.World.restoreSnapshot(buf.subarray(4 + size));
+        floor = world.getCollider(floor.handle);
+        fighter.rebind(world, floor);
+        opponent.rebind(world, floor);
+        fighter.load(d.blue);
+        opponent.load(d.red);
+        ({
+            remaining,
+            elapsed,
+            nextAttack,
+            playerHealth,
+            opponentHealth,
+            phase,
+            reason,
+            ending,
+            winner,
+            aiStrike,
+            pendingPush,
+        } = d);
+        old.free();
     }
-    return { advance,snapshot,checkpoint,restore,physicsCheckpoint:()=>world.takeSnapshot(), restorePhysics(bytes){
-        if(!online)throw Error('spike only supports human duel');
-        const old=world;world=RAPIER.World.restoreSnapshot(bytes);floor=world.getCollider(floor.handle);
-        fighter.rebind(world,floor);opponent.rebind(world,floor);old.free();
-    }, free: () => world.free() };
+    return { advance, snapshot, checkpoint, restore, free: () => world.free() };
 }

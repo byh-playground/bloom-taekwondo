@@ -158,8 +158,7 @@ try {
         results.map((s) => [s.winner, s.matchReason, s.lastId]),
     );
     await desktop.locator('#restart-match').click();
-    await touch.waitForFunction(() => document.body.dataset.screen === 'main');
-    await touch.locator('#online-start').tap();
+    await touch.locator('#restart-match').tap();
     await Promise.all(
         pages.map((p) => p.waitForSelector('body[data-seat] canvas[data-match-phase="fighting"]', { timeout: 90000 })),
     );
