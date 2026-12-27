@@ -72,7 +72,13 @@ try {
     peers[1].input({ attack: edge('light', 0) }, now + 1);
     now += 2;
     step();
+    const row = peers[1].adapter.confirmedView(peers[1].session.tick);
+    assert.equal(row.opponent.last.id, 1);
+    assert.equal(row.opponent.last.hit, false);
+    const before = structuredClone(row);
+    assert.notEqual(row.opponent.last, peers[1].adapter.frame.opponent.last);
     for (let i = 0; i < 60; i++) step();
+    assert.deepEqual(row, before);
     assert.equal(peers[0].adapter.frame.opponent.last.id, 1);
     assert.equal(peers[0].adapter.frame.opponent.last.kind, 'light');
     peers[0].input({ attack: edge('light', 0) }, now);

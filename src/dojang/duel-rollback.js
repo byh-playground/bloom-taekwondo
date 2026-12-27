@@ -78,7 +78,12 @@ export class PhysicalDuelAdapter {
     step({ tick, tickRate, inputs }) {
         const [a, b] = inputs.map(DuelInput.read);
         this.frame = this.#game.advance({ ...a, remote: b, dt: 1 / tickRate });
-        const stats = (b) => ({ last: b.last, hits: b.hits, poise: b.poise });
+        // Fighter owns a mutable active-kick record; immutable historical HUD rows must not reveal a future contact.
+        const stats = (b) => ({
+            last: b.last ? { ...b.last, impact: b.last.impact && { ...b.last.impact } } : null,
+            hits: b.hits,
+            poise: b.poise,
+        });
         this.#rows.set(tick + 1, {
             ...stats(this.frame),
             opponent: stats(this.frame.opponent),
