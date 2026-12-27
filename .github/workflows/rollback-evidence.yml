@@ -2,6 +2,9 @@ name: Isolated physical rollback evidence
 on:
   push:
     branches: [spike/physical-duel-rollback]
+  pull_request:
+    branches: [main]
+    paths: ['src/dojang/**','src/rig.js','src/taekwondo.js','src/clips.js','tools/physical-libm.js','sdk/**','tests/**rollback*','tests/duel-input.mjs']
 permissions: {contents: read}
 jobs:
   probe:
@@ -15,3 +18,4 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox
       - run: node tests/rollback-ci.mjs
       - run: node tests/duel-rollback.mjs
+      - run: node tests/duel-input.mjs

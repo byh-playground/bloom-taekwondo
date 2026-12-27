@@ -8,6 +8,23 @@ assert.equal(DuelInput.edge({ attack: edge('heavy', 0.15) }), null);
 assert.equal(DuelInput.edge({ attack: edge('light', -0.1) }), null);
 assert.equal(DuelInput.edge({ attack: { ...edge('heavy', 0), target: { ...aim, x: 300 } } }), null);
 assert.equal(DuelInput.read({ input: DuelInput.movement(-1, 0.5), commands: [] }).attack, undefined);
+const { DuelMailbox } = await import('../src/dojang/duel-mailbox.js');
+const captured = [],
+    box = new DuelMailbox((v) => captured.push(v));
+box.accept({ x: 1, z: 0 }, 10);
+for (let i = 0; i < 100; i++) box.accept({ x: 1, z: 0 }, 10 + i);
+box.accept({ x: 0, z: 0, attack: edge('heavy', 0) }, 120);
+box.accept({ x: -1, z: 0, attack: edge('light', 0) }, 130);
+assert.equal(captured.length, 1);
+box.ack(150);
+assert.equal(captured.length, 2);
+assert.equal(captured[1].attack.kind, 'light');
+assert.equal(captured[1].x, -1);
+box.accept({ x: 0, z: 0, attack: edge('heavy', 0) }, 155);
+box.ack(380);
+assert.equal(captured[2].attack, null);
+box.ack(390);
+assert.equal(captured.length, 3);
 await READY;
 let now = 0;
 const pending = [],

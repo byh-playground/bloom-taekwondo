@@ -52,6 +52,7 @@ class DuelWorker {
         const now = performance.now();
         if (command.attack) command.attack.age += Math.max(0, performance.timeOrigin + now - command.sentAtMs) / 1000;
         this.#duel?.input(command, now);
+        self.postMessage({ inputAck: true });
     }
     tick() {
         const d = this.#duel,

@@ -1,3 +1,4 @@
+import { DuelMailbox } from './duel-mailbox.js';
 import { connectOneToOneMatch } from '../../sdk/transport.js';
 export class OnlineDuel {
     static url = 'wss://bloom-matchmaking.byh-playground.workers.dev/matchmaking';
@@ -6,6 +7,7 @@ export class OnlineDuel {
     #receive;
     #room;
     #worker;
+    #mailbox;
     #request;
     #timer;
     #active = false;
@@ -61,6 +63,7 @@ export class OnlineDuel {
             const worker = (this.#worker = new Worker(url, { type: src ? 'classic' : 'module' }));
             if (src) URL.revokeObjectURL(url);
             worker.onerror = lost;
+            this.#mailbox = new DuelMailbox((command) => worker.postMessage({ command }));
             let booted = false;
             const pending = [];
             room.transport.subscribe((bytes) => {
@@ -77,6 +80,10 @@ export class OnlineDuel {
             });
             worker.onmessage = ({ data }) => {
                 if (this.#room !== room) return;
+                if (data.inputAck) {
+                    this.#mailbox.ack(performance.now());
+                    return;
+                }
                 if (data.error) {
                     lost();
                     return;
@@ -88,7 +95,7 @@ export class OnlineDuel {
                     return;
                 }
                 if (data.packet) {
-                    room.transport.send(data.packet);
+                    if (!room.transport.send(data.packet)) lost();
                     return;
                 }
                 if (data.ready && !this.#active) {
@@ -110,7 +117,7 @@ export class OnlineDuel {
     }
     sendInput(command) {
         if (!this.#active || this.#ended) return false;
-        this.#worker.postMessage({ command });
+        this.#mailbox.accept(command, performance.now());
         return true;
     }
     static redView(f) {
@@ -136,6 +143,7 @@ export class OnlineDuel {
         clearTimeout(this.#timer);
         this.#worker?.terminate();
         this.#worker = null;
+        this.#mailbox = null;
         this.#active = this.#ended = false;
         if (room) {
             try {
