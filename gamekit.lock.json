@@ -11,6 +11,7 @@
         "scenario": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/scenario.js",
         "transport": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/transport.js",
         "interpolation": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/interpolation.js",
-        "deterministic": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/deterministic.js"
+        "deterministic": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/deterministic.js",
+        "rollback": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/rollback.js"
     }
 }

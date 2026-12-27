@@ -101,7 +101,7 @@ class CheckpointMotion {
     start(goal){this.#goal=goal;this.#steps=[];return this.#controller.start(goal);}
     step(dt){this.#steps.push(dt);return this.#controller.step(dt);}
     capture(){return {goal:this.#goal,steps:this.#steps};}
-    load(d){this.#controller=createMotionController(brain.model);this.#goal=d.goal;this.#steps=d.steps;if(d.goal){this.#controller.start(d.goal);for(const dt of d.steps)this.#controller.step(dt);}}
+    load(d){this.#goal=d.goal;this.#steps=d.steps;if(d.goal){this.#controller.start(d.goal);for(const dt of d.steps)this.#controller.step(dt);}}
 }
 function createFighter({ world: WORLD, floor: FLOOR, pace, startX, facing = 0, target, groups }) {
     const fullBody = new CheckpointMotion();
@@ -838,7 +838,7 @@ export function createDojang({ pace, mode = 'practice' } = {}) {
         fighter.rebind(world,floor);opponent.rebind(world,floor);
         fighter.load(d.blue);opponent.load(d.red);({remaining,elapsed,nextAttack,playerHealth,opponentHealth,phase,reason,ending,winner,aiStrike,pendingPush}=d);old.free();
     }
-    return { advance,checkpoint,restore,physicsCheckpoint:()=>world.takeSnapshot(), restorePhysics(bytes){
+    return { advance,snapshot,checkpoint,restore,physicsCheckpoint:()=>world.takeSnapshot(), restorePhysics(bytes){
         if(!online)throw Error('spike only supports human duel');
         const old=world;world=RAPIER.World.restoreSnapshot(bytes);floor=world.getCollider(floor.handle);
         fighter.rebind(world,floor);opponent.rebind(world,floor);old.free();
