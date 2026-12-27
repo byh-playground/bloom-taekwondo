@@ -99,7 +99,11 @@ export class OnlineDuel {
                     return;
                 }
                 if (data.packet) {
-                    if (!room.transport.send(data.packet)) lost();
+                    try {
+                        if (!room.transport.send(data.packet)) lost();
+                    } catch {
+                        lost();
+                    }
                     return;
                 }
                 if (data.ready && !this.#active) {

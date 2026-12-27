@@ -1,4 +1,4 @@
-import { AttackBuffer } from './combat.js';
+import { AttackBuffer, ATTACK_BUFFER_SECONDS } from './combat.js';
 // One in flight + one coalesced latest state, never a FIFO of frame commands.
 export class DuelMailbox {
     #post;
@@ -6,7 +6,7 @@ export class DuelMailbox {
     #changed = false;
     #x = null;
     #z = null;
-    #jump = false;
+    #jumpAt = -Infinity;
     #clear = false;
     #attacks = new AttackBuffer();
     constructor(post) {
@@ -18,10 +18,10 @@ export class DuelMailbox {
         this.#z = c.z;
         if (c.clearAttack) {
             this.#attacks.clear();
-            this.#jump = false;
+            this.#jumpAt = -Infinity;
             this.#clear = true;
         }
-        this.#jump ||= !!c.jump;
+        if (c.jump) this.#jumpAt = now;
         if (c.attack) this.#attacks.put(c.attack, now / 1000);
         this.#flush(now);
     }
@@ -37,10 +37,12 @@ export class DuelMailbox {
             x: this.#x,
             z: this.#z,
             clearAttack: this.#clear,
-            jump: this.#jump,
+            jump: now - this.#jumpAt < ATTACK_BUFFER_SECONDS * 1000,
+            jumpAge: (now - this.#jumpAt) / 1000,
             attack: this.#attacks.take(now / 1000),
             sentAtMs: performance.timeOrigin + now,
         });
-        this.#clear = this.#jump = false;
+        this.#clear = false;
+        this.#jumpAt = -Infinity;
     }
 }

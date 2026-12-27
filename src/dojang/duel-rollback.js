@@ -1,5 +1,5 @@
 import { createSession, profiles } from '../../sdk/rollback.js';
-import { createDojang } from './simulation.js';
+import { Dojang } from './simulation.js';
 import { AttackBuffer, ATTACK_BUFFER_SECONDS } from './combat.js';
 export class DuelInput {
     static movement(x = 0, z = 0) {
@@ -56,7 +56,7 @@ export class DuelInput {
     }
 }
 export class PhysicalDuelAdapter {
-    #game = createDojang({ mode: 'online' });
+    #game = new Dojang({ mode: 'online' });
     frame = this.#game.snapshot();
     resultTick = null;
     #rows = new Map();
@@ -97,7 +97,7 @@ export class PhysicalDuelSession {
     session;
     #held = DuelInput.movement();
     #pending = new AttackBuffer();
-    #jump = false;
+    #jumpAt = -Infinity;
     #clear = false;
     constructor({ seat, id, transport, clock, onEvent }) {
         this.session = createSession({
@@ -133,10 +133,11 @@ export class PhysicalDuelSession {
         if (command.clearAttack) {
             this.#pending.clear();
             this.#clear = true;
-            this.#jump = false;
+            this.#jumpAt = -Infinity;
         }
         if (command.attack) this.#pending.put(command.attack, now / 1000);
-        this.#jump ||= !!command.jump;
+        if (command.jump && Number.isFinite(command.jumpAge ?? 0) && (command.jumpAge ?? 0) >= 0)
+            this.#jumpAt = now - 1000 * (command.jumpAge ?? 0);
     }
     poll() {
         this.session.poll();
@@ -145,11 +146,12 @@ export class PhysicalDuelSession {
         if (!this.session.ready) return;
         const e = DuelInput.edge({
             attack: this.#pending.take(now / 1000),
-            jump: this.#jump,
+            jump: now - this.#jumpAt < ATTACK_BUFFER_SECONDS * 1000,
             clearAttack: this.#clear,
         });
         if (e) this.session.queueCommand(e);
-        this.#jump = this.#clear = false;
+        this.#clear = false;
+        this.#jumpAt = -Infinity;
         return this.session.advance(this.#held);
     }
     get resultConfirmed() {

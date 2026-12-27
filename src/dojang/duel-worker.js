@@ -50,7 +50,9 @@ class DuelWorker {
     }
     input(command) {
         const now = performance.now();
-        if (command.attack) command.attack.age += Math.max(0, performance.timeOrigin + now - command.sentAtMs) / 1000;
+        const transportAge = Math.max(0, performance.timeOrigin + now - command.sentAtMs) / 1000;
+        if (command.attack) command.attack.age += transportAge;
+        if (command.jump) command.jumpAge = (command.jumpAge ?? 0) + transportAge;
         this.#duel?.input(command, now);
         self.postMessage({ inputAck: true });
     }
