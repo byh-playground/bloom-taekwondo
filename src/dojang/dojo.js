@@ -575,6 +575,7 @@ function submitFrame() {
     // Both edge-triggered dispatch and RAF share the same elapsed clock.
     const now = performance.now();
     const acceptsInput = active();
+    const attack = acceptsInput ? attacks.peek(now / 1000) : null;
     if (
         requestFrame({
             x: acceptsInput ? Number(KEYS.has('KeyD')) - Number(KEYS.has('KeyA')) + STICK.x : 0,
@@ -583,7 +584,7 @@ function submitFrame() {
             push: acceptsInput ? push : null,
             jump: acceptsInput && jump,
             clearAttack,
-            attack: acceptsInput ? attacks.peek(now / 1000) : null,
+            attack: attack ? { ...attack, sentAtMs: performance.timeOrigin + now } : null,
             dt: stamp && !reset ? (now - stamp) / 1000 : 1 / 60,
         })
     ) {

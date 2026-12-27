@@ -43,6 +43,13 @@ self.onmessage = async ({ data }) => {
                 demo: take.label,
             });
         } else {
+            // Main and Worker performance origins differ; compare their common
+            // monotonic epoch at consumption, not at the previous physics tick.
+            // The frame dt already accounts for elapsed simulation buffer time.
+            if (data.attack && Number.isFinite(data.attack.sentAtMs)) {
+                const transit = Math.max(0, (performance.timeOrigin + performance.now() - data.attack.sentAtMs) / 1000);
+                data.attack = { ...data.attack, age: data.attack.age + transit };
+            }
             self.postMessage(game.advance(data));
         }
     } catch (error) {

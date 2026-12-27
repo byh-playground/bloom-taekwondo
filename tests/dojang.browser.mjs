@@ -7,11 +7,59 @@ const BROWSER = await chromium.launch({
 });
 try {
     for (const MOBILE of [false, true]) {
-        const PAGE = await BROWSER.newPage({
-            viewport: MOBILE ? { width: 390, height: 844 } : { width: 960, height: 600 },
-            hasTouch: MOBILE,
+        const viewport = MOBILE ? { width: 390, height: 844 } : { width: 960, height: 600 };
+        const TRANSPORT = await BROWSER.newPage({ viewport, hasTouch: MOBILE });
+        // No mocked clock here: delay delivery of exactly one genuine click,
+        // then inspect the actual Worker response for an expired attack.
+        await TRANSPORT.addInitScript(() => {
+            const send = Worker.prototype.postMessage;
+            Worker.prototype.postMessage = function (message, ...args) {
+                if (window.delayNextAttack && Number.isFinite(message.attack?.sentAtMs)) {
+                    window.delayNextAttack = false;
+                    this.addEventListener(
+                        'message',
+                        ({ data }) => {
+                            window.delayedReply = { id: data.last?.id ?? 0, queued: data.queued, hits: data.hits };
+                        },
+                        { once: true },
+                    );
+                    setTimeout(() => send.call(this, message, ...args), 225);
+                } else send.call(this, message, ...args);
+            };
         });
+        await TRANSPORT.goto(process.env.SITE || pathToFileURL('portable.html').href);
+        await TRANSPORT.locator('#practice-start')[MOBILE ? 'tap' : 'click']();
+        await TRANSPORT.waitForSelector('canvas[data-last-id="0"]');
+        const transportAttack = () => (MOBILE ? TRANSPORT.touchscreen.tap(252, 416) : TRANSPORT.mouse.click(561, 291));
+        await TRANSPORT.evaluate(() => (window.delayNextAttack = true));
+        await transportAttack();
+        await TRANSPORT.waitForFunction(() => window.delayedReply);
+        assert.deepEqual(await TRANSPORT.evaluate(() => window.delayedReply), { id: 0, queued: false, hits: 0 });
+        await transportAttack();
+        await TRANSPORT.waitForFunction(() => document.querySelector('#hits').textContent === '01');
+        assert.equal(await TRANSPORT.locator('canvas').getAttribute('data-last-id'), '1');
+        await TRANSPORT.close();
+        console.log(MOBILE ? 'touch transport expiry passed' : 'mouse transport expiry passed');
+
+        const PAGE = await BROWSER.newPage({ viewport, hasTouch: MOBILE });
         await PAGE.clock.install();
+        // Playwright clock controls document physics time but cannot advance
+        // the dedicated Worker clock. Calibrate only the cross-realm packet
+        // timestamp to native wall time for these controlled-cadence cases;
+        // preserve age, phase and the complete real input/Worker route.
+        // The preceding unmocked test verifies actual transport age and expiry.
+        await PAGE.addInitScript(() => {
+            const send = Worker.prototype.postMessage;
+            Worker.prototype.postMessage = function (message, ...args) {
+                if (Number.isFinite(message.attack?.sentAtMs)) {
+                    message = {
+                        ...message,
+                        attack: { ...message.attack, sentAtMs: Date.prototype.constructor.now() },
+                    };
+                }
+                return send.call(this, message, ...args);
+            };
+        });
         const ERRORS = [];
         PAGE.on('pageerror', (e) => ERRORS.push(e.message));
         if (process.env.SITE && !MOBILE) {
@@ -58,8 +106,14 @@ try {
         await PAGE.evaluate(() => {
             const schedule = window.requestAnimationFrame.bind(window);
             const held = [];
-            window.requestAnimationFrame = (callback) => schedule(() => held.push(callback));
+            let blocked = true;
+            window.requestAnimationFrame = (callback) =>
+                schedule((time) => {
+                    if (blocked) held.push(callback);
+                    else callback(time);
+                });
             window.resumeRender = () => {
+                blocked = false;
                 window.requestAnimationFrame = schedule;
                 for (const callback of held) schedule(callback);
                 delete window.resumeRender;
