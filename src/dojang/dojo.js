@@ -301,8 +301,8 @@ function shove(strength) {
     push = { x: strength * Math.cos(ANGLE), z: strength * Math.sin(ANGLE) };
     pushIndex = (pushIndex + 1) % 4;
 }
-ID('push').onclick = () => shove(440);
-ID('heavy').onclick = () => shove(780);
+ID('push').onclick = () => shove(4.4);
+ID('heavy').onclick = () => shove(10);
 ID('jump').onpointerdown = () => {
     if (active()) jump = true;
 };
@@ -429,11 +429,9 @@ SIM.onmessage = ({ data: f }) => {
     HUD.dataset.kind = HIT ? 'hit' : '';
     const LABEL = {
         impact: '피격',
-        step: '받쳐 딛기',
         fall: '넘어짐',
         rise: '일어나는 중',
         settle: '균형 회복',
-        close: '거리 좁히기',
     }[f.recovery];
     CANVAS.dataset.demo = f.demo ?? '';
     if (f.demo) {

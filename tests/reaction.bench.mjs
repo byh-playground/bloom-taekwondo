@@ -1,82 +1,46 @@
 import assert from 'node:assert/strict';
-import { READY } from '../src/rig.js';
+import { READY, HZ } from '../src/rig.js';
 import { createDojang } from '../src/dojang/simulation.js';
-
 await READY;
-const MEAN = (values) => values.reduce((a, b) => a + b, 0) / values.length;
-const PEAK = [],
-    STABLE = [],
-    HITS = [],
-    RETRY = [],
-    DELAY = [];
-function impulse(angle, power) {
-    return { x: power * Math.cos(angle), z: power * Math.sin(angle) };
-}
+// Inject a chest strike during wind-up, extension and flight. A queued
+// counter during knockdown must never fire by itself on recovery.
+const travel = [];
 for (let i = 0; i < 8; i++) {
-    const ANGLE = ((i + 0.5) * Math.PI) / 4;
-    for (const POWER of [160, 320, 440]) {
-        const GAME = createDojang();
-        let peak = 0,
-            last = -1,
-            hits = 0;
-        for (let tick = -24; tick < 116; tick++) {
-            const F = GAME.advance({
-                x: 0,
-                z: 0,
-                dt: 1 / 120,
-                push: tick === 0 ? impulse(ANGLE, POWER) : null,
-                target: tick === 36 ? { x: 0.328, y: 1.29, z: 0 } : null,
-            });
-            if (tick >= 0 && tick < 36) {
-                const A = F.parts[1][0],
-                    B = F.parts[0][0];
-                const TORSO = Math.hypot(A.x - F.root[0] + 0.0096, A.z - F.root[2]);
-                const PELVIS = Math.hypot(B.x - F.root[0], B.z - F.root[2]);
-                peak = Math.max(peak, TORSO);
-                if (TORSO > 0.025 || PELVIS > 0.025) {
-                    last = tick;
+    const angle = ((i + 0.5) * Math.PI) / 4;
+    for (const tick of [12, 46, 83]) {
+        const game = createDojang();
+        try {
+            let origin,
+                moved = 0,
+                down = false,
+                recovered = false;
+            for (let t = 0; t < tick + 7 * HZ; t++) {
+                const f = game.advance({
+                    dt: 1 / HZ,
+                    x: 0,
+                    z: 0,
+                    jump: tick === 83 && t === 10,
+                    target: t === 10 || t === tick + 6 ? { x: 0.328, y: tick === 83 ? 1.75 : 1.29, z: 0 } : null,
+                    push: t === tick ? { x: 4.4 * Math.cos(angle), z: 4.4 * Math.sin(angle) } : null,
+                });
+                if (t < tick) continue;
+                if (t === tick) {
+                    origin = f.root;
+                    assert.equal(f.recovery, 'impact');
+                }
+                moved = Math.max(moved, Math.hypot(f.root[0] - origin[0], f.root[2] - origin[2]));
+                assert.ok(!f.phase && !f.queued && !f.airborne && f.last?.id === 1);
+                down ||= f.groundedFall;
+                if (!f.recovery) {
+                    recovered = true;
+                    break;
                 }
             }
-            hits = F.hits;
+            assert.ok(down && recovered && moved > 0.08, JSON.stringify({ i, tick, moved, down, recovered }));
+            travel.push(moved);
+        } finally {
+            game.free();
         }
-        GAME.free();
-        PEAK.push(peak);
-        STABLE.push(((last + 1) * 1000) / 120);
-        HITS.push(hits);
-    }
-    // Queue a second click 50 ms after impact during wind-up, extension or landing.
-    for (const T of [12, 46, 83]) {
-        const GAME = createDojang();
-        let retry = false,
-            delay = null;
-        for (let tick = 0; tick < 208; tick++) {
-            const F = GAME.advance({
-                x: 0,
-                z: 0,
-                dt: 1 / 120,
-                jump: T === 83 && tick === 10,
-                push: tick === T ? impulse(ANGLE, 400) : null,
-                target:
-                    tick === 10 || tick === T + 6 ? { x: 0.328, y: T === 83 && tick === 10 ? 1.75 : 1.29, z: 0 } : null,
-            });
-            if (F.last?.id === 2) {
-                delay ??= tick - T - 6;
-                retry ||= F.last.hit;
-            }
-        }
-        GAME.free();
-        if (T === 83) {
-            DELAY.push((delay * 1000) / 120);
-        }
-        RETRY.push(retry);
     }
 }
-console.log({
-    meanPeakMeters: MEAN(PEAK),
-    meanSettleMs: MEAN(STABLE),
-    standingHits: HITS.filter(Boolean).length,
-    secondHits: RETRY.filter(Boolean).length,
-    landingClickDelayMs: MEAN(DELAY),
-});
-assert.ok(MEAN(PEAK) < 0.055 && MEAN(STABLE) < 75);
-assert.ok(HITS.every((x) => x === 1) && RETRY.every(Boolean));
+console.log({ interruptions: travel.length, meanTravel: travel.reduce((a, b) => a + b) / travel.length });

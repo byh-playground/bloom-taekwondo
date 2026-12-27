@@ -39,26 +39,26 @@ for (let j = 0; j < 12; j++) {
         lastOutside = -1;
     const VY = [],
         ERROR = [];
-    for (let i = 0; i < 240; i++) {
+    for (let i = 0; i < 270; i++) {
         const START = performance.now();
         const F = GAME.advance({
             dt: TICK,
-            x: 0,
+            x: landing && i < 163 && previous.root[0] < -0.65 ? 0.55 : 0,
             z: i < 12 ? ((j % 3) - 1) * 0.82 : 0,
             jump: i === 0,
             target:
                 i === 2 + Math.floor(j / 3) * 5
                     ? { x: 0.328, y: 1.68, z: 0 }
-                    : i === 104
+                    : i === 172
                       ? { x: 0.328, y: 1.29, z: 0 }
                       : null,
         });
         COST.push(performance.now() - START);
         top = Math.max(top, F.root[1]);
-        if (i > 0 && F.root[1] === 0 && !landing) {
+        if (top > 0.4 && !F.airborne && !landing) {
             landing = i;
         }
-        if (landing && i < 104) {
+        if (landing && i < 172) {
             const B = F.parts[0][0],
                 C = previous.parts[0][0];
             VY.push((B.y - C.y) / TICK);
@@ -70,9 +70,11 @@ for (let j = 0; j < 12; j++) {
         previous = F;
     }
     GAME.free();
+    assert.ok(landing > 0 && landing < 172 && VY.length && previous.last.id === 2);
+    assert.ok(!previous.airborne && previous.parts[0][0].y > 0.8);
     HITS.push(previous.hits);
     HEIGHTS.push(top);
-    STABLE.push(Math.min(104 - landing, 104 - lastOutside - 1) * 1000 * TICK);
+    STABLE.push(Math.min(172 - landing, 172 - lastOutside - 1) * 1000 * TICK);
     SPEED.push(Math.sqrt(MEAN(VY.map((x) => x * x))));
     OFFSET.push(MEAN(ERROR));
 }
@@ -88,5 +90,7 @@ console.log(
         p95Ms: COST.sort((a, b) => a - b)[Math.floor(0.95 * COST.length)],
     }),
 );
-assert.ok(HITS.every((x) => x === 2) && HEIGHTS.every((x) => x > 0.75 && x < 0.95));
-assert.ok(MEAN(SLIDE) < 0.85 && MEAN(OFFSET) < 0.05);
+// Step back into range after landing. Both real contacts are required.
+assert.ok(HITS.every((x) => x === 2));
+assert.ok(HEIGHTS.every((x) => x > 0.85 && x < 1.55));
+assert.ok(MEAN(SLIDE) < 1.6 && MEAN(OFFSET) < 0.05);
