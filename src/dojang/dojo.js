@@ -174,9 +174,10 @@ function activate(mode) {
     CANVAS.setAttribute('aria-label', mode === 'main' ? '태권도 시연' : '태권도 ' + ID('mode-title').textContent);
     ID('match-score').hidden = mode !== 'match';
     ID('menu-error').hidden = true;
-    ID('hits').textContent = '00';
-    ID('player-score').textContent = '0';
-    ID('opponent-score').textContent = '0';
+    // A loading HUD is not an authoritative reset acknowledgement.
+    ID('hits').textContent = '—';
+    ID('player-score').textContent = '—';
+    ID('opponent-score').textContent = '—';
     ID('match-time').textContent = '—';
     ID('match-goal').textContent = '남은 시간';
     ID('cue').hidden = true;

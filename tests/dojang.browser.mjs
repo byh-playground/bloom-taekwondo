@@ -55,6 +55,7 @@ try {
             await PAGE.keyboard.up('s');
             await PAGE.keyboard.up('d');
             await PAGE.keyboard.press('r');
+            await PAGE.waitForSelector('canvas[data-x][data-jumps="0"]');
             await PAGE.waitForFunction(() => document.querySelector('#hits').textContent === '00');
             await PAGE.keyboard.press('Space');
             await PAGE.mouse.click(561, 232);
