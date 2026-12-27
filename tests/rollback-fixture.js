@@ -4,7 +4,7 @@ export async function probe(limit,deep) {
  await READY;
  const game=createDojang({mode:'online'}), altered=createDojang({mode:'online'}),recover=createDojang({mode:'online'});
  const fnv=buf=>{let h=2166136261;for(const b of buf)h=Math.imul(h^b,16777619);return (h>>>0).toString(16);};
- const summary=[],checkpoints=[],times=[],restoreTimes=[],suffixes=[];
+ const heads=[],summary=[],checkpoints=[],times=[],restoreTimes=[],suffixes=[];
  let f=game.advance({dt:0,x:0,z:0}),lastAttack=-20,diverged=false,reconciled=0,byHit=false,byRecovery=false,byKo=false,bytesPeak=0;
  altered.advance({dt:0,x:0,z:0});recover.advance({dt:0,x:0,z:0});
  try{
@@ -39,9 +39,9 @@ export async function probe(limit,deep) {
     }
   }
   byHit ||= f.match.opponentHealth<100;byRecovery ||= Boolean(f.opponent.recovery);byKo ||= f.match.reason==='ko';
-  summary.push([h,fnv(js),fnv(physics)]);
+  summary.push([h,fnv(js),fnv(physics)]);if(i<12)heads.push(JSON.parse(new TextDecoder().decode(js)));
   if(f.match.phase==='result')break;
  }
- return {summary,frames:summary.length,checkpoints,reconciled,diverged,byHit,byRecovery,byKo,bytesPeak,p95Save:times.sort((a,b)=>a-b)[Math.floor(times.length*.95)],p95Restore:restoreTimes.sort((a,b)=>a-b)[Math.floor(restoreTimes.length*.95)]};
+ return {summary,heads,frames:summary.length,checkpoints,reconciled,diverged,byHit,byRecovery,byKo,bytesPeak,p95Save:times.sort((a,b)=>a-b)[Math.floor(times.length*.95)],p95Restore:restoreTimes.sort((a,b)=>a-b)[Math.floor(restoreTimes.length*.95)]};
  }finally{game.free();altered.free();recover.free();}
 }
