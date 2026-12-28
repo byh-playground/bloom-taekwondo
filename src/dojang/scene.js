@@ -1,3 +1,5 @@
+import { FighterEyes } from './eyes.js';
+import { DobokGeometry } from './dobok.js';
 import { CanvasMeshRenderer } from './software.js';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -104,6 +106,43 @@ class SceneGeometry {
     ball(p, r, c, x = 0, y = 0, z = 0) {
         return this.mesh(p, new T.SphereGeometry(r, 14, 10), c, x, y, z, true);
     }
+    profile(parent, color, rings) {
+        const points = rings.map(([y, radius]) => new T.Vector2(radius, y));
+        return this.mesh(parent, new T.LatheGeometry(points, 16), color, 0, 0, 0, true);
+    }
+    head(parent, skin, team) {
+        parent.name = 'head';
+        this.ball(parent, 0.192, skin, 0.012, 0.009, 0).scale.set(1, 0.92, 1);
+        // A single rounded cap, with the team band following the crown.
+        this.profile(parent, 0x192039, [
+            [-0.036, 0.145],
+            [-0.012, 0.195],
+            [0.03, 0.211],
+            [0.085, 0.213],
+            [0.126, 0.201],
+            [0.169, 0.177],
+            [0.205, 0.137],
+            [0.231, 0.085],
+            [0.243, 0.038],
+            [0.246, 0],
+        ]).position.x = -0.012;
+        this.profile(parent, team, [
+            [0.057, 0.209],
+            [0.064, 0.222],
+            [0.078, 0.225],
+            [0.109, 0.218],
+            [0.12, 0.207],
+            [0.121, 0.199],
+        ]).position.x = -0.012;
+        for (const side of [-1, 1]) {
+            this.ball(parent, 0.049, skin, -0.027, -0.029, side * 0.18).scale.set(1, 1.05, 0.72);
+            const white = this.ball(parent, 0.083, 0xfffaf1);
+            white.userData.whiteSide = side;
+            const pupil = this.ball(parent, 0.023, 0x11182e);
+            pupil.scale.y = 1.1;
+            pupil.userData.eyeSide = side;
+        }
+    }
     // Stamped plate: a 2D silhouette extruded along +Z, then turned to face
     // front (+X, face = 1) or back (-X, face = -1) of the torso.
     plate(p, shape, depth, bevel, c, x, face, y = 0, z = 0) {
@@ -194,6 +233,8 @@ class ImpactBurst {
     #point = new T.Vector3();
     #impact = -10;
     #seen = 0;
+    age = Infinity;
+    kind;
     constructor(builder, scene, color) {
         const geometry = new T.OctahedronGeometry(0.042),
             material = new T.MeshBasicMaterial({ color });
@@ -202,6 +243,7 @@ class ImpactBurst {
     note(fighter, clock) {
         if (fighter?.hits > this.#seen && fighter.last?.impact) {
             this.#impact = clock;
+            this.kind = fighter.last.kind;
             this.#point.copy(fighter.last.impact);
             this.#seen = fighter.hits;
         }
@@ -213,6 +255,7 @@ class ImpactBurst {
     paint(fighter, clock) {
         this.note(fighter, clock);
         const age = Math.max(0, clock - this.#impact);
+        this.age = age;
         this.#sparks.forEach((m, i) => {
             m.visible = age < 0.28;
             if (m.visible) {
@@ -236,6 +279,7 @@ export class DojangScene {
     #camera;
     #bag;
     #bagBase;
+    #uniforms;
     #parts;
     #opponent;
     #playerMarker;
@@ -245,6 +289,8 @@ export class DojangScene {
     #ray;
     #focus;
     #cameraOffset;
+    #blueEyes;
+    #redEyes;
     #aspect = 1;
     #cameraHeight = 0;
     constructor(canvas) {
@@ -386,16 +432,14 @@ export class DojangScene {
                 return builder.box(P, w, h, d, c, x, y, z, r);
             }
             if (i === 0) {
-                part(0.255, 0.19, 0.35, WHITE, 0, 0, 0, 0.07);
                 part(0.294, 0.072, 0.37, INK, 0, 0.036, 0, 0.032);
-                for (const S of [-1, 1]) builder.ball(P, 0.09, WHITE, 0, 0, 0.1 * S);
+
                 // Black belt knot on the right-front corner (+Z when facing +X) with
                 // two hanging tails that present their wide faces to the side camera.
                 part(0.072, 0.086, 0.08, INK, 0.132, 0.032, 0.152, 0.03).rotation.set(0, 0.62, 0.15);
                 part(0.064, 0.205, 0.022, INK, 0.1, -0.072, 0.18, 0.011).rotation.set(0.1, 0.55, -0.14);
                 part(0.058, 0.175, 0.02, INK, 0.16, -0.055, 0.16, 0.01).rotation.set(-0.1, 0.72, 0.16);
             } else if (i === 1) {
-                part(0.28, 0.46, 0.38, WHITE, 0, 0, 0, 0.07);
                 part(0.308, 0.332, 0.4, BLUE, 0, 0.004, 0, 0.065);
                 const PLATE = SceneGeometry.shellShape();
                 builder.plate(P, PLATE, 0.032, 0.012, BLUE, 0.142, 1);
@@ -413,45 +457,24 @@ export class DojangScene {
                     for (let j = -1; j <= 1; j++) {
                         part(0.022, 0.064, 0.012, WHITE, 0.042 * j, 0.03, 0.204 * S, 0.008);
                     }
-                    builder.ball(P, 0.086, WHITE, 0, 0.19, 0.19 * S);
                 }
-                builder.ball(P, 0.1, SKIN, 0, 0.24, 0);
                 for (const F of [-1, 1]) {
                     for (const S of [-1, 1]) {
                         part(0.014, 0.112, 0.02, INK, 0.182 * F, 0.1035, 0.029 * S, 0.007).rotation.x = 0.61 * S;
                     }
                 }
             } else if (i === 2) {
-                part(0.26, 0.276, 0.255, SKIN, 0.02, 0, 0, 0.075);
-                part(0.29, 0.155, 0.3, 0x182039, -0.008, 0.115, 0, 0.06);
-                part(0.16, 0.19, 0.28, 0x182039, -0.065, 0.024, 0, 0.06);
-                part(0.105, 0.07, 0.275, 0x182039, 0.07, 0.148, 0, 0.032);
-                part(0.294, 0.046, 0.31, BLUE, 0, 0.076, 0, 0.022);
-                for (const S of [-1, 1]) {
-                    part(0.034, 0.048, 0.033, 0x231a28, 0.14, 0.009, 0.073 * S, 0.015);
-                    part(0.072, 0.02, 0.035, 0x231a28, 0.124, 0.046, 0.078 * S, 0.009).rotation.z = -0.19;
-                    part(0.063, 0.071, 0.04, 0xfd9768, 0.016, -0.016, 0.128 * S, 0.019);
-                }
+                builder.head(P, SKIN, BLUE);
             } else if (i === 5 || i === 8) {
-                part(0.118, 0.243, 0.143, INK, 0, 0, 0, 0.052);
-                part(0.122, 0.15, 0.149, BLUE, 0, 0.032, 0, 0.05);
-                part(0.122, 0.042, 0.152, WHITE, 0, -0.036, 0, 0.021);
+                builder.ball(P, 0.08, INK, 0, 0.013, 0).scale.set(0.8, 1.52, 0.95);
+                builder.ball(P, 0.08, BLUE, 0.012, 0.032, 0).scale.set(0.81, 1.13, 1);
+                builder.disc(P, 0.079, 0.075, 0.035, 16, WHITE, 0, -0.042, 0);
             } else if (i === 11 || i === 14) {
-                part(0.152, 0.167, 0.152, BLUE, 0, 0, 0, 0.062);
-                part(0.158, 0.05, 0.158, INK, 0, 0.05, 0, 0.023);
-            } else {
-                const LEG = i < 9,
-                    UPPER = LEG ? i === 3 || i === 6 : i === 9 || i === 12,
-                    W = LEG ? (UPPER ? 0.187 : 0.155) : 0.136;
-                part(W, LEG ? 0.489 : UPPER ? 0.303 : 0.266, W, WHITE, 0, 0, 0, LEG ? (UPPER ? 0.074 : 0.066) : 0.062);
-                if ([4, 7, 10, 13].includes(i)) {
-                    part(W + 0.01, 0.05, W + 0.01, BLUE, 0, LEG ? -0.19 : -0.102, 0, 0.024);
-                }
-                // Rounded ball joints at pivots so the doll stays connected when limbs fold.
-                if (i === 3 || i === 6) builder.ball(P, 0.084, WHITE, 0, 0.235, 0);
-                if (i === 4 || i === 7) builder.ball(P, 0.067, WHITE, 0, 0.235, 0);
-                if (i === 9 || i === 12) builder.ball(P, 0.072, WHITE, 0, 0.145, 0);
-                if (i === 10 || i === 13) builder.ball(P, 0.065, BLUE, 0, 0.13, 0);
+                builder.ball(P, 0.092, BLUE, 0, 0.012, 0).scale.set(0.94, 1.06, 0.96);
+                builder.disc(P, 0.083, 0.076, 0.044, 16, INK, 0, -0.043, 0);
+            } else if ([4, 7, 10, 13].includes(i)) {
+                const r = i < 9 ? 0.076 : 0.066;
+                builder.disc(P, r, r + 0.004, 0.036, 16, BLUE, 0, i < 9 ? 0.216 : 0.113, 0);
             }
             return P;
         });
@@ -467,6 +490,9 @@ export class DojangScene {
             SCENE.add(copy);
             return copy;
         });
+        const marks = FighterEyes.marks();
+        this.#blueEyes = new FighterEyes(PARTS[2], marks);
+        this.#redEyes = new FighterEyes(OPPONENT[2], marks);
         const PLAYER_MARKER = builder.marker(SCENE, 0x87fff0),
             OPPONENT_MARKER = builder.marker(SCENE, 0xffb4a1);
         this.#moveMarker(OPPONENT_MARKER, null, false);
@@ -480,6 +506,12 @@ export class DojangScene {
         this.#camera = CAM;
         this.#bag = BAG;
         this.#bagBase = BAG_BASE;
+        this.#uniforms = [PARTS, OPPONENT].map((parts) => {
+            const cloth = builder.mesh(SCENE, new DobokGeometry(), WHITE, 0, 0, 0, true);
+            cloth.frustumCulled = false;
+            if (!context) R.bindGarment(cloth, parts);
+            return cloth;
+        });
         this.#parts = PARTS;
         this.#opponent = OPPONENT;
         this.#playerMarker = PLAYER_MARKER;
@@ -553,6 +585,19 @@ export class DojangScene {
                 p.quaternion.copy(red.parts[i][1]);
             }
         });
+        const blueHealth = f.redSeat ? f.match.opponentHealth : f.match?.playerHealth;
+        this.#blueEyes.paint(this.#camera, f.clock, blue, blueHealth, opponent ? this.#opponentBurst : null);
+        if (opponent)
+            this.#redEyes.paint(
+                this.#camera,
+                f.clock,
+                red,
+                f.redSeat ? f.match.playerHealth : f.match.opponentHealth,
+                this.#playerBurst,
+            );
+        this.#uniforms[0].geometry.pose(this.#parts);
+        this.#uniforms[1].visible = !!opponent;
+        if (opponent) this.#uniforms[1].geometry.pose(this.#opponent);
         this.#renderer.render(this.#scene, this.#camera);
     }
     project(p) {
@@ -594,6 +639,8 @@ export class DojangScene {
         this.#opponentBurst.note(away ? stable : stable.opponent, clock);
     }
     resetImpact() {
+        this.#blueEyes.reset();
+        this.#redEyes.reset();
         this.#playerBurst.reset();
         this.#opponentBurst.reset();
     }
