@@ -1,11 +1,11 @@
-import { ActionState, createDOMInput } from '../../sdk/input.js';
+import { ActionState, createDOMInput, VirtualStick } from '../../sdk/input.js';
 import { AttackBuffer } from './combat.js';
 
 // Device collection/capture belongs to GameKit. This owner only defines dojang
 // intent, the latest attack policy, and the game's virtual stick geometry.
 export class DojangInput {
     static holdMs = 220;
-    #press = null;
+    #axes = new VirtualStick({ radius: 0.29 });
     #actions = new ActionState();
     #attacks = new AttackBuffer();
     #device;
@@ -13,9 +13,6 @@ export class DojangInput {
     #unsubscribe;
     #ports;
     #stick;
-    #stickId = null;
-    #x = 0;
-    #z = 0;
     #pointerButtons = new Map();
     #samples = {};
     #push = null;
@@ -44,6 +41,15 @@ export class DojangInput {
             pointerButtons: { 0: 'light-pointer', 2: 'heavy-pointer' },
             touchAction: 'none',
             excludeTarget: (target, event) => this.#exclude(target, event),
+            gestures: {
+                pointerType: 'touch',
+                tap: 'light',
+                hold: 'heavy',
+                holdMs: DojangInput.holdMs,
+                track: true,
+            },
+            onHoldChange: (point) => ports.preview(point, DojangInput.holdMs),
+            onGesture: (event) => ports.aim(event, event.action),
             onPointer: (event) => this.#pointer(event),
             onRelease: () => {
                 if (!this.#clearing) this.#ports.clear();
@@ -77,44 +83,8 @@ export class DojangInput {
         }
         return !this.#ports.active() || !!target.closest?.('button,input,textarea,select,a[href],[data-gamekit-ui]');
     }
-    #cancelPress() {
-        if (!this.#press) return;
-        clearTimeout(this.#press.timer);
-        this.#press = null;
-        this.#ports.preview(null);
-    }
-    #commitPress(kind) {
-        const press = this.#press;
-        if (!press) return;
-        this.#cancelPress();
-        if (this.#ports.active()) this.#ports.aim(press.point, kind);
-    }
-    #touch(event) {
-        if (event.type === 'down' && !this.#press) {
-            if (!this.#ports.active()) return;
-            const press = { id: event.pointerId, start: event.timeMs, point: event, timer: null };
-            this.#press = press;
-            this.#ports.preview(event, DojangInput.holdMs);
-            // A delayed down event must not immediately fire ahead of a queued up/cancel.
-            // Release still uses the time between the two physical events.
-            press.timer = setTimeout(() => {
-                if (this.#press === press) this.#commitPress('heavy');
-            }, DojangInput.holdMs);
-            return;
-        }
-        const press = this.#press;
-        if (!press || event.pointerId !== press.id) return;
-        if (event.type === 'cancel' || event.u < 0 || event.u > 1 || event.v < 0 || event.v > 1) {
-            this.#cancelPress();
-            return;
-        }
-        press.point = event;
-        if (event.type === 'up')
-            this.#commitPress(event.timeMs - press.start >= DojangInput.holdMs ? 'heavy' : 'light');
-        else this.#ports.preview(event);
-    }
     #pointer(event) {
-        if (event.pointerType === 'touch') return this.#touch(event);
+        if (event.pointerType === 'touch') return;
         const { pointerId, type, buttons, active } = event;
         if (!active || type === 'up' || type === 'cancel') {
             this.#pointerButtons.delete(pointerId);
@@ -129,26 +99,9 @@ export class DojangInput {
         if (pressed & 2) this.#ports.aim(event, 'heavy');
     }
     #stickPointer(event) {
-        if (event.type === 'down' && this.#stickId === null) this.#stickId = event.pointerId;
-        if (event.pointerId !== this.#stickId) return;
-        if (event.type === 'up' || event.type === 'cancel' || !event.active) {
-            this.#releaseStick();
-            return;
-        }
-        const x = event.u - 0.5,
-            z = event.v - 0.5;
-        const length = Math.max(0.29, Math.hypot(x, z));
-        this.#x = x / length;
-        this.#z = z / length;
-        this.#stick.style.setProperty('--dx', this.#x);
-        this.#stick.style.setProperty('--dz', this.#z);
-        this.#ports.changed();
-    }
-    #releaseStick() {
-        this.#stickId = null;
-        this.#x = this.#z = 0;
-        this.#stick.style.removeProperty('--dx');
-        this.#stick.style.removeProperty('--dz');
+        if (!this.#axes.handle(event)) return;
+        this.#stick.style.setProperty('--dx', this.#axes.x);
+        this.#stick.style.setProperty('--dz', this.#axes.y);
         if (!this.#clearing) this.#ports.changed();
     }
     #sample(action) {
@@ -163,7 +116,7 @@ export class DojangInput {
         return this.#attacks.peek(now / 1000);
     }
     clearAttack() {
-        this.#cancelPress();
+        this.#device.cancelGestures();
         this.#attacks.clear();
         this.#cancelAttack = true;
         this.#ports.changed();
@@ -186,8 +139,8 @@ export class DojangInput {
     }
     sample(now, active) {
         return {
-            x: active ? Number(this.#sample('right').held) - Number(this.#sample('left').held) + this.#x : 0,
-            z: active ? Number(this.#sample('back').held) - Number(this.#sample('forward').held) + this.#z : 0,
+            x: active ? Number(this.#sample('right').held) - Number(this.#sample('left').held) + this.#axes.x : 0,
+            z: active ? Number(this.#sample('back').held) - Number(this.#sample('forward').held) + this.#axes.y : 0,
             show: active && this.#show,
             push: active ? this.#push : null,
             jump: active && this.#sample('jump').pressed,
@@ -206,11 +159,9 @@ export class DojangInput {
         if (this.#clearing) return;
         this.#clearing = true;
         try {
-            this.#cancelPress();
             this.#device.releaseAll();
             this.#stickDevice.releaseAll();
             this.#pointerButtons.clear();
-            this.#releaseStick();
             this.consume();
             this.#cancelAttack = true;
         } finally {
@@ -220,11 +171,9 @@ export class DojangInput {
     }
     dispose() {
         this.#clearing = true;
-        this.#cancelPress();
         this.#unsubscribe();
         this.#device.dispose();
         this.#stickDevice.dispose();
-        this.#releaseStick();
         this.#attacks.clear();
     }
 }

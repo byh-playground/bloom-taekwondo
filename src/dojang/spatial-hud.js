@@ -1,4 +1,4 @@
-import { resolveAnchorInto } from '../../sdk/hud.js';
+import { resolveAnchorInto, resolveLabelInto } from '../../sdk/hud.js';
 
 // Every anchor uses the camera and interpolated pose from the same render.
 export class SpatialHud {
@@ -7,44 +7,97 @@ export class SpatialHud {
     #cue;
     #aim;
     #point = {};
-    #anchor = {};
+    #player = {};
+    #layout = {
+        width: 0,
+        height: 0,
+        margin: 6,
+        placements: ['above', 'right', 'left', 'below'].map((id) => ({ id, anchor: {} })),
+        obstacles: [],
+    };
+    #controls;
+    #dirty = true;
 
     constructor(scene, canvas, element) {
         this.#scene = scene;
         this.#canvas = canvas;
         this.#cue = element('cue');
         this.#aim = element('aim');
+        this.#controls = document.querySelectorAll(
+            'header > *, #match-hud, #result, #show, #push, #heavy, #touch > *, footer',
+        );
+        // One HUD for the document lifetime. Cache only layout geometry, never moving poses.
+        const resize = new ResizeObserver(() => {
+            this.#dirty = true;
+        });
+        resize.observe(canvas);
+        resize.observe(this.#cue);
+        for (const control of this.#controls) resize.observe(control);
     }
-    #move(element, anchor) {
-        const { x, y, visible } = resolveAnchorInto(this.#scene, anchor, this.#point);
-        element.style.visibility = visible ? 'visible' : 'hidden';
-        element.style.translate = x + 'px ' + y + 'px';
+    #measure() {
+        const label = this.#cue.getBoundingClientRect();
+        // Reserve enough room for the arrow on any side without changing the measured box.
+        this.#layout.width = label.width + 14;
+        this.#layout.height = label.height + 14;
+        const rects = this.#layout.obstacles;
+        rects.length = 0;
+        rects.push(this.#player);
+        for (const element of this.#controls) {
+            const rect = element.getBoundingClientRect();
+            if (rect.width && rect.height) rects.push(rect);
+        }
+        this.#dirty = false;
+    }
+    #protectPlayer(frame) {
+        const head = frame.parts[2][0],
+            torso = frame.parts[1][0];
+        this.#scene.worldToScreenInto(Math.min(head.x, torso.x) - 0.32, head.y + 0.3, head.z, this.#point);
+        this.#player.x = this.#point.x;
+        this.#player.y = this.#point.y;
+        this.#scene.worldToScreenInto(Math.max(head.x, torso.x) + 0.32, frame.root[1], torso.z, this.#point);
+        this.#player.width = this.#point.x - this.#player.x;
+        this.#player.height = Math.max(0, this.#point.y - this.#player.y);
+    }
+    #place(element, point) {
+        element.style.visibility = point.visible ? 'visible' : 'hidden';
+        if (point.visible) element.style.translate = point.x + 'px ' + point.y + 'px';
     }
     #hint(frame, practice) {
-        const { width, height } = this.#scene;
-        const anchor = this.#anchor;
-        // Short screens have no room between the gauges and the athletes.
-        const low = practice ? height <= 580 && width < 560 : height <= 380;
-        const side = practice && height <= 580 && !low;
-        const placement = low ? 'low' : side ? 'side' : 'above';
-        if (this.#cue.dataset.placement !== placement) this.#cue.dataset.placement = placement;
-        if (low) {
-            anchor.space = 'screen';
-            anchor.x = width / 2;
-            anchor.y = height * 0.79;
-        } else {
-            const target = practice ? frame.bag : frame.opponent.parts[2][0];
-            anchor.space = 'world';
-            anchor.x = target.x;
-            anchor.y = practice ? target.y + (side ? 0 : 0.91) : Math.max(target.y, frame.parts[2][0].y) + 0.24;
-            anchor.z = target.z;
-        }
-        anchor.offsetX = side ? height * 0.066 + 8 : 0;
-        this.#move(this.#cue, anchor);
+        if (this.#dirty) this.#measure();
+        this.#protectPlayer(frame);
+        const top = practice ? frame.bag : frame.opponent.parts[2][0];
+        const center = practice ? frame.bag : frame.opponent.parts[1][0];
+        const { width, height, placements } = this.#layout;
+        const [above, right, left, below] = placements;
+        const radius = practice ? 0.3 : 0.35;
+        const clearance = practice ? top.y + 0.91 : Math.max(top.y, frame.parts[2][0].y) + 0.36;
+        this.#candidate(above.anchor, top.x, clearance, top.z, 0, -height / 2);
+        this.#candidate(right.anchor, center.x + radius, center.y, center.z, width / 2, 0);
+        this.#candidate(left.anchor, center.x - radius, center.y, center.z, -width / 2, 0);
+        this.#candidate(
+            below.anchor,
+            center.x,
+            practice ? -0.08 : frame.opponent.root[1] - 0.08,
+            center.z,
+            0,
+            height / 2,
+        );
+        const point = resolveLabelInto(this.#scene, this.#layout, this.#point);
+        if (point.visible && this.#cue.dataset.placement !== point.placement)
+            this.#cue.dataset.placement = point.placement;
+        this.#place(this.#cue, point);
+    }
+    #candidate(anchor, x, y, z, offsetX, offsetY) {
+        anchor.x = x;
+        anchor.y = y;
+        anchor.z = z;
+        anchor.offsetX = offsetX;
+        anchor.offsetY = offsetY;
     }
     present(frame, practice, mark) {
         if (!this.#cue.hidden) this.#hint(frame, practice);
-        if (!this.#aim.hidden && mark) this.#move(this.#aim, mark.point);
+        else this.#dirty = true;
+        if (!this.#aim.hidden && mark) this.#place(this.#aim, resolveAnchorInto(this.#scene, mark.point, this.#point));
         if (frame.opponent) {
             const data = this.#canvas.dataset;
             data.playerScreenX = String(resolveAnchorInto(this.#scene, frame.parts[1][0], this.#point).x);
