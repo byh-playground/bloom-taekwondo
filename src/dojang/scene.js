@@ -1,3 +1,4 @@
+import { FighterEyes } from './eyes.js';
 import { DobokGeometry } from './dobok.js';
 import { CanvasMeshRenderer } from './software.js';
 import * as T from 'three';
@@ -135,7 +136,8 @@ class SceneGeometry {
         ]).position.x = -0.012;
         for (const side of [-1, 1]) {
             this.ball(parent, 0.049, skin, -0.027, -0.029, side * 0.18).scale.set(1, 1.05, 0.72);
-            this.ball(parent, 0.083, 0xfffaf1, 0.177, 0.007, side * 0.081).scale.y = 1.06;
+            const white = this.ball(parent, 0.083, 0xfffaf1);
+            white.userData.whiteSide = side;
             const pupil = this.ball(parent, 0.023, 0x11182e);
             pupil.scale.y = 1.1;
             pupil.userData.eyeSide = side;
@@ -231,6 +233,8 @@ class ImpactBurst {
     #point = new T.Vector3();
     #impact = -10;
     #seen = 0;
+    age = Infinity;
+    kind;
     constructor(builder, scene, color) {
         const geometry = new T.OctahedronGeometry(0.042),
             material = new T.MeshBasicMaterial({ color });
@@ -239,6 +243,7 @@ class ImpactBurst {
     note(fighter, clock) {
         if (fighter?.hits > this.#seen && fighter.last?.impact) {
             this.#impact = clock;
+            this.kind = fighter.last.kind;
             this.#point.copy(fighter.last.impact);
             this.#seen = fighter.hits;
         }
@@ -250,6 +255,7 @@ class ImpactBurst {
     paint(fighter, clock) {
         this.note(fighter, clock);
         const age = Math.max(0, clock - this.#impact);
+        this.age = age;
         this.#sparks.forEach((m, i) => {
             m.visible = age < 0.28;
             if (m.visible) {
@@ -283,21 +289,8 @@ export class DojangScene {
     #ray;
     #focus;
     #cameraOffset;
-    #gaze = new T.Vector3();
-    #inverseHead = new T.Quaternion();
-    #look(head) {
-        // Keep both pupils parallel, biased slightly toward the side camera for readability.
-        const gaze = this.#gaze
-            .copy(this.#cameraOffset)
-            .normalize()
-            .applyQuaternion(this.#inverseHead.copy(head.quaternion).invert())
-            .multiplyScalar(0.68);
-        gaze.x += 1;
-        gaze.setLength(0.077);
-        for (const { position, userData } of head.children) {
-            if (userData.eyeSide) position.set(0.177 + gaze.x, 0.007 + gaze.y, 0.081 * userData.eyeSide + gaze.z);
-        }
-    }
+    #blueEyes;
+    #redEyes;
     #aspect = 1;
     #cameraHeight = 0;
     constructor(canvas) {
@@ -497,6 +490,9 @@ export class DojangScene {
             SCENE.add(copy);
             return copy;
         });
+        const marks = FighterEyes.marks();
+        this.#blueEyes = new FighterEyes(PARTS[2], marks);
+        this.#redEyes = new FighterEyes(OPPONENT[2], marks);
         const PLAYER_MARKER = builder.marker(SCENE, 0x87fff0),
             OPPONENT_MARKER = builder.marker(SCENE, 0xffb4a1);
         this.#moveMarker(OPPONENT_MARKER, null, false);
@@ -589,8 +585,16 @@ export class DojangScene {
                 p.quaternion.copy(red.parts[i][1]);
             }
         });
-        this.#look(this.#parts[2]);
-        if (opponent) this.#look(this.#opponent[2]);
+        const blueHealth = f.redSeat ? f.match.opponentHealth : f.match?.playerHealth;
+        this.#blueEyes.paint(this.#camera, f.clock, blue, blueHealth, opponent ? this.#opponentBurst : null);
+        if (opponent)
+            this.#redEyes.paint(
+                this.#camera,
+                f.clock,
+                red,
+                f.redSeat ? f.match.playerHealth : f.match.opponentHealth,
+                this.#playerBurst,
+            );
         this.#uniforms[0].geometry.pose(this.#parts);
         this.#uniforms[1].visible = !!opponent;
         if (opponent) this.#uniforms[1].geometry.pose(this.#opponent);
@@ -635,6 +639,8 @@ export class DojangScene {
         this.#opponentBurst.note(away ? stable : stable.opponent, clock);
     }
     resetImpact() {
+        this.#blueEyes.reset();
+        this.#redEyes.reset();
         this.#playerBurst.reset();
         this.#opponentBurst.reset();
     }
