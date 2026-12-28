@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { pathToFileURL } from 'node:url';
+const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
+    args: ['--disable-webgl'],
+});
+try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const url = process.env.SITE || pathToFileURL('portable.html').href;
+    await page.goto(url);
+    await page.tap('#tour-start');
+    await page.waitForSelector('#tour[open][data-page="opening"]');
+    await page.tap('#tour-action');
+    assert.equal(await page.innerText('#tour-title'), '민재');
+    assert.equal(await page.locator('#tour-stamps button:disabled').count(), 3);
+    assert.equal(await page.locator('canvas').getAttribute('data-player-health'), null);
+    await page.tap('#tour-action');
+    await page.waitForSelector('canvas[data-player-health="100"]');
+    assert.equal(await page.innerText('#opponent-name'), '민재');
+    await page.tap('#pause');
+    await page.tap('#pause-restart');
+    await page.waitForSelector('canvas[data-player-health="100"]');
+    assert.equal(await page.innerText('#opponent-name'), '민재');
+    await page.tap('#home');
+    await page.tap('#match-start');
+    await page.waitForSelector('canvas[data-player-health="100"]');
+    assert.equal(await page.innerText('#opponent-name'), '상대');
+    await page.tap('#home');
+    // Reopen an existing invitation. Physical win conditions are exercised in rivals.mjs.
+    await page.evaluate(() =>
+        localStorage.setItem('bloom-taekwondo/tour/invitation', JSON.stringify({ schema: 1, revision: 3, cleared: 3 })),
+    );
+    await page.reload();
+    await page.tap('#tour-start');
+    await page.waitForSelector('#tour[open][data-page="visit"]');
+    assert.equal(await page.innerText('#tour-title'), '서진');
+    assert.equal(await page.locator('#tour-stamps [data-won="true"]').count(), 3);
+    await page.setViewportSize({ width: 568, height: 320 });
+    await page.tap('#tour-action');
+    await page.waitForSelector('canvas[data-player-health="100"]');
+    assert.equal(await page.innerText('#opponent-name'), '서진');
+    assert.deepEqual(errors, []);
+    console.log('Tour invitation, locked stages, restart, quick match isolation and saved final passed.');
+} finally {
+    await browser.close();
+}

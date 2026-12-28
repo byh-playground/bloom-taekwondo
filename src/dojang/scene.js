@@ -9,15 +9,15 @@ class SceneGeometry {
     material(color) {
         return this.#materials.get(color);
     }
-    static panorama() {
-        const C = document.createElement('canvas');
+    static panorama(map, [zenith, horizon, ground, ...hills]) {
+        const C = map.image;
         C.width = 2048;
         C.height = 768;
         const G = C.getContext('2d');
         const SKY = G.createLinearGradient(0, 0, 0, 670);
-        SKY.addColorStop(0, '#69c3db');
-        SKY.addColorStop(0.46, '#ffe1ab');
-        SKY.addColorStop(1, '#ff9978');
+        SKY.addColorStop(0, zenith);
+        SKY.addColorStop(0.46, horizon);
+        SKY.addColorStop(1, ground);
         G.fillStyle = SKY;
         G.fillRect(0, 0, 2048, 768);
         function ellipse(x, y, w, h, color) {
@@ -33,7 +33,7 @@ class SceneGeometry {
                 Y = 212 + ((i * 101) % 198);
             ellipse(X, Y, 26 + (i % 6) * 15, 3 + (i % 4), '#fffce1a8');
         }
-        for (const [I, COLOR] of ['#d2a6a2', '#a28899', '#686e8b', '#405871'].entries()) {
+        for (const [I, COLOR] of hills.entries()) {
             G.fillStyle = COLOR;
             G.beginPath();
             G.moveTo(0, 768);
@@ -81,9 +81,7 @@ class SceneGeometry {
             G.lineTo(X + 8, Y - 6);
             G.stroke();
         }
-        const MAP = new T.CanvasTexture(C);
-        MAP.colorSpace = T.SRGBColorSpace;
-        return MAP;
+        map.needsUpdate = true;
     }
 
     mesh(parent, geo, color, x = 0, y = 0, z = 0, cast = false) {
@@ -114,7 +112,7 @@ class SceneGeometry {
         parent.name = 'head';
         this.ball(parent, 0.192, skin, 0.012, 0.009, 0).scale.set(1, 0.92, 1);
         // A single rounded cap, with the team band following the crown.
-        this.profile(parent, 0x192039, [
+        const hair = this.profile(parent, 0x192039, [
             [-0.036, 0.145],
             [-0.012, 0.195],
             [0.03, 0.211],
@@ -125,7 +123,9 @@ class SceneGeometry {
             [0.231, 0.085],
             [0.243, 0.038],
             [0.246, 0],
-        ]).position.x = -0.012;
+        ]);
+        hair.name = 'hair';
+        hair.position.x = -0.012;
         this.profile(parent, team, [
             [0.057, 0.209],
             [0.064, 0.222],
@@ -228,6 +228,87 @@ class SceneGeometry {
         return { circle, shadow };
     }
 }
+// Palettes and costume pieces are shared between WebGL and the canvas renderer.
+// Only the opponent's visual head group changes. No rig or hit volumes are added.
+class TourAppearance {
+    static home = {
+        sky: ['#69c3db', '#ffe1ab', '#ff9978', '#d2a6a2', '#a28899', '#686e8b', '#405871'],
+        mat: [0xf46947, 0x318492, 0x287581, 0x9dd0bf],
+    };
+    #map;
+    #materials;
+    #hair;
+    #stages;
+    #current;
+    constructor(builder, head, map, red) {
+        this.#map = map;
+        this.#materials = TourAppearance.home.mat.map((color) => builder.material(color));
+        this.#hair = head.getObjectByName('hair');
+        const navy = 0x192039;
+        const frames = [];
+        const rim = new T.RingGeometry(0.081, 0.099, 24);
+        const ink = new T.MeshBasicMaterial({ color: 0x18182a, side: T.DoubleSide });
+        const brows = [];
+        for (const side of [-1, 1]) {
+            const lens = builder.mesh(head, rim, ink, 0.209, 0.007, 0.099 * side);
+            lens.rotation.y = Math.PI / 2 - 0.43 * side;
+            frames.push(lens, builder.box(head, 0.195, 0.021, 0.02, ink, 0.075, 0.012, side * 0.186));
+            const brow = builder.box(head, 0.063, 0.036, 0.144, navy, 0.206, 0.085, side * 0.086, 0.013);
+            brow.rotation.x = -0.27 * side;
+            brows.push(brow);
+        }
+        frames.push(builder.box(head, 0.022, 0.018, 0.038, ink, 0.247, 0.027, 0));
+        const spikes = [];
+        for (const [x, y, tilt] of [
+            [-0.136, 0.195, 0.98],
+            [-0.05, 0.247, 0.5],
+            [0.067, 0.224, -0.21],
+        ]) {
+            const spike = builder.disc(head, 0.012, 0.104, 0.211, 10, navy, x, y, 0);
+            spike.rotation.z = tilt;
+            spikes.push(spike);
+        }
+        const knot = [
+            builder.ball(head, 0.091, navy, -0.068, 0.29, 0),
+            builder.disc(head, 0.069, 0.077, 0.034, 14, red, -0.068, 0.244, 0),
+            builder.box(head, 0.24, 0.054, 0.047, red, -0.309, 0.045, 0, 0.012),
+            builder.box(head, 0.188, 0.045, 0.05, red, -0.282, -0.003, 0, 0.012),
+        ];
+        knot[2].rotation.z = 0.29;
+        knot[3].rotation.z = 0.89;
+        this.#stages = [
+            {
+                pieces: frames,
+                sky: ['#ffba52', '#ffebae', '#e4854e', '#e2a566', '#c8744c', '#9c5551', '#55354b'],
+                mat: [0xf4aa39, 0x547778, 0x4c6b6d, 0xffdfa1],
+            },
+            {
+                pieces: spikes,
+                sky: ['#55bbd7', '#bbf5ea', '#70cec9', '#84d6c1', '#57aba5', '#418092', '#26566d'],
+                mat: [0x50c7ac, 0x27728a, 0x236780, 0xc1fae4],
+            },
+            {
+                pieces: brows,
+                sky: ['#605992', '#efc0c4', '#ce76a3', '#a989b1', '#89679b', '#645383', '#393955'],
+                mat: [0xce769b, 0x5b5881, 0x524d76, 0xe2caed],
+                cut: 0.84,
+            },
+            { pieces: knot, ...TourAppearance.home },
+        ];
+        this.set(null);
+    }
+    set(stage) {
+        if (stage === this.#current) return;
+        const selected = this.#stages[stage] ?? TourAppearance.home;
+        for (const look of this.#stages) {
+            for (const mesh of look.pieces) mesh.visible = look === selected;
+        }
+        this.#hair.scale.y = selected.cut ?? 1;
+        this.#materials.forEach((material, i) => material.color.setHex(selected.mat[i]));
+        SceneGeometry.panorama(this.#map, selected.sky);
+        this.#current = stage;
+    }
+}
 class ImpactBurst {
     #sparks;
     #point = new T.Vector3();
@@ -291,6 +372,7 @@ export class DojangScene {
     #cameraOffset;
     #blueEyes;
     #redEyes;
+    #tour;
     #aspect = 1;
     #cameraHeight = 0;
     constructor(canvas) {
@@ -326,14 +408,9 @@ export class DojangScene {
             GOLD = 0xffca54,
             SKIN = 0xffbb84,
             ACCENT = 0x328eed;
-        builder.mesh(
-            SCENE,
-            new T.PlaneGeometry(25.6, 9.6),
-            new T.MeshBasicMaterial({ map: SceneGeometry.panorama() }),
-            0,
-            2.98,
-            -6.8,
-        );
+        const panorama = new T.CanvasTexture(document.createElement('canvas'));
+        panorama.colorSpace = T.SRGBColorSpace;
+        builder.mesh(SCENE, new T.PlaneGeometry(25.6, 9.6), new T.MeshBasicMaterial({ map: panorama }), 0, 2.98, -6.8);
         builder.box(SCENE, 24, 0.16, 16, 0xb56a46, 0, -0.09, 0);
         for (let i = -17; i <= 17; i++) {
             builder.box(SCENE, 0.012, 0.005, 13, 0x663733, i * 0.5, -0.007, 0);
@@ -380,21 +457,22 @@ export class DojangScene {
                 }
             }
         }
+        const [edge, field, grid, circle] = TourAppearance.home.mat;
         const MAT = builder.disc(SCENE, 4.62, 4.62, 0.054, 8, 0x164567, 0, -0.024, 0);
         MAT.rotation.y = Math.PI / 8;
         for (const [RADIUS, COLOR, Y] of [
-            [4.38, 0xf46947, 0.004],
+            [4.38, edge, 0.004],
             [3.86, WHITE, 0.006],
-            [3.8, 0x318492, 0.008],
+            [3.8, field, 0.008],
         ]) {
             builder.disc(SCENE, RADIUS, RADIUS, 0.003, 8, COLOR, 0, Y, 0).rotation.y = Math.PI / 8;
         }
         for (let i = -5; i <= 5; i++) {
             const LEN = Math.min(7, 2 * (4.96 - Math.abs(i) * 0.64));
-            builder.box(SCENE, LEN, 0.001, 0.008, 0x287581, 0, 0.0105, i * 0.64);
-            builder.box(SCENE, 0.008, 0.001, LEN, 0x287581, i * 0.64, 0.0105, 0);
+            builder.box(SCENE, LEN, 0.001, 0.008, grid, 0, 0.0105, i * 0.64);
+            builder.box(SCENE, 0.008, 0.001, LEN, grid, i * 0.64, 0.0105, 0);
         }
-        builder.ring(SCENE, 1.81, 0.025, 0x9dd0bf, 0, 0.013, 0);
+        builder.ring(SCENE, 1.81, 0.025, circle, 0, 0.013, 0);
         for (const X of [-1.53, 1.53]) {
             builder.box(SCENE, 0.055, 0.002, 0.54, WHITE, X, 0.013, 0);
         }
@@ -490,6 +568,7 @@ export class DojangScene {
             SCENE.add(copy);
             return copy;
         });
+        this.#tour = new TourAppearance(builder, OPPONENT[2], panorama, RED);
         const marks = FighterEyes.marks();
         this.#blueEyes = new FighterEyes(PARTS[2], marks);
         this.#redEyes = new FighterEyes(OPPONENT[2], marks);
@@ -524,6 +603,9 @@ export class DojangScene {
         this.#resize();
         // One scene per document lifetime; app never recreates this renderer.
         window.addEventListener('resize', () => this.#resize());
+    }
+    setTourStage(stage) {
+        this.#tour.set(stage);
     }
     #moveMarker({ circle, shadow }, root, visible = true) {
         circle.visible = shadow.visible = visible;

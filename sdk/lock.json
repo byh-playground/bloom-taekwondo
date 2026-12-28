@@ -22,7 +22,8 @@
         "simloop.js": "52013a624c51bf209594dd7c30e58a136277007c45c75b8a88526f68b3e69fa6",
         "pwa.js": "7ef063ed8e1c70a4b13d3968466d9e448ec9c2bdaa2f82b3c63fb0173040c29a",
         "pwa-build.mjs": "64139f8f718d4fe00a860ece8fc93066009d894f19066baa63616aff1fd6b180",
-        "hud.js": "45fc1a4c7b5e708b942e2a64ee7d359b968e18b92f4fedb3c224fad8194dca24"
+        "hud.js": "45fc1a4c7b5e708b942e2a64ee7d359b968e18b92f4fedb3c224fad8194dca24",
+        "save.js": "3db448dbd21a57a021a2f5586daa98426f43c7609cae77487c77b4dc4cf03cfa"
     },
     "trainerSource": "8c3f14210b0dc86134c4af61e304f4a4800a7421",
     "tag": "v0.83.0"

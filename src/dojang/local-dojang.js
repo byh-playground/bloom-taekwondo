@@ -32,7 +32,7 @@ export class LocalDojang {
             this.#host.send({ type: 'local-input', epoch, revision, command }),
         );
     }
-    start(mode, epoch, paused = false) {
+    start(mode, epoch, paused = false, tourStage) {
         this.#epoch = epoch;
         this.#critical = null;
         this.#revision++;
@@ -40,7 +40,7 @@ export class LocalDojang {
         this.#presented = false;
         this.#phase = paused ? 'paused' : 'loading';
         this.#renewMailbox();
-        if (!this.#host.send({ type: 'local-start', mode, epoch, revision: this.#revision, paused })) {
+        if (!this.#host.send({ type: 'local-start', mode, epoch, revision: this.#revision, paused, tourStage })) {
             this.#phase = 'idle';
             return false;
         }

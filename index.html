@@ -1046,6 +1046,7 @@
                 display: none;
             }
         </style>
+        <link rel="stylesheet" href="./src/dojang/tour.css" />
     </head>
     <body data-screen="main">
         <canvas aria-label="태권도 도장" tabindex="-1"></canvas>
@@ -1061,9 +1062,10 @@
             </div>
             <div class="menu-bottom">
                 <div class="menu-actions">
-                    <button class="primary action-button" id="match-start" type="button" disabled>
-                        겨루기 시작 <span aria-hidden="true">▶</span>
+                    <button class="primary action-button" id="tour-start" type="button" disabled>
+                        도장깨기 <span id="tour-progress">시작</span>
                     </button>
+                    <button class="secondary action-button" id="match-start" type="button" disabled>빠른 겨루기</button>
                     <button class="secondary action-button" id="online-start" type="button">온라인 1대1</button>
                     <button class="secondary action-button" id="online-cancel" type="button" hidden>매칭 취소</button>
                     <button class="secondary action-button" id="practice-start" type="button" disabled>
@@ -1077,6 +1079,30 @@
                 </p>
             </div>
         </main>
+        <dialog id="tour" aria-labelledby="tour-title">
+            <div id="tour-card">
+                <div id="tour-art" aria-hidden="true"></div>
+                <section id="tour-text">
+                    <div id="tour-tag"></div>
+                    <h2 id="tour-title"></h2>
+                    <div id="tour-lead"></div>
+                    <p id="tour-copy"></p>
+                    <div id="tour-style"></div>
+                    <div id="tour-invite">
+                        <div id="tour-count"></div>
+                        <nav id="tour-stamps" aria-label="도장 선택"></nav>
+                    </div>
+                    <p id="tour-warning" role="status"></p>
+                    <div id="tour-footer">
+                        <button id="tour-recap" type="button">첫 장면</button>
+                        <button id="tour-photo" type="button">사진</button>
+                        <button id="tour-action" type="button" class="primary action-button"></button>
+                    </div>
+                </section>
+            </div>
+            <button id="tour-close" type="button" aria-label="처음으로">×</button>
+        </dialog>
+        <div id="tour-call" aria-hidden="true"></div>
         <header>
             <div class="brand">
                 <svg viewBox="0 0 48 48">
@@ -1122,7 +1148,7 @@
                 <span aria-hidden="true">VS</span><b id="match-time" aria-label="남은 시간">—</b>
             </div>
             <div class="fighter-gauge opponent-gauge">
-                <div class="gauge-caption"><span>상대</span><b id="opponent-health">—</b></div>
+                <div class="gauge-caption"><span id="opponent-name">상대</span><b id="opponent-health">—</b></div>
                 <div class="health-track" id="opponent-health-meter" role="progressbar" aria-label="상대 체력">
                     <div class="health-fill" id="opponent-health-fill"></div>
                 </div>
@@ -1174,11 +1200,16 @@
             <div class="dialog">
                 <h2 id="match-result-title"></h2>
                 <p id="match-result-reason"></p>
+                <div id="tour-result" hidden>
+                    <div id="tour-seal"></div>
+                    <p id="tour-reply"></p>
+                    <small id="tour-result-warning" role="status"></small>
+                </div>
                 <p class="final-health-heading">남은 체력</p>
                 <div class="final-health">
                     <span><small>나</small><b id="final-player-health">—</b></span>
                     <span aria-hidden="true">:</span>
-                    <span><small>상대</small><b id="final-opponent-health">—</b></span>
+                    <span><small id="final-name">상대</small><b id="final-opponent-health">—</b></span>
                 </div>
                 <div class="dialog-actions">
                     <button class="primary action-button" id="restart-match" type="button">다시 겨루기</button>

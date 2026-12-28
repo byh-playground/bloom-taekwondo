@@ -42,10 +42,41 @@ const main = await bundle('dojo.js', {
         'globalThis.__dojangEndpointSource': JSON.stringify(endpoint),
     },
 });
-const html = (await readFile('index.html', 'utf8')).replace(
-    '<head>',
-    '<head><meta name="bloom-version" content="' + pkg.version + '">',
-);
+function launchBrowser() {
+    const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH;
+    return chromium.launch(
+        executablePath ? { executablePath } : existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' },
+    );
+}
+// Keep the same compressed artwork in the standalone file and offline Pages shell.
+async function tourStyles() {
+    let css = await readFile('src/dojang/tour.css', 'utf8');
+    const browser = await launchBrowser();
+    try {
+        const page = await browser.newPage();
+        for (const name of ['opening', 'rivals', 'ending']) {
+            const png = await readFile('assets/tour/' + name + '.png', 'base64');
+            const webp = await page.evaluate(async (source) => {
+                const image = new globalThis.Image();
+                image.src = 'data:image/png;base64,' + source;
+                await image.decode();
+                const canvas = globalThis.document.createElement('canvas');
+                canvas.width = image.naturalWidth;
+                canvas.height = image.naturalHeight;
+                canvas.getContext('2d').drawImage(image, 0, 0);
+                return canvas.toDataURL('image/webp', 0.89);
+            }, png);
+            css = css.replace('../../assets/tour/' + name + '.png', webp);
+        }
+        return css;
+    } finally {
+        await browser.close();
+    }
+}
+const styles = await tourStyles();
+const html = (await readFile('index.html', 'utf8'))
+    .replace('<link rel="stylesheet" href="./src/dojang/tour.css" />', () => '<style>' + styles + '</style>')
+    .replace('<head>', '<head><meta name="bloom-version" content="' + pkg.version + '">');
 await writeFile(
     'portable.html',
     html.replace(
@@ -74,18 +105,8 @@ async function artwork(name, width, height) {
 }
 const icon = await artwork('icon', 512, 512);
 const share = await artwork('share', 1200, 630);
-const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH;
 await buildPwa({
-    chromium: {
-        launch: () =>
-            chromium.launch(
-                executablePath
-                    ? { executablePath }
-                    : existsSync(chromium.executablePath())
-                      ? {}
-                      : { channel: 'chrome' },
-            ),
-    },
+    chromium: { launch: launchBrowser },
     name: 'BLOOM 태권도',
     shortName: '태권도',
     lang: 'ko',

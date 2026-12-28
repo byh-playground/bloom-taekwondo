@@ -31,7 +31,7 @@ export class LocalAuthority {
     #push = null;
     #show = false;
     #critical = null;
-    constructor({ mode, paused, publish, event, nextDemo }) {
+    constructor({ mode, paused, publish, event, nextDemo, tourStage }) {
         this.#nextDemo = nextDemo;
         this.#mode = mode;
         this.#admitted = mode === 'preview';
@@ -42,7 +42,7 @@ export class LocalAuthority {
             this.#lobby = new LobbyScenario();
             this.#frame = this.#lobby.step();
         } else {
-            this.#game = new Dojang({ mode });
+            this.#game = new Dojang({ mode, tourStage });
             this.#frame = this.#game.advance({ dt: STEP, x: 0, z: 0 });
         }
         this.#scheduler = createDeadlineScheduler({

@@ -1,3 +1,4 @@
+import { DojangTour } from './tour.js';
 import { enableInstallation } from './installation.js';
 import { SpatialHud } from './spatial-hud.js';
 import { DojangHud } from './dojang-hud.js';
@@ -42,6 +43,8 @@ class DojangApplication {
     #inPractice;
     #input;
     #goHome;
+    #tour;
+    #stage;
     constructor() {
         this.#element = (id) => document.getElementById(id);
         this.#canvas = document.querySelector('canvas');
@@ -51,7 +54,10 @@ class DojangApplication {
         this.#host = new DojangHost({ receive: this.#receiveFrame, event: this.#receiveEvent, error: this.#fail });
         this.#local = new LocalDojang(this.#host, this.#receiveLocal, this.#applyLocalConfirmed, this.#fail);
         this.#navigation = createNavigation({
-            normalize: ({ screen }) => ({ screen: ['main', 'practice', 'match'].includes(screen) ? screen : 'main' }),
+            normalize: ({ screen, item }) => ({
+                screen: ['main', 'practice', 'match', 'tour', 'challenge'].includes(screen) ? screen : 'main',
+                item: screen === 'challenge' ? item : null,
+            }),
         });
         this.#pacer = new FramePacer({ minHz: 60 });
         this.#reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -120,8 +126,15 @@ class DojangApplication {
             changed: this.#submitInput,
         });
         this.#goHome = () => {
-            if (!this.#ending()) this.#navigation.navigate({ screen: 'main' });
+            if (this.#ending()) return;
+            if (this.#stage !== undefined) this.#navigation.replace({ screen: 'main' });
+            else this.#navigation.navigate({ screen: 'main' });
         };
+        this.#tour = new DojangTour(
+            this.#element,
+            (stage) => this.#navigation.replace({ screen: 'challenge', item: String(stage) }),
+            () => this.#navigation.replace({ screen: 'main' }),
+        );
         this.#bindControls();
         this.#run();
     }
@@ -129,6 +142,15 @@ class DojangApplication {
         for (const id of ['home', 'pause-home', 'result-home']) this.#element(id).onclick = this.#goHome;
         for (const id of ['reset', 'pause-restart', 'restart-match']) {
             this.#element(id).onclick = () => {
+                if (
+                    id === 'restart-match' &&
+                    this.#stage !== undefined &&
+                    this.#result() &&
+                    this.#state.match.winner === 'player'
+                ) {
+                    this.#navigation.replace({ screen: 'tour' });
+                    return;
+                }
                 if (this.#online.active) {
                     if (this.#result()) {
                         this.#navigation.navigate({ screen: 'main' });
@@ -144,6 +166,10 @@ class DojangApplication {
         this.#syncOnlineButton();
         this.#element('online-start').onclick = () => this.#online.join(this.#version ?? '0.4.6');
         this.#element('online-cancel').onclick = () => this.#online.leave();
+        this.#element('tour-start').onclick = () => {
+            this.#online.leave();
+            this.#navigation.navigate({ screen: 'tour' });
+        };
         this.#element('match-start').onclick = () => {
             this.#online.leave();
             this.#navigation.navigate({ screen: 'match' });
@@ -167,7 +193,26 @@ class DojangApplication {
             if (this.#active() && this.#inPractice()) this.#input.show();
         };
         this.#element('match-start').disabled = this.#element('practice-start').disabled = false;
-        this.#navigation.subscribe(({ screen: mode }) => this.#activate(mode), { immediate: true });
+        this.#element('tour-start').disabled = false;
+        this.#navigation.subscribe(
+            ({ screen, item }) => {
+                const next = this.#stage === undefined ? undefined : this.#stage + 1;
+                this.#stage = undefined;
+                if (screen === 'challenge') {
+                    const stage = Number(item);
+                    if (item === null || !this.#tour.unlocked(stage)) {
+                        this.#navigation.replace({ screen: 'tour' });
+                        return;
+                    }
+                    this.#stage = stage;
+                    this.#activate('match');
+                } else if (screen === 'tour') {
+                    this.#activate('main');
+                    this.#tour.open(next);
+                } else this.#activate(screen);
+            },
+            { immediate: true },
+        );
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 this.#local.pause(true);
@@ -250,11 +295,13 @@ class DojangApplication {
             this.#screen() === 'main' ? 'preview' : this.#screen(),
             this.#epoch,
             this.#paused || document.hidden || (this.#screen() === 'main' && this.#reducedMotion.matches),
+            this.#stage,
         );
     };
 
     #startPreview = () => {
         if (
+            this.#navigation.snapshot().screen === 'tour' ||
             this.#screen() !== 'main' ||
             document.hidden ||
             this.#failed ||
@@ -276,6 +323,8 @@ class DojangApplication {
             this.#element('restart-match').textContent = '다시 겨루기';
         }
         this.#epoch++;
+        this.#tour.enter(this.#stage);
+        this.#scene.setTourStage(this.#stage ?? null);
         this.#scene.resetImpact?.();
         this.#state = null;
         this.#failed = false;
@@ -340,6 +389,8 @@ class DojangApplication {
             this.#hud.action('');
             this.#element('cue').hidden = this.#element('aim').hidden = true;
         }
+        if (this.#stage !== undefined && match.phase === 'result' && previousPhase !== 'result')
+            this.#tour.result(this.#stage, match.winner);
         this.#hud.match(match, previousPhase);
         if (match.phase !== previousPhase) {
             this.#updateModal();
@@ -407,6 +458,7 @@ class DojangApplication {
         this.#paintFrame(frame);
         if (first) {
             this.#presentLocal(now);
+            if (this.#stage !== undefined) this.#tour.announce();
             this.#updateModal();
             this.#submitInput();
         }
