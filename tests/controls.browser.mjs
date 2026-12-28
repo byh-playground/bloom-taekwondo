@@ -71,19 +71,35 @@ try {
         );
         assert.ok(trace[1][2] - trace[0][2] < 220, JSON.stringify(trace));
         assert.equal(await canvas.getAttribute('data-last-id'), '0', JSON.stringify(trace));
+        // Keep the real simulation and input clock running throughout this gesture.
+        // This isolates the 220 ms timer from the headless GPU submission queue.
+        const pad = await page.locator('#stick').boundingBox();
+        const stick = { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2, id: 1 };
+        await touch('touchStart', stick);
+        await touch('touchStart', stick, { ...target, x: 100 });
+        await touch('touchMove', stick, target);
+        await page.waitForFunction(() => document.querySelector('canvas').dataset.lastId === '1', null, {
+            polling: 20,
+            timeout: 4000,
+        });
+        assert.equal(await canvas.getAttribute('data-last-kind'), 'heavy');
+        await page.waitForTimeout(300);
+        await touch('touchEnd');
+        await page.waitForTimeout(450);
+        assert.equal(await canvas.getAttribute('data-last-id'), '1', 'a hold fires just once, with no release kick');
+        assert.equal(await page.locator('#hits').textContent(), '01', 'the hold follows the finger onto the bag');
+    } catch (error) {
+        console.error(
+            await canvas.evaluate((c) => ({
+                data: { ...c.dataset },
+                trace: window.touchTrace,
+                ring: document.querySelector('#charge').hidden,
+            })),
+        );
+        throw error;
     } finally {
         await page.evaluate(() => window.resumeRender());
     }
-    const pad = await page.locator('#stick').boundingBox();
-    const stick = { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2, id: 1 };
-    await touch('touchStart', stick);
-    await touch('touchStart', stick, { ...target, x: 100 });
-    await touch('touchMove', stick, target);
-    await page.waitForSelector('canvas[data-last-id="1"][data-last-kind="heavy"]', { timeout: 4000 });
-    await page.waitForTimeout(300);
-    await touch('touchEnd');
-    await page.waitForTimeout(450);
-    assert.equal(await canvas.getAttribute('data-last-id'), '1', 'a hold fires just once, with no release kick');
     await page.tap('#reset');
     await page.waitForSelector('canvas[data-last-id="0"]');
     await page.touchscreen.tap(target.x, target.y);
