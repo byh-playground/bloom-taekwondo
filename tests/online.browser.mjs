@@ -7,6 +7,8 @@ const quick = process.env.QUICK === '1';
 const androidRole = process.env.DUEL_ANDROID_ROLE;
 const firstFrameOnly = process.env.DUEL_FIRST_FRAME === '1';
 const ackWitness = process.env.DUEL_STATE_ACK_WITNESS === '1';
+const ackKind = process.env.DUEL_ACK_KIND ?? 'light';
+assert.ok(['light', 'heavy'].includes(ackKind));
 assert.ok(
     !ackWitness || (androidRole && !firstFrameOnly),
     'DUEL_STATE_ACK_WITNESS requires DUEL_ANDROID_ROLE and no first-frame hold',
@@ -260,7 +262,12 @@ async function run() {
             polling: 10,
         });
         const before = await snap(touch);
-        const target = { x: +before.opponentX, y: +before.opponentY, id: 2 };
+        const heavyButton = await touch.locator('#attack-heavy').boundingBox();
+        assert.ok(heavyButton);
+        const target =
+            ackKind === 'heavy'
+                ? { x: heavyButton.x + heavyButton.width / 2, y: heavyButton.y + heavyButton.height / 2, id: 2 }
+                : { x: +before.opponentX, y: +before.opponentY, id: 2 };
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick, target] });
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         let started = false;
@@ -277,9 +284,10 @@ async function run() {
         const trace = await touch.evaluate(() => window.__duelAckTrace);
         const hold = trace.find((e) => e.type === 'worker-ack-held');
         const delivered = trace.find((e) => e.type === 'main-ack-delivered');
-        const edge = trace.find((e) => e.type === 'post' && e.kind === 'light');
+        const edge = trace.find((e) => e.type === 'post' && e.kind === ackKind);
         console.log('Movement ACK scheduling witness', {
             seat: seats[1],
+            kind: ackKind,
             started,
             hold,
             edge,
@@ -298,6 +306,26 @@ async function run() {
                 (await touch.evaluate(() => window.__duelAckTrace.find((e) => e.type === 'main-ack-delivered').at)),
             'edge precedes unrelated acknowledgement callback',
         );
+        assert.equal((await snap(touch)).lastKind, ackKind);
+        await touch.waitForFunction(
+            (hp) => +document.querySelector('canvas').dataset.opponentHealth < hp,
+            +before.opponentHealth,
+            { timeout: 2500, polling: 25 },
+        );
+        const scored = await snap(touch);
+        await desktop.waitForFunction(
+            (hp) => +document.querySelector('canvas').dataset.playerHealth === hp,
+            +scored.opponentHealth,
+            { timeout: 2500, polling: 25 },
+        );
+        const remote = await snap(desktop);
+        console.log('Real confirmed contact', {
+            kind: ackKind,
+            phase: scored.phase,
+            local: [scored.playerHealth, scored.opponentHealth],
+            remote: [remote.playerHealth, remote.opponentHealth],
+            ticks: [scored.netTick, scored.netConfirmed, remote.netTick, remote.netConfirmed],
+        });
         await touch.waitForTimeout(850);
         assert.equal(+(await snap(touch)).lastId, +before.lastId + 1, 'input release does not replay the edge');
         assert.deepEqual(errors, []);

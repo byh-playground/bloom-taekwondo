@@ -70,6 +70,11 @@ try {
             assert.equal(port.sent[1].command.attack.target.z, guest ? -0.1 : 0.1);
             port.emit({ frame });
             assert.deepEqual(events, ['start', 'frame', 'frame']);
+            duel.leave();
+            port.emit({ frame });
+            assert.equal(duel.active, false);
+            assert.equal(duel.sendInput(command), false);
+            assert.deepEqual(events, ['start', 'frame', 'frame'], 'closed Worker cannot re-admit stale input');
         } finally {
             duel.leave();
         }
