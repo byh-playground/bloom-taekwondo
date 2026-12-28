@@ -7,19 +7,29 @@ permissions:
 jobs:
   actual-online:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {fetch-depth: 0}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - name: Exact candidate two-party mobile host heavy and delayed movement ACK
-        run: CHROMIUM_EXECUTABLE_PATH="$(which google-chrome)" CANDIDATE=1 QUICK=1 DUEL_ANDROID_ROLE=host DUEL_STATE_ACK_WITNESS=1 DUEL_ACK_KIND=heavy node tests/online.browser.mjs
-      - name: Exact candidate two-party mobile guest light and delayed movement ACK
-        run: CHROMIUM_EXECUTABLE_PATH="$(which google-chrome)" CANDIDATE=1 QUICK=1 DUEL_ANDROID_ROLE=guest DUEL_STATE_ACK_WITNESS=1 DUEL_ACK_KIND=light node tests/online.browser.mjs
+      - name: Exact candidate two-party mobile host heavy via real Canvas fallback, delayed movement ACK
+        run: CHROMIUM_EXECUTABLE_PATH="$(which google-chrome)" DUEL_DISABLE_WEBGL=1 CANDIDATE=1 QUICK=1 DUEL_ANDROID_ROLE=host DUEL_STATE_ACK_WITNESS=1 DUEL_ACK_KIND=heavy node tests/online.browser.mjs
+      - name: Exact candidate two-party mobile guest light via real Canvas fallback, delayed movement ACK
+        run: CHROMIUM_EXECUTABLE_PATH="$(which google-chrome)" DUEL_DISABLE_WEBGL=1 CANDIDATE=1 QUICK=1 DUEL_ANDROID_ROLE=guest DUEL_STATE_ACK_WITNESS=1 DUEL_ACK_KIND=light node tests/online.browser.mjs
       - name: Exact candidate first physical pose and first RAF hold
-        run: CHROMIUM_EXECUTABLE_PATH="$(which google-chrome)" CANDIDATE=1 QUICK=1 DUEL_ANDROID_ROLE=host DUEL_FIRST_FRAME=1 DUEL_FIRST_POSE_HOLD=1 node tests/online.browser.mjs
+        run: CHROMIUM_EXECUTABLE_PATH="$(which google-chrome)" DUEL_DISABLE_WEBGL=1 CANDIDATE=1 QUICK=1 DUEL_ANDROID_ROLE=host DUEL_FIRST_FRAME=1 DUEL_FIRST_POSE_HOLD=1 node tests/online.browser.mjs
       - name: Exact candidate reliable hit feedback despite withheld display slot delivery
-        run: CHROMIUM_EXECUTABLE_PATH="$(which google-chrome)" CANDIDATE=1 QUICK=1 DUEL_ANDROID_ROLE=guest DUEL_VISUAL_DROP_WITNESS=1 node tests/online.browser.mjs
+        run: CHROMIUM_EXECUTABLE_PATH="$(which google-chrome)" DUEL_DISABLE_WEBGL=1 CANDIDATE=1 QUICK=1 DUEL_ANDROID_ROLE=guest DUEL_VISUAL_DROP_WITNESS=1 node tests/online.browser.mjs
+      - name: Previous game same runner software WebGL control, isolated matcher version
+        if: always()
+        run: |
+          git worktree add --detach /tmp/taekwondo-before 5ae92953aa38ee4dbf31020b5c70ce5375eec753
+          cd /tmp/taekwondo-before
+          node --input-type=module -e "import fs from 'node:fs'; const p=JSON.parse(fs.readFileSync('package.json'));p.version='0.4.2-ci-control';fs.writeFileSync('package.json',JSON.stringify(p));"
+          npm ci --no-audit --no-fund
+          npm run build
+          CHROMIUM_EXECUTABLE_PATH="$(which google-chrome)" CANDIDATE=1 QUICK=1 DUEL_ANDROID_ROLE=host DUEL_STATE_ACK_WITNESS=1 DUEL_ACK_KIND=heavy node tests/online.browser.mjs

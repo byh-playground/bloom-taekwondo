@@ -27,6 +27,7 @@ const browser = await chromium.launch({
     headless: true,
     args: [
         '--autoplay-policy=no-user-gesture-required',
+        ...(process.env.DUEL_DISABLE_WEBGL === '1' ? ['--disable-webgl'] : []),
         '--disable-background-timer-throttling',
         '--disable-renderer-backgrounding',
         '--disable-backgrounding-occluded-windows',
@@ -68,7 +69,14 @@ async function run() {
                 });
             await c.addInitScript(
                 ({ delay, holdFirst, observeAck, holdPose, observePose }) => {
-                    if (observeAck || observePose) {
+                    if (true) {
+                        window.__wireTrace = [];
+                        const wire = (direction, data) => {
+                            const m = data.command ?? data.event ?? data;
+                            if (m.type !== 'gamekit-simulation-packet-v1' && m.type !== 'duel-error') return;
+                            window.__wireTrace.push({ at: performance.now(), direction, kind:m.kind, type:m.type, seq:m.seq, state:m.state, error:m.error?.message });
+                            if(window.__wireTrace.length>200)window.__wireTrace.shift();
+                        };
                         // Hold only the delivery of an already-received movement
                         // ACK to Main. The real Worker remains available for the
                         // user's next actual touch and all physics/RTC traffic.
@@ -85,6 +93,7 @@ async function run() {
                             #held = [];
                             #holding = holdPose;
                             postMessage(data, ...rest) {
+                                wire('main-to-worker', data);
                                 if (data.kind === 'command' && data.command?.type === 'online-start') {
                                     this.#online = true;
                                     window.__holdDuelPose = () => {
@@ -106,6 +115,7 @@ async function run() {
                             }
                             set onmessage(handler) {
                                 super.onmessage = (event) => {
+                                    wire('worker-to-main', event.data);
                                     if (
                                         this.#online &&
                                         this.#holding &&
@@ -246,6 +256,7 @@ async function run() {
     }
     const snap = (p) => p.locator('canvas').evaluate((c) => ({ ...c.dataset }));
     const seats = await Promise.all(pages.map((p) => p.locator('body').getAttribute('data-seat')));
+    if (seats.some((seat) => !seat)) console.log('Wire before disconnected seat',JSON.stringify(await Promise.all(pages.map((p)=>p.evaluate(()=>window.__wireTrace)))));
     assert.deepEqual([...seats].sort(), ['blue', 'red']);
     if (androidRole) {
         assert.equal(seats[1], androidRole === 'host' ? 'blue' : 'red');
