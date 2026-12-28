@@ -1,14 +1,16 @@
 // modules/input/actions.js
-function actionName(action) {
-  if (typeof action !== "string" || !action.length) {
-    throw new TypeError("action must be a nonempty string");
+var ActionValidation = class {
+  static actionName(action) {
+    if (typeof action !== "string" || !action.length) {
+      throw new TypeError("action must be a nonempty string");
+    }
   }
-}
-function sourceId(source) {
-  if ((typeof source !== "string" || !source.length) && typeof source !== "symbol") {
-    throw new TypeError("source must be a nonempty string or symbol");
+  static sourceId(source) {
+    if ((typeof source !== "string" || !source.length) && typeof source !== "symbol") {
+      throw new TypeError("source must be a nonempty string or symbol");
+    }
   }
-}
+};
 var ActionState = class {
   #actions = /* @__PURE__ */ new Map();
   #sources = /* @__PURE__ */ new Map();
@@ -44,8 +46,8 @@ var ActionState = class {
    * @param {string} action @param {string|symbol} source @param {boolean} down
    */
   set(action, source, down) {
-    actionName(action);
-    sourceId(source);
+    ActionValidation.actionName(action);
+    ActionValidation.sourceId(source);
     if (typeof down !== "boolean") {
       throw new TypeError("down must be boolean");
     }
@@ -86,7 +88,7 @@ var ActionState = class {
    * @param {string} action
    */
   pulse(action) {
-    actionName(action);
+    ActionValidation.actionName(action);
     const ENTRY = this.#entry(action);
     ENTRY.pressed = true;
     ENTRY.released = true;
@@ -94,7 +96,7 @@ var ActionState = class {
   }
   /** 해당 source의 hold만 해제합니다. 다른 장치/어댑터의 hold는 유지합니다. @param {string|symbol} source */
   releaseSource(source) {
-    sourceId(source);
+    ActionValidation.sourceId(source);
     const ACTIONS = this.#sources.get(source);
     if (!ACTIONS) {
       return;
@@ -111,7 +113,7 @@ var ActionState = class {
   }
   /** 소비 없이 재사용 가능한 out을 갱신합니다. 모르는 액션은 모두 false입니다. @param {string} action @param {ActionSample} out @returns {ActionSample} */
   sampleInto(action, out) {
-    actionName(action);
+    ActionValidation.actionName(action);
     if (!out || typeof out !== "object") {
       throw new TypeError("out must be a writable object");
     }
@@ -752,151 +754,261 @@ var KLN2 = fromWords(1083580518, 354082187);
 var EXPO2_SCALE = fromWords(2044 << 20, 0);
 
 // modules/input/dom.js
-var UI_TARGETS = 'input, textarea, select, button, a[href], [contenteditable]:not([contenteditable="false"]), [data-gamekit-ui]';
-var BUTTON_BITS = [1, 4, 2, 8, 16];
-function bindings(value, name, pointer = false) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new TypeError(`${name} must be an object`);
-  }
-  const MAP = /* @__PURE__ */ new Map();
-  for (const [KEY, ACTION] of Object.entries(value)) {
-    if (!KEY.length || typeof ACTION !== "string" || !ACTION.length) {
-      throw new TypeError(`${name} requires nonempty action names`);
+var PointerBindings = class _PointerBindings {
+  static bindings(value, name, pointer = false) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new TypeError(`${name} must be an object`);
     }
-    if (pointer && !/^[0-4]$/.test(KEY)) {
-      throw new RangeError("pointerButtons keys must be 0..4");
+    const MAP = /* @__PURE__ */ new Map();
+    for (const [KEY, ACTION] of Object.entries(value)) {
+      if (!KEY.length || typeof ACTION !== "string" || !ACTION.length) {
+        throw new TypeError(`${name} requires nonempty action names`);
+      }
+      if (pointer && !/^[0-4]$/.test(KEY)) {
+        throw new RangeError("pointerButtons keys must be 0..4");
+      }
+      MAP.set(pointer ? Number(KEY) : KEY, ACTION);
     }
-    MAP.set(pointer ? Number(KEY) : KEY, ACTION);
+    return MAP;
   }
-  return MAP;
-}
-function positive(value, name) {
-  if (!Number.isFinite(value) || value < 0) {
-    throw new RangeError(`${name} must be a finite nonnegative number`);
-  }
-  return value;
-}
-function gestureOptions(value) {
-  if (value === void 0 || value === null) {
-    return null;
-  }
-  if (typeof value !== "object" || Array.isArray(value)) {
-    throw new TypeError("gestures must be an object");
-  }
-  const RESULT = {
-    tap: value.tap,
-    doubleTap: value.doubleTap,
-    button: value.button ?? 0,
-    tapMs: value.tapMs ?? 400,
-    doubleTapMs: value.doubleTapMs ?? 300,
-    dragSlop: value.dragSlop ?? 12,
-    doubleTapSlop: value.doubleTapSlop ?? 32
-  };
-  for (const NAME of ["tap", "doubleTap"]) {
-    if (RESULT[NAME] !== void 0 && (typeof RESULT[NAME] !== "string" || !RESULT[NAME].length)) {
-      throw new TypeError(`gestures.${NAME} must be a nonempty action name`);
+  static positive(value, name) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new RangeError(`${name} must be a finite nonnegative number`);
     }
+    return value;
   }
-  if (!RESULT.tap && !RESULT.doubleTap) {
-    throw new TypeError("gestures needs tap or doubleTap");
-  }
-  if (!Number.isInteger(RESULT.button) || RESULT.button < 0 || RESULT.button > 4) {
-    throw new RangeError("gestures.button must be 0..4");
-  }
-  for (const NAME of ["tapMs", "doubleTapMs", "dragSlop", "doubleTapSlop"]) {
-    positive(RESULT[NAME], `gestures.${NAME}`);
-  }
-  return RESULT;
-}
-function pointerPositionInto(event, target, out) {
-  if (!out || typeof out !== "object") {
-    throw new TypeError("out must be a writable object");
-  }
-  const RECT = target.getBoundingClientRect();
-  if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY) || !Number.isFinite(RECT.left) || !Number.isFinite(RECT.top) || !Number.isFinite(RECT.width) || !Number.isFinite(RECT.height) || RECT.width <= 0 || RECT.height <= 0) {
-    return false;
-  }
-  out.x = event.clientX - RECT.left;
-  out.y = event.clientY - RECT.top;
-  out.u = out.x / RECT.width;
-  out.v = out.y / RECT.height;
-  return true;
-}
-function createDOMInput({
-  target,
-  state = new ActionState(),
-  keys = {},
-  pointerButtons = {},
-  keyboardTarget = target?.ownerDocument,
-  excludeTarget = UI_TARGETS,
-  preventDefault = true,
-  touchAction,
-  gestures,
-  onGesture,
-  onPointer,
-  onRelease
-} = {}) {
-  const DOC = target?.ownerDocument;
-  if (!target?.addEventListener || !target?.getBoundingClientRect || !DOC?.addEventListener || !keyboardTarget?.addEventListener) {
-    throw new TypeError("target needs a DOM ownerDocument; keyboardTarget must be an EventTarget");
-  }
-  if (!(state instanceof ActionState)) {
-    throw new TypeError("state must be an ActionState");
-  }
-  if (typeof excludeTarget !== "string" && typeof excludeTarget !== "function" && excludeTarget !== false) {
-    throw new TypeError("excludeTarget must be a selector, predicate or false");
-  }
-  if (typeof preventDefault !== "boolean") {
-    throw new TypeError("preventDefault must be boolean");
-  }
-  if (touchAction !== void 0 && typeof touchAction !== "string") {
-    throw new TypeError("touchAction must be a string");
-  }
-  if (onGesture !== void 0 && typeof onGesture !== "function") {
-    throw new TypeError("onGesture must be a function");
-  }
-  for (const [NAME, CALLBACK] of Object.entries({
-    onPointer,
-    onRelease
-  })) {
-    if (CALLBACK !== void 0 && typeof CALLBACK !== "function") {
-      throw new TypeError(`${NAME} must be a function`);
+  static gestureOptions(value) {
+    if (value === void 0 || value === null) {
+      return null;
     }
-  }
-  const KEY_MAP = bindings(keys, "keys");
-  const BUTTON_MAP = bindings(pointerButtons, "pointerButtons", true);
-  const GESTURE = gestureOptions(gestures);
-  if (typeof excludeTarget === "string" && excludeTarget) {
-    target.matches?.(excludeTarget);
-  }
-  const ACTIVE_KEYS = /* @__PURE__ */ new Map();
-  const POINTERS = /* @__PURE__ */ new Map();
-  const REMOVERS = [];
-  let latest = null;
-  let lastTap = null;
-  let disposed = false;
-  const OLD_TOUCH_ACTION = target.style?.touchAction;
-  const LISTEN = (owner, type, callback, options) => {
-    owner.addEventListener(type, callback, options);
-    REMOVERS.push(() => owner.removeEventListener(type, callback, options));
-  };
-  const PREVENT = (event) => {
-    if (preventDefault && event.cancelable) {
-      event.preventDefault();
+    if (typeof value !== "object" || Array.isArray(value)) {
+      throw new TypeError("gestures must be an object");
     }
-  };
-  const INSIDE = (event) => event.composedPath?.().includes(target) || event.target === target || target.contains?.(event.target);
-  const EXCLUDED = (event) => {
-    if (excludeTarget === false || excludeTarget === "") {
+    const RESULT = {
+      tap: value.tap,
+      doubleTap: value.doubleTap,
+      hold: value.hold,
+      holdMs: value.holdMs ?? 500,
+      track: value.track ?? false,
+      pointerType: value.pointerType,
+      button: value.button ?? 0,
+      tapMs: value.tapMs ?? (value.hold ? value.holdMs ?? 500 : 400),
+      doubleTapMs: value.doubleTapMs ?? 300,
+      dragSlop: value.dragSlop ?? 12,
+      doubleTapSlop: value.doubleTapSlop ?? 32
+    };
+    for (const NAME of ["tap", "doubleTap", "hold"]) {
+      if (RESULT[NAME] !== void 0 && (typeof RESULT[NAME] !== "string" || !RESULT[NAME].length)) {
+        throw new TypeError(`gestures.${NAME} must be a nonempty action name`);
+      }
+    }
+    if (!RESULT.tap && !RESULT.doubleTap && !RESULT.hold) {
+      throw new TypeError("gestures needs tap, doubleTap or hold");
+    }
+    if (RESULT.pointerType !== void 0 && !["touch", "mouse", "pen"].includes(RESULT.pointerType)) {
+      throw new TypeError("gestures.pointerType must be touch, mouse or pen");
+    }
+    if (typeof RESULT.track !== "boolean" || RESULT.track && !RESULT.hold) {
+      throw new TypeError("gestures.track requires hold");
+    }
+    if (!Number.isFinite(RESULT.holdMs) || RESULT.holdMs <= 0 || RESULT.holdMs > 2147483647) {
+      throw new RangeError("gestures.holdMs must be a positive timer interval");
+    }
+    if (!Number.isInteger(RESULT.button) || RESULT.button < 0 || RESULT.button > 4) {
+      throw new RangeError("gestures.button must be 0..4");
+    }
+    for (const NAME of ["tapMs", "doubleTapMs", "dragSlop", "doubleTapSlop"]) {
+      _PointerBindings.positive(RESULT[NAME], `gestures.${NAME}`);
+    }
+    return RESULT;
+  }
+  /**
+   * client 좌표를 target의 CSS bounding rect 기준 x/y와 정규화 u/v로 변환합니다.
+   * clamp·DPR 배율·월드/카메라 역투영은 하지 않습니다. 크기 0/비정상 좌표는 false이며 out을 보존합니다.
+   * target은 회전/기울임 없는 border/padding 0 표면을 권장합니다.
+   * @param {{clientX:number,clientY:number}} event
+   * @param {{getBoundingClientRect:Function}} target
+   * @param {{x:number,y:number,u:number,v:number}} out @returns {boolean}
+   */
+  static pointerPositionInto(event, target, out) {
+    if (!out || typeof out !== "object") {
+      throw new TypeError("out must be a writable object");
+    }
+    const RECT = target.getBoundingClientRect();
+    if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY) || !Number.isFinite(RECT.left) || !Number.isFinite(RECT.top) || !Number.isFinite(RECT.width) || !Number.isFinite(RECT.height) || RECT.width <= 0 || RECT.height <= 0) {
       return false;
     }
-    if (typeof excludeTarget === "function") {
-      return !!excludeTarget(event.target, event);
+    out.x = event.clientX - RECT.left;
+    out.y = event.clientY - RECT.top;
+    out.u = out.x / RECT.width;
+    out.v = out.y / RECT.height;
+    return true;
+  }
+};
+var POINTER_POSITION_INTO = PointerBindings.pointerPositionInto;
+var UI_TARGETS = 'input, textarea, select, button, a[href], [contenteditable]:not([contenteditable="false"]), [data-gamekit-ui]';
+var BUTTON_BITS = [1, 4, 2, 8, 16];
+function createDOMInput(...args) {
+  return new DOMInput().open(...args);
+}
+var DOMInput = class {
+  #target;
+  #state;
+  #excludeTarget;
+  #preventDefault;
+  #touchAction;
+  #onGesture;
+  #onHoldChange;
+  #hold = null;
+  #onPointer;
+  #onRelease;
+  #doc;
+  #keyMap;
+  #buttonMap;
+  #gesture;
+  #activeKeys;
+  #pointers;
+  #removers;
+  #latest;
+  #lastTap;
+  #disposed;
+  #oldTouchAction;
+  open({
+    target,
+    state = new ActionState(),
+    keys = {},
+    pointerButtons = {},
+    keyboardTarget = target?.ownerDocument,
+    excludeTarget = UI_TARGETS,
+    preventDefault = true,
+    touchAction,
+    gestures,
+    onGesture,
+    onHoldChange,
+    onPointer,
+    onRelease
+  } = {}) {
+    const OWNER = this;
+    this.#target = target;
+    this.#state = state;
+    this.#excludeTarget = excludeTarget;
+    this.#preventDefault = preventDefault;
+    this.#touchAction = touchAction;
+    this.#onGesture = onGesture;
+    this.#onHoldChange = onHoldChange;
+    this.#onPointer = onPointer;
+    this.#onRelease = onRelease;
+    this.#doc = this.#target?.ownerDocument;
+    if (!this.#target?.addEventListener || !this.#target?.getBoundingClientRect || !this.#doc?.addEventListener || !keyboardTarget?.addEventListener) {
+      throw new TypeError("target needs a DOM ownerDocument; keyboardTarget must be an EventTarget");
+    }
+    if (!(this.#state instanceof ActionState)) {
+      throw new TypeError("state must be an ActionState");
+    }
+    if (typeof this.#excludeTarget !== "string" && typeof this.#excludeTarget !== "function" && this.#excludeTarget !== false) {
+      throw new TypeError("excludeTarget must be a selector, predicate or false");
+    }
+    if (typeof this.#preventDefault !== "boolean") {
+      throw new TypeError("preventDefault must be boolean");
+    }
+    if (this.#touchAction !== void 0 && typeof this.#touchAction !== "string") {
+      throw new TypeError("touchAction must be a string");
+    }
+    if (this.#onGesture !== void 0 && typeof this.#onGesture !== "function") {
+      throw new TypeError("onGesture must be a function");
+    }
+    for (const [NAME, CALLBACK] of Object.entries({
+      onPointer: this.#onPointer,
+      onHoldChange: this.#onHoldChange,
+      onRelease: this.#onRelease
+    })) {
+      if (CALLBACK !== void 0 && typeof CALLBACK !== "function") {
+        throw new TypeError(`${NAME} must be a function`);
+      }
+    }
+    this.#keyMap = PointerBindings.bindings(keys, "keys");
+    this.#buttonMap = PointerBindings.bindings(pointerButtons, "pointerButtons", true);
+    this.#gesture = PointerBindings.gestureOptions(gestures);
+    if (typeof this.#excludeTarget === "string" && this.#excludeTarget) {
+      this.#target.matches?.(this.#excludeTarget);
+    }
+    this.#activeKeys = /* @__PURE__ */ new Map();
+    this.#pointers = /* @__PURE__ */ new Map();
+    this.#removers = [];
+    this.#latest = null;
+    this.#lastTap = null;
+    this.#disposed = false;
+    this.#oldTouchAction = this.#target.style?.touchAction;
+    this.#listen(keyboardTarget, "keydown", this.#keydown);
+    this.#listen(this.#doc, "keyup", this.#keyup, true);
+    this.#listen(this.#target, "pointerdown", this.#pointerdown, {
+      passive: false
+    });
+    this.#listen(this.#doc, "pointerdown", this.#unrelatedDown, true);
+    this.#listen(this.#doc, "pointermove", this.#pointermove, {
+      capture: true,
+      passive: false
+    });
+    this.#listen(this.#doc, "pointerup", (event) => this.#pointerend(event, false), {
+      capture: true,
+      passive: false
+    });
+    this.#listen(this.#doc, "pointercancel", (event) => this.#pointerend(event, true), true);
+    this.#listen(this.#target, "lostpointercapture", this.#lostcapture);
+    this.#listen(this.#doc, "visibilitychange", (event) => {
+      if (this.#doc.hidden) {
+        this.#releaseAll(event);
+      }
+    });
+    if (this.#doc.defaultView) {
+      this.#listen(this.#doc.defaultView, "blur", this.#releaseAll);
+      this.#listen(this.#doc.defaultView, "pagehide", this.#releaseAll);
+    }
+    if (this.#preventDefault && (this.#buttonMap.has(2) || this.#gesture?.button === 2)) {
+      this.#listen(this.#target, "contextmenu", (event) => {
+        if (!this.#excluded(event)) {
+          this.#prevent(event);
+        }
+      });
+    }
+    if (this.#touchAction !== void 0 && this.#target.style) {
+      this.#target.style.touchAction = this.#touchAction;
+    }
+    return {
+      state: this.#state,
+      get disposed() {
+        return OWNER.#disposed;
+      },
+      samplePointerInto: this.#samplePointerInto,
+      sampleLatestPointerInto: this.#sampleLatestPointerInto,
+      cancelGestures: this.#cancelGestures,
+      releaseAll: this.#releaseAll,
+      dispose: this.#dispose
+    };
+  }
+  #listen(owner, type, callback, options) {
+    owner.addEventListener(type, callback, options);
+    this.#removers.push(() => owner.removeEventListener(type, callback, options));
+  }
+  #prevent(event) {
+    if (this.#preventDefault && event.cancelable) {
+      event.preventDefault();
+    }
+  }
+  #inside(event) {
+    return event.composedPath?.().includes(this.#target) || event.target === this.#target || this.#target.contains?.(event.target);
+  }
+  #excluded(event) {
+    if (this.#excludeTarget === false || this.#excludeTarget === "") {
+      return false;
+    }
+    if (typeof this.#excludeTarget === "function") {
+      return !!(0, this.#excludeTarget)(event.target, event);
     }
     const PATH = event.composedPath?.() ?? [event.target];
-    return PATH.some((node) => node?.closest?.(excludeTarget));
-  };
-  const SAMPLE = (record, out) => {
+    return PATH.some((node) => node?.closest?.(this.#excludeTarget));
+  }
+  #sample(record, out) {
     if (!record) {
       return false;
     }
@@ -913,9 +1025,9 @@ function createDOMInput({
     out.timeMs = record.timeMs;
     out.active = record.active;
     return true;
-  };
-  const NOTIFY_POINTER = (type, record, originalEvent, reason) => {
-    if (!onPointer) {
+  }
+  #notifyPointer(type, record, originalEvent, reason) {
+    if (!this.#onPointer) {
       return;
     }
     const VALUE = {
@@ -923,71 +1035,72 @@ function createDOMInput({
       originalEvent,
       reason
     };
-    SAMPLE(record, VALUE);
-    onPointer(VALUE);
-  };
-  const UPDATE_POSITION = (record, event) => {
-    if (!pointerPositionInto(event, target, record)) {
+    this.#sample(record, VALUE);
+    (0, this.#onPointer)(VALUE);
+  }
+  #updatePosition(record, event) {
+    if (!PointerBindings.pointerPositionInto(event, this.#target, record)) {
       return false;
     }
     record.buttons = event.buttons;
     record.timeMs = event.timeStamp;
-    latest = record;
+    this.#latest = record;
     return true;
-  };
-  const SYNC_BUTTONS = (record, event) => {
-    for (const [BUTTON, ACTION] of BUTTON_MAP) {
+  }
+  #syncButtons(record, event) {
+    for (const [BUTTON, ACTION] of this.#buttonMap) {
       const DOWN = (event.buttons & BUTTON_BITS[BUTTON]) !== 0;
       let source = record.sources.get(BUTTON);
       if (DOWN && !source) {
         source = /* @__PURE__ */ Symbol(`pointer:${event.pointerId}:${BUTTON}`);
         record.sources.set(BUTTON, source);
-        state.set(ACTION, source, true);
+        this.#state.set(ACTION, source, true);
       } else if (!DOWN && source) {
-        state.releaseSource(source);
+        this.#state.releaseSource(source);
         record.sources.delete(BUTTON);
       }
     }
-  };
-  const RELEASE_CAPTURE = (id) => {
+  }
+  #releaseCapture(id) {
     try {
-      if (target.hasPointerCapture?.(id)) {
-        target.releasePointerCapture(id);
+      if (this.#target.hasPointerCapture?.(id)) {
+        this.#target.releasePointerCapture(id);
       }
     } catch {
     }
-  };
-  const DROP_POINTER = (record) => {
-    POINTERS.delete(record.pointerId);
+  }
+  #dropPointer(record) {
+    this.#pointers.delete(record.pointerId);
     record.active = false;
     for (const SOURCE of record.sources.values()) {
-      state.releaseSource(SOURCE);
+      this.#state.releaseSource(SOURCE);
     }
     record.sources.clear();
-    RELEASE_CAPTURE(record.pointerId);
-  };
-  const RELEASE_ALL = (event) => {
-    const RELEASED = onPointer ? [...POINTERS.values()] : [];
-    for (const SOURCE of ACTIVE_KEYS.values()) {
-      state.releaseSource(SOURCE);
+    this.#releaseCapture(record.pointerId);
+    this.#stopHold(record);
+  }
+  #releaseAll = (event) => {
+    const RELEASED = this.#onPointer ? [...this.#pointers.values()] : [];
+    for (const SOURCE of this.#activeKeys.values()) {
+      this.#state.releaseSource(SOURCE);
     }
-    ACTIVE_KEYS.clear();
-    for (const RECORD of POINTERS.values()) {
-      DROP_POINTER(RECORD);
+    this.#activeKeys.clear();
+    for (const RECORD of this.#pointers.values()) {
+      this.#dropPointer(RECORD);
     }
-    lastTap = null;
-    latest = null;
+    this.#lastTap = null;
+    this.#latest = null;
     const REASON = typeof event === "string" ? event : event?.type ?? "releaseAll";
     const ERRORS = [];
     for (const RECORD of RELEASED) {
       try {
-        NOTIFY_POINTER("cancel", RECORD, event?.type ? event : null, REASON);
+        this.#notifyPointer("cancel", RECORD, event?.type ? event : null, REASON);
       } catch (error) {
         ERRORS.push(error);
       }
     }
     try {
-      onRelease?.({
+      (0, this.#onRelease)?.({
         reason: REASON,
         originalEvent: event?.type ? event : null
       });
@@ -998,50 +1111,88 @@ function createDOMInput({
       throw new AggregateError(ERRORS, "input release callbacks failed");
     }
   };
-  const CANCEL_GESTURE = (record) => {
+  #cancelGestures = () => {
+    this.#lastTap = null;
+    for (const RECORD of this.#pointers.values()) {
+      this.#cancelGesture(RECORD);
+    }
+  };
+  #stopHold(record) {
+    if (this.#hold?.record !== record) {
+      return;
+    }
+    clearTimeout(this.#hold.timer);
+    this.#hold = null;
+    this.#onHoldChange?.(null);
+  }
+  #previewHold(record) {
+    if (!this.#onHoldChange) {
+      return;
+    }
+    const POINT = {};
+    this.#sample(record, POINT);
+    this.#onHoldChange(POINT);
+  }
+  #startHold(record) {
+    const TIMER = setTimeout(() => {
+      if (this.#hold?.record !== record) {
+        return;
+      }
+      this.#cancelGesture(record);
+      if (!this.#doc.hidden && !this.#disposed) {
+        this.#emitGesture("hold", record, record.startMs + this.#gesture.holdMs);
+      }
+    }, this.#gesture.holdMs);
+    this.#hold = { record, timer: TIMER };
+    this.#previewHold(record);
+  }
+  #cancelGesture(record) {
     record.gestureCanceled = true;
-    lastTap = null;
-  };
-  const MOVED = (record, event) => hypot(event.clientX - record.startX, event.clientY - record.startY) > GESTURE.dragSlop;
-  const CHECK_GESTURE = (record, event) => {
-    if (!GESTURE || record.gestureCanceled) {
+    this.#stopHold(record);
+    this.#lastTap = null;
+  }
+  #moved(record, event) {
+    return hypot(event.clientX - record.startX, event.clientY - record.startY) > this.#gesture.dragSlop;
+  }
+  #checkGesture(record, event) {
+    if (!this.#gesture || record.gestureCanceled) {
       return;
     }
-    if (MOVED(record, event) || (event.buttons & ~BUTTON_BITS[GESTURE.button]) !== 0) {
-      CANCEL_GESTURE(record);
+    if (!this.#gesture.track && this.#moved(record, event) || this.#gesture.hold && (record.u < 0 || record.u > 1 || record.v < 0 || record.v > 1) || (event.buttons & ~BUTTON_BITS[this.#gesture.button]) !== 0) {
+      this.#cancelGesture(record);
     }
-  };
-  const KEYDOWN = (event) => {
-    const ACTION = KEY_MAP.get(event.code);
-    if (!ACTION || DOC.hidden || EXCLUDED(event)) {
+  }
+  #keydown = (event) => {
+    const ACTION = this.#keyMap.get(event.code);
+    if (!ACTION || this.#doc.hidden || this.#excluded(event)) {
       return;
     }
-    if (!ACTIVE_KEYS.has(event.code)) {
+    if (!this.#activeKeys.has(event.code)) {
       if (event.repeat) {
         return;
       }
       const SOURCE = /* @__PURE__ */ Symbol(`key:${event.code}`);
-      ACTIVE_KEYS.set(event.code, SOURCE);
-      state.set(ACTION, SOURCE, true);
+      this.#activeKeys.set(event.code, SOURCE);
+      this.#state.set(ACTION, SOURCE, true);
     }
-    PREVENT(event);
+    this.#prevent(event);
   };
-  const KEYUP = (event) => {
-    const SOURCE = ACTIVE_KEYS.get(event.code);
+  #keyup = (event) => {
+    const SOURCE = this.#activeKeys.get(event.code);
     if (!SOURCE) {
       return;
     }
-    state.releaseSource(SOURCE);
-    ACTIVE_KEYS.delete(event.code);
-    if (!EXCLUDED(event)) {
-      PREVENT(event);
+    this.#state.releaseSource(SOURCE);
+    this.#activeKeys.delete(event.code);
+    if (!this.#excluded(event)) {
+      this.#prevent(event);
     }
   };
-  const POINTERDOWN = (event) => {
-    if (DOC.hidden || EXCLUDED(event) || POINTERS.has(event.pointerId)) {
+  #pointerdown = (event) => {
+    if (this.#doc.hidden || this.#excluded(event) || this.#pointers.has(event.pointerId)) {
       return;
     }
-    if (!BUTTON_MAP.has(event.button) && (!GESTURE || event.button !== GESTURE.button)) {
+    if (!this.#buttonMap.has(event.button) && (!this.#gesture || event.button !== this.#gesture.button)) {
       return;
     }
     const RECORD = {
@@ -1052,275 +1203,328 @@ function createDOMInput({
       startX: event.clientX,
       startY: event.clientY,
       startMs: event.timeStamp,
-      gestureCanceled: !GESTURE || event.button !== GESTURE.button || POINTERS.size > 0
+      gestureCanceled: !this.#gesture || event.button !== this.#gesture.button || this.#gesture.pointerType !== void 0 && event.pointerType !== this.#gesture.pointerType || (this.#gesture.track ? !!this.#hold : this.#pointers.size > 0)
     };
-    if (!UPDATE_POSITION(RECORD, event)) {
+    if (!this.#updatePosition(RECORD, event)) {
       return;
     }
-    if (POINTERS.size) {
-      for (const OTHER of POINTERS.values()) {
-        CANCEL_GESTURE(OTHER);
+    if (this.#pointers.size && !this.#gesture?.track) {
+      for (const OTHER of this.#pointers.values()) {
+        this.#cancelGesture(OTHER);
       }
     }
-    POINTERS.set(event.pointerId, RECORD);
-    SYNC_BUTTONS(RECORD, event);
-    CHECK_GESTURE(RECORD, event);
+    this.#pointers.set(event.pointerId, RECORD);
+    this.#syncButtons(RECORD, event);
+    this.#checkGesture(RECORD, event);
     try {
-      target.setPointerCapture?.(event.pointerId);
+      this.#target.setPointerCapture?.(event.pointerId);
     } catch {
     }
-    PREVENT(event);
-    NOTIFY_POINTER("down", RECORD, event);
+    this.#prevent(event);
+    if (this.#gesture?.hold && !RECORD.gestureCanceled) {
+      this.#startHold(RECORD);
+    }
+    this.#notifyPointer("down", RECORD, event);
   };
-  const POINTERMOVE = (event) => {
-    const RECORD = POINTERS.get(event.pointerId);
+  #pointermove = (event) => {
+    const RECORD = this.#pointers.get(event.pointerId);
     if (!RECORD) {
-      if (INSIDE(event) && !EXCLUDED(event)) {
-        const HOVER = latest && !latest.active && latest.pointerId === event.pointerId ? latest : {
+      if (this.#inside(event) && !this.#excluded(event)) {
+        const HOVER = this.#latest && !this.#latest.active && this.#latest.pointerId === event.pointerId ? this.#latest : {
           pointerId: event.pointerId,
           pointerType: event.pointerType,
           active: false
         };
-        if (UPDATE_POSITION(HOVER, event)) {
-          NOTIFY_POINTER("move", HOVER, event);
+        if (this.#updatePosition(HOVER, event)) {
+          this.#notifyPointer("move", HOVER, event);
         }
       }
       return;
     }
-    if (!UPDATE_POSITION(RECORD, event)) {
-      CANCEL_GESTURE(RECORD);
+    if (!this.#updatePosition(RECORD, event)) {
+      this.#cancelGesture(RECORD);
     }
-    CHECK_GESTURE(RECORD, event);
-    SYNC_BUTTONS(RECORD, event);
-    PREVENT(event);
-    NOTIFY_POINTER("move", RECORD, event);
+    this.#checkGesture(RECORD, event);
+    this.#syncButtons(RECORD, event);
+    this.#prevent(event);
+    if (this.#hold?.record === RECORD) {
+      this.#previewHold(RECORD);
+    }
+    this.#notifyPointer("move", RECORD, event);
   };
-  const POINTEREND = (event, canceled) => {
-    const RECORD = POINTERS.get(event.pointerId);
+  #pointerend(event, canceled) {
+    const RECORD = this.#pointers.get(event.pointerId);
     if (!RECORD) {
       return;
     }
-    const VALID_POSITION = UPDATE_POSITION(RECORD, event);
-    CHECK_GESTURE(RECORD, event);
-    DROP_POINTER(RECORD);
+    const VALID_POSITION = this.#updatePosition(RECORD, event);
+    this.#checkGesture(RECORD, event);
+    this.#dropPointer(RECORD);
     if (!canceled) {
-      PREVENT(event);
+      this.#prevent(event);
     }
-    NOTIFY_POINTER(canceled ? "cancel" : "up", RECORD, event, canceled ? "pointercancel" : void 0);
-    if (!GESTURE) {
+    this.#notifyPointer(canceled ? "cancel" : "up", RECORD, event, canceled ? "pointercancel" : void 0);
+    if (!this.#gesture) {
       return;
     }
     const DURATION = event.timeStamp - RECORD.startMs;
-    if (canceled || !VALID_POSITION || RECORD.gestureCanceled || !Number.isFinite(DURATION) || DURATION < 0 || DURATION > GESTURE.tapMs || RECORD.u < 0 || RECORD.u > 1 || RECORD.v < 0 || RECORD.v > 1) {
-      lastTap = null;
+    if (canceled || !VALID_POSITION || RECORD.gestureCanceled || !Number.isFinite(DURATION) || DURATION < 0 || RECORD.u < 0 || RECORD.u > 1 || RECORD.v < 0 || RECORD.v > 1) {
+      this.#lastTap = null;
       return;
     }
-    const GAP = lastTap ? event.timeStamp - lastTap.timeMs : Infinity;
-    const DOUBLE = !!GESTURE.doubleTap && !!lastTap && lastTap.pointerType === RECORD.pointerType && GAP >= 0 && GAP <= GESTURE.doubleTapMs && hypot(event.clientX - lastTap.clientX, event.clientY - lastTap.clientY) <= GESTURE.doubleTapSlop;
+    if (this.#gesture.hold && DURATION >= this.#gesture.holdMs) {
+      this.#lastTap = null;
+      this.#emitGesture("hold", RECORD, RECORD.timeMs);
+      return;
+    }
+    if (DURATION > this.#gesture.tapMs || !this.#gesture.tap && !this.#gesture.doubleTap) {
+      this.#lastTap = null;
+      return;
+    }
+    const GAP = this.#lastTap ? event.timeStamp - this.#lastTap.timeMs : Infinity;
+    const DOUBLE = !!this.#gesture.doubleTap && !!this.#lastTap && this.#lastTap.pointerType === RECORD.pointerType && GAP >= 0 && GAP <= this.#gesture.doubleTapMs && hypot(event.clientX - this.#lastTap.clientX, event.clientY - this.#lastTap.clientY) <= this.#gesture.doubleTapSlop;
     const TYPE = DOUBLE ? "doubleTap" : "tap";
-    const ACTION = GESTURE[TYPE];
-    lastTap = DOUBLE ? null : {
+    this.#lastTap = DOUBLE ? null : {
       timeMs: event.timeStamp,
       clientX: event.clientX,
       clientY: event.clientY,
       pointerType: RECORD.pointerType
     };
+    this.#emitGesture(TYPE, RECORD, RECORD.timeMs);
+  }
+  #emitGesture(type, record, timeMs) {
+    const ACTION = this.#gesture[type];
     if (ACTION) {
-      state.pulse(ACTION);
+      this.#state.pulse(ACTION);
     }
-    if (onGesture) {
-      onGesture({
-        type: TYPE,
-        action: ACTION ?? null,
-        pointerId: RECORD.pointerId,
-        pointerType: RECORD.pointerType,
-        x: RECORD.x,
-        y: RECORD.y,
-        u: RECORD.u,
-        v: RECORD.v,
-        timeMs: RECORD.timeMs
-      });
+    (0, this.#onGesture)?.({
+      type,
+      action: ACTION ?? null,
+      pointerId: record.pointerId,
+      pointerType: record.pointerType,
+      x: record.x,
+      y: record.y,
+      u: record.u,
+      v: record.v,
+      timeMs
+    });
+  }
+  #unrelatedDown = (event) => {
+    if (this.#gesture?.track) {
+      if (!this.#inside(event) || this.#pointers.size) {
+        this.#lastTap = null;
+      }
+      return;
     }
-  };
-  const UNRELATED_DOWN = (event) => {
-    if (!INSIDE(event) || EXCLUDED(event) || !BUTTON_MAP.has(event.button) && GESTURE && event.button !== GESTURE.button) {
-      lastTap = null;
-      for (const RECORD of POINTERS.values()) {
-        CANCEL_GESTURE(RECORD);
+    if (!this.#inside(event) || this.#excluded(event) || !this.#buttonMap.has(event.button) && this.#gesture && event.button !== this.#gesture.button) {
+      this.#lastTap = null;
+      for (const RECORD of this.#pointers.values()) {
+        this.#cancelGesture(RECORD);
       }
     }
   };
-  const LOSTCAPTURE = (event) => {
-    const RECORD = POINTERS.get(event.pointerId);
+  #lostcapture = (event) => {
+    const RECORD = this.#pointers.get(event.pointerId);
     if (!RECORD) {
       return;
     }
-    DROP_POINTER(RECORD);
-    lastTap = null;
-    NOTIFY_POINTER("cancel", RECORD, event, "lostpointercapture");
+    this.#dropPointer(RECORD);
+    this.#lastTap = null;
+    this.#notifyPointer("cancel", RECORD, event, "lostpointercapture");
   };
-  LISTEN(keyboardTarget, "keydown", KEYDOWN);
-  LISTEN(DOC, "keyup", KEYUP, true);
-  LISTEN(target, "pointerdown", POINTERDOWN, {
-    passive: false
-  });
-  LISTEN(DOC, "pointerdown", UNRELATED_DOWN, true);
-  LISTEN(DOC, "pointermove", POINTERMOVE, {
-    capture: true,
-    passive: false
-  });
-  LISTEN(DOC, "pointerup", (event) => POINTEREND(event, false), {
-    capture: true,
-    passive: false
-  });
-  LISTEN(DOC, "pointercancel", (event) => POINTEREND(event, true), true);
-  LISTEN(target, "lostpointercapture", LOSTCAPTURE);
-  LISTEN(DOC, "visibilitychange", (event) => {
-    if (DOC.hidden) {
-      RELEASE_ALL(event);
+  #samplePointerInto = (pointerId, out) => {
+    return this.#sample(this.#pointers.get(pointerId), out);
+  };
+  #sampleLatestPointerInto = (out) => {
+    return this.#sample(this.#latest, out);
+  };
+  #dispose = () => {
+    if (this.#disposed) {
+      return;
     }
-  });
-  if (DOC.defaultView) {
-    LISTEN(DOC.defaultView, "blur", RELEASE_ALL);
-    LISTEN(DOC.defaultView, "pagehide", RELEASE_ALL);
-  }
-  if (preventDefault && (BUTTON_MAP.has(2) || GESTURE?.button === 2)) {
-    LISTEN(target, "contextmenu", (event) => {
-      if (!EXCLUDED(event)) {
-        PREVENT(event);
-      }
-    });
-  }
-  if (touchAction !== void 0 && target.style) {
-    target.style.touchAction = touchAction;
-  }
-  return {
-    state,
-    get disposed() {
-      return disposed;
-    },
-    samplePointerInto(pointerId, out) {
-      return SAMPLE(POINTERS.get(pointerId), out);
-    },
-    sampleLatestPointerInto(out) {
-      return SAMPLE(latest, out);
-    },
-    releaseAll: RELEASE_ALL,
-    dispose() {
-      if (disposed) {
-        return;
-      }
-      disposed = true;
-      for (const REMOVE of REMOVERS) {
-        REMOVE();
-      }
-      try {
-        RELEASE_ALL("dispose");
-      } finally {
-        if (touchAction !== void 0 && target.style?.touchAction === touchAction) {
-          target.style.touchAction = OLD_TOUCH_ACTION;
-        }
+    this.#disposed = true;
+    for (const REMOVE of this.#removers) {
+      REMOVE();
+    }
+    try {
+      this.#releaseAll("dispose");
+    } finally {
+      if (this.#touchAction !== void 0 && this.#target.style?.touchAction === this.#touchAction) {
+        this.#target.style.touchAction = this.#oldTouchAction;
       }
     }
   };
-}
+};
 
 // modules/input/axis-codec.js
+var AxisQuantization = class {
+  static quantizeAxis(axis) {
+    const CLAMPED = Math.min(1, Math.max(-1, Number.isFinite(axis) ? axis : 0));
+    return Math.round(CENTRE + CLAMPED * SCALE);
+  }
+  static dequantizeAxis(byte) {
+    return (byte - CENTRE) / SCALE;
+  }
+};
+var QUANTIZE_AXIS = AxisQuantization.quantizeAxis;
+var DEQUANTIZE_AXIS = AxisQuantization.dequantizeAxis;
 var CENTRE = 128;
 var SCALE = 127;
-function quantizeAxis(axis) {
-  const CLAMPED = Math.min(1, Math.max(-1, Number.isFinite(axis) ? axis : 0));
-  return Math.round(CENTRE + CLAMPED * SCALE);
+function createAxisInputCodec(...args) {
+  return new AxisInputCodec(...args);
 }
-function dequantizeAxis(byte) {
-  return (byte - CENTRE) / SCALE;
-}
-function createAxisInputCodec({ axes = 2, buttons = [] } = {}) {
-  if (!Number.isSafeInteger(axes) || axes < 1 || axes > 8) {
-    throw new RangeError("axes must be an integer between 1 and 8");
-  }
-  if (!Array.isArray(buttons) || buttons.length > 8) {
-    throw new RangeError("buttons must be an array of at most 8 names");
-  }
-  const SIZE = axes + 1;
-  function encode(values, pressed) {
-    const PAYLOAD = new Uint8Array(SIZE);
-    for (let i = 0; i < axes; i++) {
-      PAYLOAD[i] = quantizeAxis(values?.[i] ?? 0);
+var AxisInputCodec = class {
+  #axes;
+  #buttons;
+  #size;
+  constructor({ axes = 2, buttons = [] } = {}) {
+    this.#axes = axes;
+    this.#buttons = buttons;
+    if (!Number.isSafeInteger(this.#axes) || this.#axes < 1 || this.#axes > 8) {
+      throw new RangeError("axes must be an integer between 1 and 8");
     }
-    let mask = 0;
-    for (const NAME of pressed ?? []) {
-      const INDEX = buttons.indexOf(NAME);
-      if (INDEX < 0) {
-        throw new TypeError("Unknown button " + NAME);
-      }
-      mask |= 1 << INDEX;
+    if (!Array.isArray(this.#buttons) || this.#buttons.length > 8) {
+      throw new RangeError("buttons must be an array of at most 8 names");
     }
-    PAYLOAD[axes] = mask;
+    this.#size = this.#axes + 1;
+    this.size = this.#size;
+    this.encodeHeld = this.#encodeHeld;
+    this.encodeEdge = this.#encodeEdge;
+    this.decode = this.#decode;
+  }
+  #encode(values, mask) {
+    const PAYLOAD = new Uint8Array(this.#size);
+    for (let i = 0; i < this.#axes; i++) {
+      PAYLOAD[i] = AxisQuantization.quantizeAxis(values?.[i] ?? 0);
+    }
+    PAYLOAD[this.#axes] = mask;
     return PAYLOAD;
   }
-  return {
-    size: SIZE,
-    // held 축 상태 명령. 버튼 비트는 0입니다.
-    encodeHeld(values) {
-      return encode(values, []);
-    },
-    // 버튼 edge 명령. 축은 중심값으로 채웁니다.
-    encodeEdge(button) {
-      return encode([], [button]);
-    },
-    // 잘못된 페이로드는 null. edge면 { edge: 이름 }, held면 { axes: [...] }.
-    decode(payload) {
-      if (!payload || payload.length !== SIZE) {
+  #encodeHeld = (values) => {
+    return this.#encode(values, 0);
+  };
+  #encodeEdge = (button) => {
+    const INDEX = this.#buttons.indexOf(button);
+    if (INDEX < 0) {
+      throw new TypeError("Unknown button " + button);
+    }
+    return this.#encode(null, 1 << INDEX);
+  };
+  #decode = (payload) => {
+    if (!payload || payload.length !== this.#size) {
+      return null;
+    }
+    for (let i = 0; i < this.#axes; i++) {
+      if (payload[i] === 0) {
         return null;
       }
-      for (let i = 0; i < axes; i++) {
-        if (payload[i] === 0) {
-          return null;
-        }
-      }
-      const MASK = payload[axes];
-      if (MASK !== 0) {
-        if (MASK & MASK - 1) {
-          return null;
-        }
-        const INDEX = 31 - Math.clz32(MASK);
-        if (INDEX >= buttons.length) {
-          return null;
-        }
-        return { edge: buttons[INDEX] };
-      }
-      const VALUES = [];
-      for (let i = 0; i < axes; i++) {
-        VALUES.push(dequantizeAxis(payload[i]));
-      }
-      return { axes: VALUES };
     }
+    const MASK = payload[this.#axes];
+    if (MASK !== 0) {
+      if (MASK & MASK - 1) {
+        return null;
+      }
+      const INDEX = 31 - Math.clz32(MASK);
+      if (INDEX >= this.#buttons.length) {
+        return null;
+      }
+      return { edge: this.#buttons[INDEX] };
+    }
+    const VALUES = [];
+    for (let i = 0; i < this.#axes; i++) {
+      VALUES.push(AxisQuantization.dequantizeAxis(payload[i]));
+    }
+    return { axes: VALUES };
   };
-}
+};
 
 // modules/input/gestures.js
-function angleDelta(current, previous) {
-  const DIFFERENCE = current - previous;
-  return atan2(sin(DIFFERENCE), cos(DIFFERENCE));
-}
-function dragInto(startX, startY, x, y, limit, out) {
-  if (!(limit >= 0)) {
-    throw new RangeError("limit must be non-negative");
+var PointerGestures = class {
+  /** 두 방향 사이의 부호 있는 최단 회전각. 라디안이며 회전 중심의 무시 반경은 호출자가 결정한다. */
+  static angleDelta(current, previous) {
+    const DIFFERENCE = current - previous;
+    return atan2(sin(DIFFERENCE), cos(DIFFERENCE));
   }
-  out.dx = x - startX;
-  out.dy = y - startY;
-  out.distance = hypot(out.dx, out.dy);
-  out.scale = out.distance > limit ? limit / out.distance : 1;
-  return out;
-}
+  /** 축 이름과 무관한 평면 드래그. 변위와 길이 제한 비율을 분리해 게임이 발사와 표시 양쪽에 사용할 수 있다. */
+  static dragInto(startX, startY, x, y, limit, out) {
+    if (!(limit >= 0)) {
+      throw new RangeError("limit must be non-negative");
+    }
+    out.dx = x - startX;
+    out.dy = y - startY;
+    out.distance = hypot(out.dx, out.dy);
+    out.scale = out.distance > limit ? limit / out.distance : 1;
+    return out;
+  }
+};
+var ANGLE_DELTA = PointerGestures.angleDelta;
+var DRAG_INTO = PointerGestures.dragInto;
+
+// modules/input/virtual-stick.js
+var VirtualStick = class {
+  #radius;
+  #deadzone;
+  #owner = null;
+  #drag = {};
+  #x = 0;
+  #y = 0;
+  constructor({ radius = 0.5, deadzone = 0 } = {}) {
+    if (!Number.isFinite(radius) || radius <= 0 || radius > 0.5) {
+      throw new RangeError("radius must be in (0, 0.5]");
+    }
+    if (!Number.isFinite(deadzone) || deadzone < 0 || deadzone >= radius) {
+      throw new RangeError("deadzone must be in [0, radius)");
+    }
+    this.#radius = radius;
+    this.#deadzone = deadzone;
+  }
+  get active() {
+    return this.#owner !== null;
+  }
+  get x() {
+    return this.#x;
+  }
+  get y() {
+    return this.#y;
+  }
+  /** createDOMInput의 onPointer 표본을 받아 이 스틱이 처리한 경우에만 true를 반환한다. */
+  handle({ type, pointerId, u, v, active }) {
+    if (!this.active) {
+      if (type !== "down" || !active || !Number.isSafeInteger(pointerId)) {
+        return false;
+      }
+      this.#owner = pointerId;
+    }
+    if (this.#owner !== pointerId) {
+      return false;
+    }
+    if (type === "up" || type === "cancel" || !active || !Number.isFinite(u) || !Number.isFinite(v)) {
+      this.reset();
+      return true;
+    }
+    const DRAG = DRAG_INTO(0.5, 0.5, u, v, this.#radius, this.#drag);
+    if (DRAG.distance <= this.#deadzone) {
+      this.#x = this.#y = 0;
+    } else {
+      const STRENGTH = DRAG.scale < 1 ? 1 : (DRAG.distance - this.#deadzone) / (this.#radius - this.#deadzone);
+      this.#x = DRAG.dx / DRAG.distance * STRENGTH;
+      this.#y = DRAG.dy / DRAG.distance * STRENGTH;
+    }
+    return true;
+  }
+  reset() {
+    this.#owner = null;
+    this.#x = this.#y = 0;
+  }
+};
 export {
   ActionState,
-  angleDelta,
+  VirtualStick,
+  ANGLE_DELTA as angleDelta,
   createAxisInputCodec,
   createDOMInput,
-  dequantizeAxis,
-  dragInto,
-  pointerPositionInto,
-  quantizeAxis
+  DEQUANTIZE_AXIS as dequantizeAxis,
+  DRAG_INTO as dragInto,
+  POINTER_POSITION_INTO as pointerPositionInto,
+  QUANTIZE_AXIS as quantizeAxis
 };

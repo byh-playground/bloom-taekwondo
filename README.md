@@ -14,6 +14,8 @@
 
 가로 화면에서는 겨루기, 온라인 1대1, 자유 연습을 한 줄에서 고른다. 매칭 중에는 온라인 버튼이 같은 자리에서 매칭 취소로 바뀐다. 연습이나 겨루기에 들어가면 게임 화면에 키보드 포커스가 놓인다. P 또는 Esc로 일시 정지하고 다시 누르면 계속한다. 온라인 대전은 일시 정지할 수 없다. 결과 창에서 Esc를 누르면 처음 화면으로 돌아간다.
 
+GameKit [input](https://github.com/byh-playground/bloom-gamekit/tree/main/modules/input)의 `VirtualStick`과 `createDOMInput`이 이동과 탭·길게 누르기를 처리한다. 태권도는 스틱 최대 반경을 지름의 29%로 정하고 길게 누르기를 220ms로 설정한다. [hud](https://github.com/byh-playground/bloom-gamekit/tree/main/modules/hud)의 `resolveLabelInto`는 실제 안내 문구 크기와 조작부 위치를 비교해 위·오른쪽·왼쪽·아래 순으로 배치한다. 빈 공간이 없으면 안내만 숨긴다.
+
 ## 실행과 배포
 
 [게임 페이지](https://byh-playground.github.io/bloom-taekwondo/)에서 설치를 지원하는 브라우저는 첫 화면에 **게임 설치** 버튼을 표시한다. iPhone에서는 Safari 공유 메뉴에서 **홈 화면에 추가**를 선택한다. 처음에는 인터넷에 연결한 채 게임을 열어 로딩을 마친다. 오프라인에서는 자유 연습과 AI 겨루기를 할 수 있고 온라인 1대1은 다시 연결하면 사용할 수 있다.
@@ -24,7 +26,7 @@ Node 24에서 npm ci 후 npm run build를 실행한다. 앱 아이콘과 공유 
 
 Python 3.12에 python -m pip install numpy==2.3.5로 의존성을 설치한다. npm run train을 실행한 후 npm run build로 새 모델을 반영한다. PYTHON 환경변수로 인터프리터를 지정할 수 있다.
 
-- [공통 학습기](https://github.com/byh-playground/bloom-gamekit/pull/420)와 [GameKit 배포본](https://github.com/byh-playground/bloom-gamekit/tree/v0.82.0)을 sdk에 고정했다. 실제 발행된 태그는 v0.82.0이다. 빌드에서 파일 해시를 검사한다.
+- [공통 학습기](https://github.com/byh-playground/bloom-gamekit/pull/420)와 [GameKit 배포본](https://github.com/byh-playground/bloom-gamekit/tree/v0.83.0)을 sdk에 고정했다. 실제 발행된 태그는 v0.83.0이다. 빌드에서 파일 해시를 검사한다.
 - [학습 진입점](training/all.mjs)이 기존 가중치 없이 시범·연습용 src/controller.json을 생성한다. 몸 전체의 자세 모델, 연속 목표 매칭, 보행·점프·착지, 발 고정과 전환, 피격·기상·재접근, 타격 오차 보정을 학습한다. 별도 후보 디렉터리에서 물리 검사를 통과한 모델만 교체한다.
 - 시범은 15개 강체를 직접 구동한다. 자유 연습은 같은 자세 모델로 상체 회전을 보완하고 연속 목표용 잠재 모델로 기술과 발을 고른다. 태권도 표본과 보상, IK, 물리 및 상태 전환 조건은 게임이 소유한다. GameKit SimulationHost가 동일한 권위 런타임을 Worker(SAB → Transferable)로 실행한다. inline 환경 폴백은 진단에 기록한다. 창에는 입력·카메라·렌더·HUD·WebRTC 연결만 둔다.
 - [비교 기록](BENCHMARK.md)

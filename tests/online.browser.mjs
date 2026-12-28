@@ -86,7 +86,10 @@ async function run() {
                                             event.pointerType === 'touch' &&
                                             event.target === document.querySelector('canvas')
                                         )
-                                            window.__duelTouch[type] = event.timeStamp;
+                                            window.__duelTouch[type] = {
+                                                physical: event.timeStamp,
+                                                received: performance.now(),
+                                            };
                                     },
                                     true,
                                 );
@@ -392,9 +395,13 @@ async function run() {
             trace: window.__duelAckTrace,
             gesture: window.__duelTouch,
         }));
-        const eligible = heavy ? gesture.pointerdown + heavyHoldMs : gesture.pointerup;
-        assert.ok(gesture.pointerup >= gesture.pointerdown, 'a real canvas press and release were observed');
-        assert.equal(gesture.pointerup - gesture.pointerdown >= heavyHoldMs, heavy);
+        // The hold timer starts at DOM receipt. Hardware timestamps still distinguish a quick release.
+        const eligible = heavy ? gesture.pointerdown.received + heavyHoldMs : gesture.pointerup.received;
+        assert.ok(
+            gesture.pointerup.physical >= gesture.pointerdown.physical,
+            'a real canvas press and release were observed',
+        );
+        assert.equal(gesture.pointerup.physical - gesture.pointerdown.physical >= heavyHoldMs, heavy);
 
         const hold = trace.find((e) => e.type === 'worker-ack-held');
         assert.equal(trace.filter((e) => e.type === 'post' && e.kind).length, 1, 'one attack per touch');
@@ -405,6 +412,7 @@ async function run() {
             kind: ackKind,
             started,
             eligible,
+            gesture,
             hold,
             edge,
             delivered,

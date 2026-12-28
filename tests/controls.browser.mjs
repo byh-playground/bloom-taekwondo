@@ -39,6 +39,37 @@ try {
         { width: 390, height: 844 },
     ]) {
         await page.setViewportSize(viewport);
+        await page.tap('#reset');
+        await focused('canvas');
+        await page.waitForFunction(
+            () => {
+                const cue = document.querySelector('#cue');
+                if (!cue.dataset.placement || cue.hidden || getComputedStyle(cue).visibility === 'hidden') return false;
+                const r = cue.getBoundingClientRect();
+                const controls = document.querySelectorAll(
+                    'header > *, #match-hud, #result, #show, #push, #heavy, #touch > *, footer',
+                );
+                return (
+                    r.left >= 0 &&
+                    r.top >= 0 &&
+                    r.right <= innerWidth &&
+                    r.bottom <= innerHeight &&
+                    Array.from(controls).every((el) => {
+                        const b = el.getBoundingClientRect();
+                        return (
+                            !b.width ||
+                            !b.height ||
+                            b.right <= r.left ||
+                            b.left >= r.right ||
+                            b.bottom <= r.top ||
+                            b.top >= r.bottom
+                        );
+                    })
+                );
+            },
+            null,
+            { timeout: 4000 },
+        );
         const pad = await page.locator('#stick').boundingBox();
         const point = { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2 };
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
