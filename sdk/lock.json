@@ -15,7 +15,11 @@
         "transport.js": "47e23087f4171e1b12e43cba0fb0abc961fd169f5114f9adacdd6865f7b7aa5f",
         "interpolation.js": "a84598c3af4dcf6452e101cf182f989ecedd65ee0c311c9ec103ea0b6da17e7f",
         "deterministic.js": "7c17463d030cc2164a7c1cc363e1585c393c480f416d4281dd251bdb4d580d06",
-        "rollback.js": "a1fd8f13c9fff600d5f44cceeae6ba855a563d69c241b969635e24896e6ec691"
+        "rollback.js": "a1fd8f13c9fff600d5f44cceeae6ba855a563d69c241b969635e24896e6ec691",
+        "simulation-host.js": "3612e936976a9e49d3efefca4659e1fb22c4c558e23b6ccc4004c59f67b23f1b",
+        "simulation-host-worker.js": "3c02962c933f83d21c74cb93a35757b6e3c1b9f2da65604569458e2ce60668d3",
+        "input.js": "bed90f7e7a38e9bbdfcfad8f51fa78bac36a517b3ccbf36c206713265b4cc7c2",
+        "simloop.js": "23cfcb095301015c6237a753bedebb24fbba159dcda258b11ec3f0b88258e285"
     },
     "trainerSource": "8c3f14210b0dc86134c4af61e304f4a4800a7421",
     "tag": "v0.82.0"

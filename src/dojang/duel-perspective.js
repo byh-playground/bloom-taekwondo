@@ -5,6 +5,27 @@ export class DuelPerspective {
         return { ...p, x: -p.x, z: -p.z };
     }
 
+    static #last(last) {
+        return last?.impact ? { ...last, impact: this.#point(last.impact) } : last;
+    }
+    static #match(match) {
+        return {
+            ...match,
+            playerHealth: match.opponentHealth,
+            opponentHealth: match.playerHealth,
+            winner: match.winner === 'player' ? 'opponent' : match.winner === 'opponent' ? 'player' : match.winner,
+        };
+    }
+    static confirmed(stable, away) {
+        if (!away) return stable;
+        const { opponent, match, ...own } = stable;
+        return {
+            ...opponent,
+            last: this.#last(opponent.last),
+            opponent: { ...own, last: this.#last(own.last) },
+            match: this.#match(match),
+        };
+    }
     static #body(body) {
         const { root, bag, parts, last } = body;
         return {
@@ -16,7 +37,7 @@ export class DuelPerspective {
                 // Left-multiply by a 180-degree rotation around +Y.
                 { x: q.z, y: q.w, z: -q.x, w: -q.y },
             ]),
-            last: last?.impact ? { ...last, impact: this.#point(last.impact) } : last,
+            last: this.#last(last),
         };
     }
 
@@ -29,12 +50,7 @@ export class DuelPerspective {
             redSeat: true,
             net,
             targetPoise: blue.poise,
-            match: {
-                ...match,
-                playerHealth: match.opponentHealth,
-                opponentHealth: match.playerHealth,
-                winner: match.winner === 'player' ? 'opponent' : match.winner === 'opponent' ? 'player' : match.winner,
-            },
+            match: this.#match(match),
         };
     }
 

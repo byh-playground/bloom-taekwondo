@@ -7,6 +7,10 @@ const quick = process.env.QUICK === '1';
 const androidRole = process.env.DUEL_ANDROID_ROLE;
 const firstFrameOnly = process.env.DUEL_FIRST_FRAME === '1';
 const ackWitness = process.env.DUEL_STATE_ACK_WITNESS === '1';
+const holdFirstPose = process.env.DUEL_FIRST_POSE_HOLD === '1';
+const visualWitness = process.env.DUEL_VISUAL_DROP_WITNESS === '1';
+assert.ok(!holdFirstPose || firstFrameOnly, 'first physical sample hold must accompany first RAF witness');
+assert.ok(!visualWitness || (androidRole && !firstFrameOnly && !ackWitness));
 const ackKind = process.env.DUEL_ACK_KIND ?? 'light';
 assert.ok(['light', 'heavy'].includes(ackKind));
 assert.ok(
@@ -63,8 +67,8 @@ async function run() {
                     });
                 });
             await c.addInitScript(
-                ({ delay, holdFirst, observeAck }) => {
-                    if (observeAck) {
+                ({ delay, holdFirst, observeAck, holdPose, observePose }) => {
+                    if (observeAck || observePose) {
                         // Hold only the delivery of an already-received movement
                         // ACK to Main. The real Worker remains available for the
                         // user's next actual touch and all physics/RTC traffic.
@@ -77,20 +81,44 @@ async function run() {
                             armed = true;
                         };
                         window.Worker = class extends NativeWorker {
-                            #commands = [];
+                            #online = false;
+                            #held = [];
+                            #holding = holdPose;
                             postMessage(data, ...rest) {
-                                if (data.command) {
-                                    const c = data.command;
-                                    const lane = c.lane ?? (c.attack || c.clearAttack || c.jump ? 'edge' : 'state');
-                                    this.#commands.push(lane);
+                                if (data.kind === 'command' && data.command?.type === 'online-start') {
+                                    this.#online = true;
+                                    window.__holdDuelPose = () => {
+                                        this.#holding = true;
+                                    };
+                                    window.__releaseDuelPose = () => {
+                                        this.#holding = false;
+                                        for (const resume of this.#held.splice(0)) resume();
+                                    };
+                                    window.__heldDuelPoseCount = () => this.#held.length;
+                                } else if (data.kind === 'command' && data.command?.type === 'online-close')
+                                    this.#online = false;
+                                if (data.kind === 'command' && data.command?.type === 'online-input') {
+                                    const c = data.command.command;
+                                    const lane = c.lane;
                                     record({ type: 'post', lane, kind: c.attack?.kind, age: c.attack?.age });
                                 }
                                 return super.postMessage(data, ...rest);
                             }
                             set onmessage(handler) {
                                 super.onmessage = (event) => {
-                                    if (event.data.inputAck) {
-                                        const lane = this.#commands.shift();
+                                    if (
+                                        this.#online &&
+                                        this.#holding &&
+                                        (event.data.kind === 'frame' ||
+                                            (event.data.kind === 'event' &&
+                                                event.data.event?.type === 'pose-published' &&
+                                                event.data.event.context.type === 'online'))
+                                    ) {
+                                        this.#held.push(() => handler.call(this, event));
+                                        return;
+                                    }
+                                    if (event.data.kind === 'event' && event.data.event?.type === 'input-ack') {
+                                        const lane = event.data.event.lane;
                                         if (lane === 'state' && armed) {
                                             armed = false;
                                             record({ type: 'worker-ack-held', lane });
@@ -151,6 +179,8 @@ async function run() {
                     delay: Number(process.env.DUEL_ONEWAY_MS ?? 0),
                     holdFirst: mobile && firstFrameOnly,
                     observeAck: mobile && ackWitness,
+                    holdPose: mobile && holdFirstPose,
+                    observePose: mobile && (holdFirstPose || visualWitness),
                 },
             );
             const p = await c.newPage();
@@ -191,6 +221,16 @@ async function run() {
         await first.waitForFunction(() => document.querySelector('#online-status').textContent.includes('기다리는'));
         await second.locator('#online-start')[second === touch ? 'tap' : 'click']();
     } else await Promise.all([desktop.locator('#online-start').click(), touch.locator('#online-start').tap()]);
+    if (holdFirstPose) {
+        await touch.waitForFunction(() => window.__heldDuelPoseCount?.() > 0);
+        assert.equal(
+            await touch.locator('body').getAttribute('data-seat'),
+            null,
+            'transport readiness must not expose actionable controls before a physical sample',
+        );
+        assert.equal(await touch.locator('canvas').getAttribute('data-presented-clock'), null);
+        await touch.evaluate(() => window.__releaseDuelPose());
+    }
     try {
         await Promise.all(
             pages.map((p) =>
@@ -249,6 +289,42 @@ async function run() {
     }
     await Promise.all(pages.map((p) => p.waitForSelector('canvas[data-player-screen-x][data-presented-clock]')));
     const starts = await Promise.all(pages.map(snap));
+    if (visualWitness) {
+        const before = await snap(touch);
+        await touch.evaluate(() => window.__holdDuelPose());
+        const target = { x: +before.opponentX, y: +before.opponentY };
+        await touch.touchscreen.tap(target.x, target.y);
+        await touch.waitForFunction(
+            (hp) => +document.querySelector('canvas').dataset.opponentHealth < hp,
+            +before.opponentHealth,
+        );
+        const scored = await snap(touch);
+        const label = await touch.locator('#action-label').textContent();
+        assert.ok(
+            label.includes('적중'),
+            'confirmed contact must produce actual hit feedback despite all physical display samples being withheld',
+        );
+        assert.equal(+scored.lastId, +before.lastId + 1);
+        await desktop.waitForFunction(
+            (hp) => +document.querySelector('canvas').dataset.playerHealth === hp,
+            +scored.opponentHealth,
+        );
+        assert.ok(await touch.evaluate(() => window.__heldDuelPoseCount() > 0));
+        await touch.evaluate(() => window.__releaseDuelPose());
+        await touch.waitForFunction(
+            (clock) => +document.querySelector('canvas').dataset.presentedClock > clock,
+            +before.presentedClock,
+        );
+        await touch.waitForTimeout(850);
+        assert.equal(
+            +(await snap(touch)).lastId,
+            +before.lastId + 1,
+            'later display replay cannot re-trigger the edge',
+        );
+        assert.deepEqual(errors, []);
+        console.log('Reliable contact on held pose lane', seats[1], scored.opponentHealth, label);
+        return;
+    }
     if (ackWitness) {
         const pad = await touch.locator('#stick').boundingBox();
         assert.ok(pad);

@@ -14,15 +14,17 @@ try {
         await TRANSPORT.addInitScript(() => {
             const send = Worker.prototype.postMessage;
             Worker.prototype.postMessage = function (message, ...args) {
-                if (window.delayNextAttack && message.attack && Number.isFinite(message.sentAtMs)) {
+                const input =
+                    message.kind === 'command' && message.command?.type === 'local-frame' && message.command.command;
+                if (window.delayNextAttack && input?.attack && Number.isFinite(input.sentAtMs)) {
                     window.delayNextAttack = false;
-                    this.addEventListener(
-                        'message',
-                        ({ data }) => {
-                            window.delayedReply = { id: data.last?.id ?? 0, queued: data.queued, hits: data.hits };
-                        },
-                        { once: true },
-                    );
+                    const reply = ({ data }) => {
+                        if (data.kind !== 'event' || data.event?.type !== 'pose-published') return;
+                        this.removeEventListener('message', reply);
+                        const f = data.event.metadata;
+                        window.delayedReply = { id: f.last?.id ?? 0, queued: f.queued, hits: f.hits };
+                    };
+                    this.addEventListener('message', reply);
                     setTimeout(() => send.call(this, message, ...args), 225);
                 } else send.call(this, message, ...args);
             };
@@ -51,10 +53,43 @@ try {
         // The preceding unmocked test verifies actual transport age and expiry.
         await PAGE.addInitScript(() => {
             const send = Worker.prototype.postMessage;
+            window.__localInputTrace = [];
             Worker.prototype.postMessage = function (message, ...args) {
-                if (Number.isFinite(message.sentAtMs)) {
-                    message = {
-                        ...message,
+                if (
+                    message.kind === 'command' &&
+                    message.command?.type === 'local-frame' &&
+                    message.command.command.attack
+                ) {
+                    const command = message.command.command;
+                    const trace = {
+                        kind: command.attack.kind,
+                        age: command.attack.age,
+                        target: command.attack.target,
+                        frames: [],
+                    };
+                    window.__localInputTrace.push(trace);
+                    const receipt = ({ data }) => {
+                        if (data.kind !== 'event' || data.event?.type !== 'pose-published') return;
+                        const f = data.event.metadata;
+                        trace.frames.push({
+                            id: f.last?.id,
+                            hit: f.last?.hit,
+                            phase: f.phase,
+                            queued: f.queued,
+                            hp: f.match?.opponentHealth,
+                            clock: f.clock,
+                        });
+                        if (trace.frames.length >= 45 || f.last?.hit) this.removeEventListener('message', receipt);
+                    };
+                    this.addEventListener('message', receipt);
+                }
+                if (
+                    message.kind === 'command' &&
+                    message.command?.type === 'local-frame' &&
+                    Number.isFinite(message.command.command.sentAtMs)
+                ) {
+                    message.command.command = {
+                        ...message.command.command,
                         sentAtMs: Date.prototype.constructor.now(),
                     };
                 }
@@ -220,7 +255,22 @@ try {
         if (MOBILE) await PAGE.touchscreen.tap(x, y);
         else await PAGE.mouse.click(x, y);
         await PAGE.clock.resume();
-        await PAGE.waitForFunction(() => Number(document.querySelector('#opponent-health').textContent) < 100);
+        try {
+            await PAGE.waitForFunction(() => Number(document.querySelector('#opponent-health').textContent) < 100);
+        } catch (error) {
+            console.log(
+                'First scoring failure receipt',
+                JSON.stringify(
+                    await PAGE.evaluate(() => ({
+                        input: window.__localInputTrace.slice(-3),
+                        pose: { ...document.querySelector('canvas').dataset },
+                    })),
+                ),
+                'page errors',
+                ERRORS,
+            );
+            throw error;
+        }
         const firstPoise = Number(await opening.getAttribute('data-target-poise'));
         assert.ok(firstPoise > 0 && firstPoise < 32);
         assert.equal(await opening.getAttribute('data-target-poise-broken'), 'false');
