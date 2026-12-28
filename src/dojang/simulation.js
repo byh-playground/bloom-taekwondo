@@ -5,7 +5,7 @@ import { Vector3, Quaternion } from 'three';
 import { createLatentMatcher, createMotionNetwork, createMotionController } from '../../sdk/motion-matching.js';
 import { CLIPS } from '../clips.js';
 import { condition } from '../taekwondo.js';
-import { pose, createRig, driveRig, HEIGHT, HZ } from '../rig.js';
+import { pose, createRig, driveRig, limitNeck, HEIGHT, HZ } from '../rig.js';
 import brain from '../controller.json' with { type: 'json' };
 const { reaction: RESPONSE, footwork: FOOTWORK, strike: MODEL } = brain;
 
@@ -672,7 +672,7 @@ class Fighter {
         return {
             root: this.#ROOT.toArray(),
             bag: this.#target().body.translation(),
-            parts: this.#BODIES.map((b) => [b.translation(), b.rotation()]),
+            parts: limitNeck(this.#BODIES.map((b) => [b.translation(), b.rotation()])),
             phase: this.#action?.phase ?? 0,
             hits: this.#hits,
             queued: Boolean(this.#buffer.peek(this.#inputClock)),

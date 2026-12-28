@@ -314,14 +314,14 @@ for (const id of ['reset', 'pause-restart', 'restart-match']) {
         if (online.active) {
             if (result()) {
                 navigation.navigate({ screen: 'main' });
-                online.join(version ?? '0.4.3');
+                online.join(version ?? '0.4.4');
             }
             return;
         }
         if (inGame() && !ending()) activate(screen());
     };
 }
-ID('online-start').onclick = () => online.join(version ?? '0.4.3');
+ID('online-start').onclick = () => online.join(version ?? '0.4.4');
 ID('online-cancel').onclick = () => online.leave();
 ID('match-start').onclick = () => {
     online.leave();

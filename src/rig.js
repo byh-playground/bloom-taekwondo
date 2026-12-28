@@ -12,19 +12,30 @@ export const MITT_RADIUS = 0.11;
 export const REST = V(0.18, -0.89, 0.155);
 const Q = (axis, radians) => new Quaternion().setFromAxisAngle(axis, radians);
 const AIM = (a, b) => new Quaternion().setFromUnitVectors(Y, b.clone().sub(a).normalize());
+const SPINE = 0.48,
+    HEAD = 0.27;
+// Neck ball joint relative to the torso: swing tilts the head axis, twist turns it.
+// 0.7 rad tilt / 1.0 rad turn keeps the athlete looking at the target through a
+// kick without the head folding over or separating from the collar.
+const NECK = Object.freeze({
+    torso: 1,
+    head: 2,
+    swing: 0.7,
+    twist: 1,
+});
 export function pose(channels, side, proportion = 0.5, stride) {
     const [X, H, Z, LEAN, YAW, PIVOT, POLE, ROLL, SHIFT, GUARD] = channels;
     const TURN = Q(Y, side * YAW);
     const BASE = V(SHIFT * 0.08, HEIGHT - 0.045 * SHIFT, -side * 0.11 * SHIFT);
     const TORSO = Q(V(0, 0, 1), LEAN).multiply(Q(Y, side * YAW * 0.72));
-    const TOP = BASE.clone().add(Y.clone().applyQuaternion(TORSO).multiplyScalar(0.48));
+    const TOP = BASE.clone().add(Y.clone().applyQuaternion(TORSO).multiplyScalar(SPINE));
     const PARTS = [];
     function add(a, b, radius, parent, rotation = AIM(a, b)) {
         PARTS.push({ center: a.clone().lerp(b, 0.5), rotation, length: a.distanceTo(b), radius, parent, anchor: a });
     }
     add(BASE.clone().add(V(0, -0.08)), BASE.clone().add(V(0, 0.08)), 0.145, -1, TURN);
     add(BASE, TOP, 0.145, 0, TORSO);
-    add(TOP, TOP.clone().add(V(0, 0.27)), 0.119, 1, Q(Y, side * 0.12 * YAW));
+    add(TOP, TOP.clone().add(V(0, HEAD, 0)), 0.119, 1, Q(Y, side * 0.12 * YAW));
     for (const SIGN of [side, -side]) {
         const ATTACK = SIGN === side;
         const HIP = BASE.clone().add(V(0, 0, 0.1 * SIGN).applyQuaternion(TURN));
@@ -212,4 +223,68 @@ export function driveRig(bodies, goals, residual, axis, options) {
         }
     }
     return total;
+}
+const _qTorso = new Quaternion(),
+    _qHead = new Quaternion(),
+    _qRel = new Quaternion(),
+    _qTwist = new Quaternion(),
+    _qSwing = new Quaternion(),
+    _qInverse = new Quaternion(),
+    _axis = new Vector3(),
+    _pivot = new Vector3(),
+    _point = new Vector3();
+
+function wrap(angle) {
+    return angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI));
+}
+
+// Keep the published neck inside its ball-joint cone: the head can tilt by
+// NECK.swing and turn by NECK.twist relative to the torso. The projection edits
+// only the head pair of a pose parts array and preserves the joint pivot, so the
+// simulation step and its trained motion data stay untouched.
+// Link lengths default to the shared rig; callers using another trained rig
+// (the showcase actor reads src/controller.json) pass its actual link lengths.
+export function limitNeck(parts, spine = SPINE, headLength = HEAD) {
+    const torso = parts[NECK.torso],
+        head = parts[NECK.head];
+    const T = torso[1],
+        H = head[1];
+    _qTorso.set(T.x, T.y, T.z, T.w);
+    _qHead.set(H.x, H.y, H.z, H.w);
+    _qRel.copy(_qTorso).invert().multiply(_qHead);
+    const twist = wrap(2 * Math.atan2(_qRel.y, _qRel.w));
+    _qTwist.set(0, Math.sin(twist / 2), 0, Math.cos(twist / 2));
+    _qSwing.copy(_qRel).multiply(_qInverse.copy(_qTwist).invert());
+    let w = _qSwing.w,
+        x = _qSwing.x,
+        z = _qSwing.z;
+    if (w < 0) {
+        w = -w;
+        x = -x;
+        z = -z;
+    }
+    const spread = Math.hypot(x, z);
+    const swing = 2 * Math.atan2(spread, w);
+    if (swing <= NECK.swing && Math.abs(twist) <= NECK.twist) return parts;
+    _axis.set(spread > 1e-6 ? x / spread : 1, 0, spread > 1e-6 ? z / spread : 0);
+    const clampedSwing = Math.min(swing, NECK.swing),
+        clampedTwist = Math.max(-NECK.twist, Math.min(NECK.twist, twist));
+    _qSwing.set(
+        _axis.x * Math.sin(clampedSwing / 2),
+        0,
+        _axis.z * Math.sin(clampedSwing / 2),
+        Math.cos(clampedSwing / 2),
+    );
+    _qTwist.set(0, Math.sin(clampedTwist / 2), 0, Math.cos(clampedTwist / 2));
+    _qHead.copy(_qTorso).multiply(_qSwing).multiply(_qTwist);
+    const base = torso[0];
+    _pivot.set(0, spine / 2, 0).applyQuaternion(_qTorso);
+    _pivot.set(base.x + _pivot.x, base.y + _pivot.y, base.z + _pivot.z);
+    _point
+        .set(0, headLength / 2, 0)
+        .applyQuaternion(_qHead)
+        .add(_pivot);
+    head[0] = { x: _point.x, y: _point.y, z: _point.z };
+    head[1] = { x: _qHead.x, y: _qHead.y, z: _qHead.z, w: _qHead.w };
+    return parts;
 }
