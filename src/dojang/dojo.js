@@ -1,3 +1,4 @@
+import { enableInstallation } from './installation.js';
 import { SpatialHud } from './spatial-hud.js';
 import { DojangHud } from './dojang-hud.js';
 import { DojangHost } from './dojang-host.js';
@@ -81,7 +82,7 @@ class DojangApplication {
                 this.#element('online-cancel').hidden = !['search', 'waiting', 'pair'].includes(status);
                 if (status === 'disconnected' && this.#screen() !== 'main')
                     this.#navigation.navigate({ screen: 'main' });
-                this.#element('online-start').disabled = !!this.#online.pending;
+                this.#syncOnlineButton();
             },
             () => {
                 this.#onlinePose = new PeerPoseView();
@@ -145,6 +146,9 @@ class DojangApplication {
                 if (this.#inGame() && !this.#ending()) this.#activate(this.#screen());
             };
         }
+        window.addEventListener('offline', this.#syncOnlineButton);
+        window.addEventListener('online', this.#syncOnlineButton);
+        this.#syncOnlineButton();
         this.#element('online-start').onclick = () => this.#online.join(this.#version ?? '0.4.6');
         this.#element('online-cancel').onclick = () => this.#online.leave();
         this.#element('match-start').onclick = () => {
@@ -463,6 +467,12 @@ class DojangApplication {
         }
     };
 
+    #syncOnlineButton = () => {
+        const button = this.#element('online-start');
+        button.disabled = !navigator.onLine || !!this.#online.pending;
+        button.textContent = navigator.onLine ? '온라인 1대1' : '오프라인';
+    };
+
     #loop = (now) => {
         requestAnimationFrame(this.#loop);
         if (!this.#pacer.accept(now)) return;
@@ -479,3 +489,4 @@ class DojangApplication {
     };
 }
 new DojangApplication();
+enableInstallation();
