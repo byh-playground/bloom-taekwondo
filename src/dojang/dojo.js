@@ -232,6 +232,7 @@ function activate(mode) {
         ID('restart-match').textContent = '다시 겨루기';
     }
     epoch++;
+    SCENE.resetImpact?.();
     state = null;
     failed = false;
     paused = false;
@@ -570,6 +571,11 @@ function applyOnlineConfirmed(stable, confirmed) {
     displayMatch(match, previous);
     displayPoise('player', state.poise);
     displayPoise('target', state.targetPoise);
+    CANVAS.dataset.lastId = String(state.last?.id ?? 0);
+    CANVAS.dataset.lastLabel = state.last?.label ?? '';
+    CANVAS.dataset.lastKind = state.last?.kind ?? '';
+    SCENE.confirmedImpact?.(stable, onlinePose?.presented?.clock ?? state.clock, online.guest);
+    displayFeedback(state);
 }
 function receiveFrame(f, context) {
     if (context.type === 'online') {
@@ -633,6 +639,9 @@ function paintFrame(f) {
         CANVAS.dataset.opponentRecovery = f.opponent.recovery ?? '';
         CANVAS.dataset.opponentDown = String(f.opponent.groundedFall);
     }
+    displayFeedback(f);
+}
+function displayFeedback(f) {
     if (ending() || result()) return;
     const L = f.last;
     if (L && L.hit && announced !== L.id) {

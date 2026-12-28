@@ -308,42 +308,48 @@ export function createScene(canvas) {
         shadow.material.opacity = 0.29 - y * 0.2;
     }
     moveMarker(OPPONENT_MARKER, null, false);
-    function burst(color) {
-        const geometry = new T.OctahedronGeometry(0.042),
-            material = new T.MeshBasicMaterial({ color });
-        const sparks = Array.from({ length: 14 }, () => mesh(SCENE, geometry, material));
-        let impact = -10,
-            seen = 0;
-        const point = V();
-        return (fighter, clock) => {
-            if (fighter?.hits !== seen && fighter?.last?.impact) {
-                impact = clock;
-                point.copy(fighter.last.impact);
-                seen = fighter.hits;
+    class ImpactBurst {
+        #sparks;
+        #point = V();
+        #impact = -10;
+        #seen = 0;
+        constructor(color) {
+            const geometry = new T.OctahedronGeometry(0.042),
+                material = new T.MeshBasicMaterial({ color });
+            this.#sparks = Array.from({ length: 14 }, () => mesh(SCENE, geometry, material));
+        }
+        note(fighter, clock) {
+            if (fighter?.hits > this.#seen && fighter.last?.impact) {
+                this.#impact = clock;
+                this.#point.copy(fighter.last.impact);
+                this.#seen = fighter.hits;
             }
-            if (!fighter?.hits) {
-                impact = -10;
-                seen = 0;
-            }
-            const age = clock - impact;
-            sparks.forEach((m, i) => {
+        }
+        reset() {
+            this.#impact = -10;
+            this.#seen = 0;
+        }
+        paint(fighter, clock) {
+            this.note(fighter, clock);
+            const age = Math.max(0, clock - this.#impact);
+            this.#sparks.forEach((m, i) => {
                 m.visible = age < 0.28;
                 if (m.visible) {
-                    const a = (i * TAU) / sparks.length,
+                    const a = (i * TAU) / this.#sparks.length,
                         distance = 0.08 + age * 1.65;
                     m.position.set(
-                        point.x + Math.cos(a) * distance,
-                        point.y + Math.sin(a) * distance,
-                        point.z + 0.38 * distance,
+                        this.#point.x + Math.cos(a) * distance,
+                        this.#point.y + Math.sin(a) * distance,
+                        this.#point.z + 0.38 * distance,
                     );
                     m.scale.set(3, 1, 1).multiplyScalar(1 - age / 0.28);
                     m.rotation.z = a;
                 }
             });
-        };
+        }
     }
-    const PLAYER_BURST = burst(GOLD),
-        OPPONENT_BURST = burst(0xff805c);
+    const PLAYER_BURST = new ImpactBurst(GOLD),
+        OPPONENT_BURST = new ImpactBurst(0xff805c);
     const RAY = new T.Raycaster(),
         FOCUS = V(),
         CAMERA_OFFSET = V(0, 3.3, 10);
@@ -382,8 +388,8 @@ export function createScene(canvas) {
         }
         const blue = f.redSeat ? opponent : f;
         const red = f.redSeat ? f : opponent;
-        PLAYER_BURST(blue, f.clock);
-        OPPONENT_BURST(red, f.clock);
+        PLAYER_BURST.paint(blue, f.clock);
+        OPPONENT_BURST.paint(red, f.clock);
         CAM.position.copy(FOCUS).add(CAMERA_OFFSET);
         CAM.lookAt(FOCUS);
         CAM.updateMatrixWorld();
@@ -435,5 +441,17 @@ export function createScene(canvas) {
         }
         return RAY.ray.intersectPlane(new T.Plane(V(0, 0, 1), -f.root[2]), V());
     }
-    return { paint, project, target };
+    return {
+        paint,
+        project,
+        target,
+        confirmedImpact(stable, clock, away) {
+            PLAYER_BURST.note(away ? stable.opponent : stable, clock);
+            OPPONENT_BURST.note(away ? stable : stable.opponent, clock);
+        },
+        resetImpact() {
+            PLAYER_BURST.reset();
+            OPPONENT_BURST.reset();
+        },
+    };
 }

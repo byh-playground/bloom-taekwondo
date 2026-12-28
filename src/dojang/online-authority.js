@@ -74,10 +74,10 @@ export class OnlineAuthority {
         }
         const f = d.adapter.frame,
             done = d.resultConfirmed;
-        if (this.#ended || (s.tick === this.#last && !done) || (f.match.phase === 'result' && !done)) return;
         const stable = d.adapter.confirmedView(s.confirmedBoundary);
         if (!stable) return;
         this.#confirmed(stable, s.confirmedBoundary);
+        if (this.#ended || (s.tick === this.#last && !done) || (f.match.phase === 'result' && !done)) return;
         const frame = {
             ...OnlineAuthority.#decorate(f, stable),
             opponent: OnlineAuthority.#decorate(f.opponent, stable.opponent),
