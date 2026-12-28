@@ -29,7 +29,7 @@ const server = createServer(async (req, res) => {
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 try {
-    for (const suite of ['pwa.browser', 'canvas', 'host.browser', 'dojang.browser']) {
+    for (const suite of ['pwa.browser', 'controls.browser', 'canvas', 'host.browser', 'dojang.browser']) {
         const child = spawn(process.execPath, ['tests/' + suite + '.mjs'], {
             stdio: 'inherit',
             env: { ...process.env, SITE: 'http://127.0.0.1:' + server.address().port + '/' },

@@ -96,19 +96,20 @@ export class DojangInput {
             this.#releaseStick();
             return;
         }
-        const bounds = this.#stick.getBoundingClientRect();
-        const x = event.x - bounds.width / 2,
-            z = event.y - bounds.height / 2;
-        const length = Math.max(bounds.width * 0.29, Math.hypot(x, z));
+        const x = event.u - 0.5,
+            z = event.v - 0.5;
+        const length = Math.max(0.29, Math.hypot(x, z));
         this.#x = x / length;
         this.#z = z / length;
-        this.#stick.firstElementChild.style.transform = 'translate(' + this.#x * 26 + 'px,' + this.#z * 26 + 'px)';
+        this.#stick.style.setProperty('--dx', this.#x);
+        this.#stick.style.setProperty('--dz', this.#z);
         this.#ports.changed();
     }
     #releaseStick() {
         this.#stickId = null;
         this.#x = this.#z = 0;
-        this.#stick.firstElementChild.style.transform = '';
+        this.#stick.style.removeProperty('--dx');
+        this.#stick.style.removeProperty('--dz');
         if (!this.#clearing) this.#ports.changed();
     }
     #sample(action) {

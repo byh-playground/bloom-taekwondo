@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { pathToFileURL } from 'node:url';
+
+const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
+    args: ['--enable-unsafe-swiftshader'],
+});
+try {
+    const page = await browser.newPage({ viewport: { width: 568, height: 320 }, isMobile: true, hasTouch: true });
+    // Hold matchmaking locally so the cancellation check cannot pair with a player.
+    await page.routeWebSocket('**/matchmaking', () => {});
+    await page.goto(process.env.SITE || pathToFileURL('portable.html').href);
+    const focused = (selector) =>
+        page.waitForFunction((s) => document.activeElement === document.querySelector(s), selector, { timeout: 4500 });
+    await focused('#match-start');
+    const start = await page.locator('#match-start').boundingBox();
+    const online = await page.locator('#online-start').boundingBox();
+    await page.tap('#online-start');
+    await focused('#online-cancel');
+    assert.deepEqual(await page.locator('#online-cancel').boundingBox(), online);
+    assert.deepEqual(await page.locator('#match-start').boundingBox(), start);
+    await page.tap('#online-cancel');
+    await focused('#online-start');
+    await page.tap('#practice-start');
+    await focused('canvas');
+    await page.keyboard.press('Escape');
+    await focused('#resume');
+    await page.keyboard.press('Escape');
+    await focused('canvas');
+    await page.tap('#pause');
+    await page.tap('#pause-restart');
+    await focused('canvas');
+    const cdp = await page.context().newCDPSession(page);
+    for (const viewport of [
+        { width: 568, height: 320 },
+        { width: 390, height: 844 },
+    ]) {
+        await page.setViewportSize(viewport);
+        const pad = await page.locator('#stick').boundingBox();
+        const point = { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2 };
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, x: point.x + 45 }] });
+        await page.waitForFunction(() => document.querySelector('#stick').style.getPropertyValue('--dx') === '1');
+        const knob = await page.locator('#stick i').boundingBox();
+        assert.ok(knob.x > pad.x + (pad.width - knob.width) / 2 && knob.x + knob.width <= pad.x + pad.width - 2);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    console.log('Stable matchmaking layout, pause/resume focus and touch stick bounds passed.');
+} finally {
+    await browser.close();
+}
