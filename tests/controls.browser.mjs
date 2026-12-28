@@ -5,7 +5,8 @@ import { pathToFileURL } from 'node:url';
 
 const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
-    args: ['--enable-unsafe-swiftshader'],
+    // Exercise input on the Canvas renderer too. dojang.browser covers WebGL.
+    args: ['--disable-webgl'],
 });
 try {
     const page = await browser.newPage({ viewport: { width: 568, height: 320 }, isMobile: true, hasTouch: true });
@@ -52,15 +53,20 @@ try {
     const canvas = page.locator('canvas');
     assert.equal(await page.locator('#attack-heavy').count(), 0);
     assert.equal(await canvas.getAttribute('data-last-id'), '0', 'stick motion must not start an attack');
+    // Full deflection during the travel test moves the fighter away from the
+    // starting stance on a slow renderer. Start the aim checks at the same range.
+    await page.tap('#reset');
+    await page.waitForSelector('canvas[data-last-id="0"][data-x]');
+    await focused('canvas');
     // Send cancellation in the same input burst, not after a slow GPU round trip.
     await holdPresentation(page);
     try {
         await canvas.evaluate((c) => {
             window.touchTrace = [];
-            for (const name of ['pointerdown', 'pointercancel'])
-                c.addEventListener(name, (e) => window.touchTrace.push([name, e.timeStamp, performance.now()]), {
-                    once: true,
-                });
+            for (const name of ['pointerdown', 'pointercancel', 'pointerup', 'pointermove'])
+                c.addEventListener(name, (e) =>
+                    window.touchTrace.push([name, e.timeStamp, performance.now(), e.pointerId, e.clientX, e.clientY]),
+                );
         });
         await Promise.all([touch('touchStart', target), touch('touchCancel')]);
         await page.waitForTimeout(310);
