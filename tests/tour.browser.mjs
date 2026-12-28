@@ -90,6 +90,9 @@ try {
     await page.keyboard.press('Enter');
     await page.waitForSelector(visit);
     await page.tap('#tour-action');
+    await page.waitForSelector('#tour-film[data-film="entrance"] canvas[data-renderer="webgl2"]');
+    assert.equal(await page.locator('#arena').getAttribute('data-player-health'), null);
+    await page.tap('#tour-film');
     await page.waitForSelector('canvas[data-player-health="100"][data-last-id="0"]');
     assert.deepEqual(errors, []);
     await page.close();

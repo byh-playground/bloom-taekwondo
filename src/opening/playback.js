@@ -1,10 +1,10 @@
 import { createScenario } from '../../sdk/scenario.js';
-import { OpeningFilm, DURATION } from './film.js';
+import { createFilm } from './tour-film.js';
 
-export function openingTimeline(film, { loop = false, onEnd } = {}) {
+export function filmTimeline(film, { loop = false, onEnd } = {}) {
     const tickRate = 60;
     return createScenario({
-        definition: { seed: 1, tickRate, endTick: DURATION * tickRate, timeline: [], loop },
+        definition: { seed: 1, tickRate, endTick: Math.round(film.duration * tickRate), timeline: [], loop },
         canAdvance: () => !document.hidden,
         onEnd,
         createRun: () => ({
@@ -15,8 +15,8 @@ export function openingTimeline(film, { loop = false, onEnd } = {}) {
     });
 }
 
-// This player lives only between opening the invitation and selecting a rival.
-export class TourOpening {
+// Exactly one disposable film at a time for each dialog.
+export class TourPlayer {
     #button;
     #canvas;
     #film;
@@ -27,12 +27,13 @@ export class TourOpening {
         this.#button = button;
         button.onclick = () => this.#complete();
     }
-    play(finish) {
+    play(shot, finish) {
         this.stop();
         this.#finish = finish;
         const canvas = document.createElement('canvas');
         this.#canvas = canvas;
         this.#button.replaceChildren(canvas);
+        this.#button.dataset.film = shot.kind;
         this.#button.hidden = false;
         this.#button.focus({ preventScroll: true });
         this.#request = requestAnimationFrame(() => {
@@ -41,11 +42,16 @@ export class TourOpening {
                 return;
             }
             canvas.addEventListener('webglcontextlost', this.#lost);
-            this.#film = new OpeningFilm(canvas);
-            this.#scenario = openingTimeline(this.#film, { onEnd: () => this.#complete() });
-            this.#film.warm();
-            document.addEventListener('visibilitychange', this.#visibility);
-            this.#scenario.play();
+            try {
+                this.#film = createFilm(canvas, shot);
+                this.#scenario = filmTimeline(this.#film, { onEnd: () => this.#complete() });
+                this.#film.warm();
+                document.addEventListener('visibilitychange', this.#visibility);
+                this.#scenario.play();
+            } catch (error) {
+                console.error('도장깨기 장면 재생 실패', error);
+                this.#complete(false);
+            }
         });
     }
     #lost = () => this.#complete(false);
@@ -66,6 +72,7 @@ export class TourOpening {
         this.#scenario?.dispose();
         this.#film?.dispose();
         this.#button.hidden = true;
+        delete this.#button.dataset.film;
         this.#button.replaceChildren();
         this.#scenario = this.#film = this.#canvas = this.#finish = null;
     }
