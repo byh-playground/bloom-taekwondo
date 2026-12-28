@@ -160,7 +160,7 @@ try {
                         ) {
                             window.__comboArmed = false;
                             const receipt = window.__openingReceipt;
-                            window.deliverCombo(receipt.x, receipt.y, receipt.heavyX, receipt.heavyY).then(
+                            window.deliverCombo(receipt.x, receipt.y).then(
                                 () => {
                                     window.__comboDone = true;
                                 },
@@ -249,27 +249,33 @@ try {
         } else await PAGE.goto(process.env.SITE || pathToFileURL('portable.html').href);
         await PAGE.locator('#practice-start')[MOBILE ? 'tap' : 'click']();
         await PAGE.waitForSelector('canvas[data-x]');
+        // A short demonstration can finish before the next software-rendered RAF.
+        // Observe its actual HUD transitions before issuing the real click.
         for (const name of ['앞차기', '돌려차기', '옆차기', '내려차기']) {
+            await PAGE.evaluate(() => {
+                const canvas = document.querySelector('canvas');
+                window.demoTransitions = [];
+                const observer = new MutationObserver(() => {
+                    const label = canvas.dataset.demo;
+                    if ((label || window.demoTransitions.length) && label !== window.demoTransitions.at(-1))
+                        window.demoTransitions.push(label);
+                    if (window.demoTransitions.length === 2) observer.disconnect();
+                });
+                observer.observe(canvas, { attributes: true, attributeFilter: ['data-demo'] });
+            });
             await PAGE.locator('#show')[MOBILE ? 'tap' : 'click']();
-            await PAGE.waitForFunction((label) => document.querySelector('canvas').dataset.demo === label, name);
-            await PAGE.waitForFunction(() => document.querySelector('canvas').dataset.demo === '');
+            await PAGE.waitForFunction(() => window.demoTransitions.length === 2, null, { polling: 20 });
+            assert.deepEqual(await PAGE.evaluate(() => window.demoTransitions), [name, '']);
         }
         // Rapid input at the beginning of a kick must expire before the
         // recovery window, including clicks while the Worker is busy.
-        const attack = async (heavy = false) => {
-            if (MOBILE) {
-                if (heavy) await PAGE.locator('#attack-heavy').tap();
-                else await PAGE.touchscreen.tap(252, 416);
-            } else await PAGE.mouse.click(561, 291, { button: heavy ? 'right' : 'left' });
-        };
+        const attack = () => (MOBILE ? PAGE.touchscreen.tap(252, 416) : PAGE.mouse.click(561, 291));
         const cdp = await PAGE.context().newCDPSession(PAGE);
-        const heavy = await PAGE.locator('#attack-heavy').boundingBox();
         await PAGE.exposeFunction('deliverEarlyBurst', async () => {
             const burst = [];
             for (let i = 0; i < 8; i++) {
                 if (MOBILE) {
-                    const p =
-                        i % 2 ? { x: heavy.x + heavy.width / 2, y: heavy.y + heavy.height / 2 } : { x: 252, y: 416 };
+                    const p = { x: 252, y: 416 };
                     burst.push(cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] }));
                     burst.push(cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }));
                 } else {
@@ -464,9 +470,12 @@ try {
             if (MOBILE) await PAGE.touchscreen.tap(x, y);
             else await PAGE.mouse.click(x, y);
         });
-        await PAGE.exposeFunction('deliverCombo', async (x, y, hx, hy) => {
-            if (MOBILE) await PAGE.touchscreen.tap(hx, hy);
-            else await PAGE.mouse.click(x, y, { button: 'right' });
+        await PAGE.exposeFunction('deliverCombo', async (x, y) => {
+            if (MOBILE) {
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+                await PAGE.waitForTimeout(265);
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            } else await PAGE.mouse.click(x, y, { button: 'right' });
         });
         await PAGE.evaluate(() => {
             const canvas = document.querySelector('canvas');
@@ -483,11 +492,8 @@ try {
                 )
                     return;
                 observer.disconnect();
-                const heavy = document.querySelector('#attack-heavy').getBoundingClientRect();
                 window.__comboArmed = true;
                 window.__openingReceipt = {
-                    heavyX: heavy.x + heavy.width / 2,
-                    heavyY: heavy.y + heavy.height / 2,
                     x,
                     y,
                     presentedClock: Number(data.presentedClock),

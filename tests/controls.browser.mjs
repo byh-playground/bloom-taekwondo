@@ -46,6 +46,29 @@ try {
         assert.ok(knob.x > pad.x + (pad.width - knob.width) / 2 && knob.x + knob.width <= pad.x + pad.width - 2);
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     }
+    const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const target = { x: 250, y: 416, id: 2 };
+    const canvas = page.locator('canvas');
+    assert.equal(await page.locator('#attack-heavy').count(), 0);
+    await touch('touchStart', target);
+    await touch('touchCancel');
+    await page.waitForTimeout(310);
+    assert.equal(await canvas.getAttribute('data-last-id'), '0');
+    const pad = await page.locator('#stick').boundingBox();
+    const stick = { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2, id: 1 };
+    await touch('touchStart', stick);
+    await touch('touchStart', stick, { ...target, x: 100 });
+    await touch('touchMove', stick, target);
+    await page.waitForSelector('canvas[data-last-id="1"][data-last-kind="heavy"]', { timeout: 4000 });
+    await page.waitForTimeout(300);
+    await touch('touchEnd');
+    await page.waitForTimeout(450);
+    assert.equal(await canvas.getAttribute('data-last-id'), '1', 'a hold fires just once, with no release kick');
+    await page.tap('#reset');
+    await page.waitForSelector('canvas[data-last-id="0"]');
+    await page.touchscreen.tap(target.x, target.y);
+    await page.waitForSelector('canvas[data-last-id="1"][data-last-kind="light"]', { timeout: 4000 });
+    console.log('Touch cancel, stick + sustained hold, release and tap passed.');
     console.log('Stable matchmaking layout, pause/resume focus and touch stick bounds passed.');
 } finally {
     await browser.close();

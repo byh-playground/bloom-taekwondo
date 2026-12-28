@@ -210,6 +210,11 @@
             #cue[data-placement='low'] {
                 transform: translate(-50%, -50%);
             }
+            @media (pointer: coarse), (max-width: 690px) {
+                #cue[data-placement='low'] {
+                    display: none;
+                }
+            }
             #cue[data-placement='low']::after {
                 display: none;
             }
@@ -276,7 +281,12 @@
                 background: #ffca58;
             }
             #touch span {
-                text-shadow: 0 2px 5px #123;
+                font-size: 13px;
+                text-align: center;
+                padding: 6px 10px;
+                background: #11203adb;
+                border-radius: 12px;
+                white-space: nowrap;
             }
             @media (pointer: coarse), (max-width: 690px) {
                 footer {
@@ -339,9 +349,6 @@
             @media (max-height: 480px) {
                 #stick {
                     --diameter: 84px;
-                }
-                #touch span {
-                    display: none;
                 }
                 #result {
                     left: 20%;
@@ -966,20 +973,27 @@
             #aim[data-kind='heavy']:before {
                 background: #f36d47;
             }
-            .touch-actions {
-                display: flex;
-                gap: 8px;
-                align-items: center;
+            #charge {
+                position: fixed;
+                top: 0;
+                left: 0;
+                transform: translate(-50%, -50%) rotate(-90deg);
+                width: 68px;
+                height: 68px;
+                pointer-events: none;
+                filter: drop-shadow(0 1px 2px #13243b);
             }
-            #attack-heavy {
-                width: 76px;
-                height: 76px;
-                border-radius: 50%;
-                color: #192640;
-                background: #ff9c75;
+            #charge circle:last-child {
+                animation: fill-hold var(--hold) linear both;
+                stroke-dasharray: 100;
             }
-            #attack-heavy:active {
-                background: #ffc3a6;
+            @keyframes fill-hold {
+                from {
+                    stroke-dashoffset: 100;
+                }
+                to {
+                    stroke-dashoffset: 0;
+                }
             }
             @media (max-width: 690px) {
                 body[data-screen='practice'] #match-hud {
@@ -995,11 +1009,7 @@
                 #finish-call {
                     top: max(151px, calc(env(safe-area-inset-top) + 141px));
                 }
-                #touch > span {
-                    display: none;
-                }
-                #jump,
-                #attack-heavy {
+                #jump {
                     width: 68px;
                     height: 68px;
                 }
@@ -1008,8 +1018,7 @@
                 #stick {
                     --diameter: 88px;
                 }
-                #jump,
-                #attack-heavy {
+                #jump {
                     width: 62px;
                     height: 62px;
                     font-size: 13px;
@@ -1026,8 +1035,7 @@
                 .poise-caption {
                     margin-top: 3px;
                 }
-                #jump,
-                #attack-heavy {
+                #jump {
                     width: 62px;
                     height: 62px;
                     font-size: 13px;
@@ -1139,6 +1147,12 @@
         </div>
         <div id="cue" hidden><span>차고 싶은 곳을 눌러봐!</span></div>
         <div id="aim" hidden></div>
+        <div id="charge" hidden aria-hidden="true">
+            <svg viewBox="0 0 72 72" fill="none" stroke-width="5">
+                <circle cx="36" cy="36" r="31" stroke="#13243b99" />
+                <circle cx="36" cy="36" r="31" stroke="#ffce57" pathLength="100" />
+            </svg>
+        </div>
         <button id="push" title="네 방향에서 차례로 밀기 (Q)" aria-label="외부 충격 주기">Q · 충격</button>
         <button id="heavy" title="강제 다운 훈련 (E)" aria-label="강제 다운 훈련">E · 다운</button>
         <button id="show" title="누를 때마다 다른 발차기 시범">동작 시범</button>
@@ -1148,11 +1162,8 @@
         </footer>
         <div id="touch">
             <div id="stick"><i></i></div>
-            <span>탭 평타</span>
-            <div class="touch-actions">
-                <button id="jump">점프</button>
-                <button id="attack-heavy" type="button" aria-label="강타 · 대상 자동 조준">강타</button>
-            </div>
+            <span>탭 평타 · 길게 강타</span>
+            <button id="jump">점프</button>
         </div>
         <dialog class="overlay" id="pause-panel" aria-labelledby="pause-title" hidden>
             <div class="dialog">

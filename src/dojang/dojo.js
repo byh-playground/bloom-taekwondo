@@ -116,6 +116,7 @@ class DojangApplication {
             shove: this.#shove,
             clear: this.#clear,
             aim: this.#aimAttack,
+            preview: (point, duration) => this.#hud.charge(point, duration),
             changed: this.#submitInput,
         });
         this.#goHome = () => {
@@ -182,13 +183,6 @@ class DojangApplication {
             this.#local.close();
             this.#startPreview();
         });
-        this.#element('attack-heavy').onpointerdown = (event) => {
-            if (event.button === 0) this.#autoHeavy();
-        };
-        this.#element('attack-heavy').onclick = (event) => {
-            // 키보드로 버튼을 활성화할 때만 click을 별도 처리한다.
-            if (event.detail === 0) this.#autoHeavy();
-        };
         this.#element('push').onclick = () => this.#shove(4.4);
         this.#element('heavy').onclick = () => this.#shove(10);
         this.#element('jump').onpointerdown = () => {
@@ -319,15 +313,9 @@ class DojangApplication {
 
     #aimAttack = (event, kind) => {
         if (!this.#state || !this.#active()) return;
-        event.preventDefault();
-        this.#canvas.focus();
+        this.#canvas.focus({ preventScroll: true });
         const visible = this.#online.active ? this.#onlinePose?.presented : this.#localPose?.presented;
-        if (visible) this.#rememberAttack(kind, this.#scene.target(event.clientX, event.clientY, visible));
-    };
-
-    #autoHeavy = () => {
-        const visible = this.#online.active ? this.#onlinePose?.presented : this.#localPose?.presented;
-        if (visible) this.#rememberAttack('heavy', visible.bag);
+        if (visible) this.#rememberAttack(kind, this.#scene.target(event.x, event.y, visible));
     };
 
     #shove = (strength) => {

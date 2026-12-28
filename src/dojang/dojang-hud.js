@@ -208,6 +208,13 @@ export class DojangHud {
         this.#id('pause').setAttribute('aria-label', '일시 정지');
         this.action(mode === 'main' ? '' : '도장 준비 중…');
     }
+    charge(point, duration) {
+        const ring = this.#id('charge');
+        ring.hidden = !point;
+        if (!point) return;
+        ring.style.translate = point.x + 'px ' + point.y + 'px';
+        if (duration) ring.style.setProperty('--hold', duration + 'ms');
+    }
     matchmaking(status) {
         const labels = {
             search: '매칭 중…',
