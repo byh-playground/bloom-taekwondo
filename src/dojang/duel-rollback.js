@@ -83,6 +83,9 @@ export class PhysicalDuelAdapter {
             last: b.last ? { ...b.last, impact: b.last.impact && { ...b.last.impact } } : null,
             hits: b.hits,
             poise: b.poise,
+            stamina: b.stamina,
+            exhausted: b.exhausted,
+            chain: b.chain,
         });
         this.#rows.set(tick + 1, {
             ...stats(this.frame),

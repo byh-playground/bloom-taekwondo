@@ -56,7 +56,15 @@ export class OnlineAuthority {
         this.close();
     }
     static #decorate(body, hud) {
-        return { ...body, last: hud.last, hits: hud.hits, poise: hud.poise };
+        return {
+            ...body,
+            last: hud.last,
+            hits: hud.hits,
+            poise: hud.poise,
+            stamina: hud.stamina,
+            exhausted: hud.exhausted,
+            chain: hud.chain,
+        };
     }
     tick(now) {
         if (this.#closed) return;

@@ -1,3 +1,5 @@
+import { FINISHERS, STAMINA_MAX } from './combat.js';
+
 // DOM presentation owner. All rendering/labels are read-only views of game
 // authority; this class never decides a hit, movement, pause or result.
 export class DojangHud {
@@ -5,6 +7,7 @@ export class DojangHud {
     #canvas;
     #result;
     #actionLabel;
+    #guide;
     #announced = 0;
     #until = 0;
     constructor(canvas, element) {
@@ -12,6 +15,14 @@ export class DojangHud {
         this.#id = element;
         this.#result = element('result');
         this.#actionLabel = element('action-label');
+        this.#guide = Object.entries(FINISHERS).map(([sequence, technique]) => {
+            const row = document.createElement('div');
+            const keys = document.createElement('b');
+            keys.textContent = sequence;
+            row.append(keys, technique.label);
+            element('chain-guide').append(row);
+            return { sequence, id: technique.id, row };
+        });
     }
     action(label, combo = '', kind = '') {
         if (this.#actionLabel.textContent !== label) this.#actionLabel.textContent = label;
@@ -91,6 +102,34 @@ export class DojangHud {
         meter.setAttribute('aria-valuetext', poise.broken ? '균형 붕괴' : String(poise.value));
         fill.style.transform = 'scaleX(' + Math.max(0, Math.min(1, poise.max > 0 ? poise.value / poise.max : 0)) + ')';
     }
+    #stamina(side, fighter) {
+        const bar = this.#id(side + '-stamina');
+        const level = fighter?.stamina;
+        if (!Number.isFinite(level)) {
+            bar.hidden = true;
+            return;
+        }
+        if (bar.hidden) bar.hidden = false;
+        const empty = String(!!fighter.exhausted);
+        if (bar.dataset.empty !== empty) bar.dataset.empty = empty;
+        const value = Math.floor(level);
+        const track = bar.querySelector('[role=meter]');
+        if (track.getAttribute('aria-valuenow') === String(value)) return;
+        track.setAttribute('aria-valuemax', STAMINA_MAX);
+        track.setAttribute('aria-valuenow', value);
+        track.firstElementChild.style.transform = 'scaleX(' + value / STAMINA_MAX + ')';
+        bar.lastElementChild.textContent = value;
+    }
+    #updateGuide(chain, technique) {
+        const next = this.#guide.find((item) => chain?.length === 2 && item.sequence.startsWith(chain));
+        const hint = next ? chain + ' → ' + next.sequence.at(-1) : chain ? chain + ' → ?' : '두 발 적중';
+        const caption = this.#id('chain-hint');
+        if (caption.textContent !== hint) caption.textContent = hint;
+        for (const item of this.#guide) {
+            const state = technique === item.id ? 'done' : chain && item.sequence.startsWith(chain) ? 'ready' : '';
+            if (item.row.className !== state) item.row.className = state;
+        }
+    }
     match(match, previousPhase) {
         this.health('player', match.playerHealth, match.maxHealth);
         this.health('opponent', match.opponentHealth, match.maxHealth);
@@ -136,11 +175,16 @@ export class DojangHud {
             this.action('시범 · ' + f.demo);
             return;
         }
+        const special = L?.technique && (f.phase || HIT);
+        if (f.exhausted && !LABEL && !special) {
+            this.action('기력 부족', f.combo ?? '');
+            return;
+        }
         const label = LABEL
             ? LABEL + (f.queued ? ' · 발차기 대기' : '')
             : L && (f.phase || HIT || f.combo)
               ? (L.air ? '공중 ' : '') +
-                (L.side === 1 ? '오른발 ' : '왼발 ') +
+                (special ? '✦ ' : L.side === 1 ? '오른발 ' : '왼발 ') +
                 L.label +
                 (HIT ? ' · 적중!' : f.phase > 0.78 && !L.hit ? ' · 빗나감' : '')
               : '';
@@ -148,11 +192,14 @@ export class DojangHud {
         this.action(
             label + (broke ? (label ? ' · ' : '') + '균형 붕괴!' : ''),
             f.combo ?? '',
-            broke ? 'break' : HIT ? 'hit' : '',
+            broke ? 'break' : special ? 'technique' : HIT ? 'hit' : '',
         );
     }
     reset(mode) {
         this.#announced = this.#until = 0;
+        this.#stamina('player');
+        this.#stamina('target');
+        this.#updateGuide();
         for (const key of [
             'x',
             'z',
@@ -270,6 +317,9 @@ export class DojangHud {
         if (inGame && wasBlocked && !blocked) this.#canvas.focus({ preventScroll: true });
     }
     frame(f, practice, mark) {
+        this.#stamina('player', f);
+        this.#stamina('target', f.opponent);
+        if (practice) this.#updateGuide(f.chain, f.phase ? f.last?.technique : null);
         this.poise('player', f.poise, practice);
         this.poise('target', f.targetPoise, practice);
         this.#canvas.dataset.combo = f.combo ?? '';
@@ -308,6 +358,9 @@ export class DojangHud {
         this.feedback(f);
     }
     confirmed(f, practice) {
+        this.#stamina('player', f);
+        this.#stamina('target', f.opponent);
+        if (practice) this.#updateGuide(f.chain, f.phase ? f.last?.technique : null);
         this.poise('player', f.poise, practice);
         this.poise('target', f.targetPoise, practice);
         this.#canvas.dataset.lastId = String(f.last?.id ?? 0);
