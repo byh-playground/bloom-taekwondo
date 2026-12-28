@@ -6,6 +6,11 @@ const site = 'https://byh-playground.github.io/bloom-taekwondo/';
 const quick = process.env.QUICK === '1';
 const androidRole = process.env.DUEL_ANDROID_ROLE;
 const firstFrameOnly = process.env.DUEL_FIRST_FRAME === '1';
+const ackWitness = process.env.DUEL_STATE_ACK_WITNESS === '1';
+assert.ok(
+    !ackWitness || (androidRole && !firstFrameOnly),
+    'DUEL_STATE_ACK_WITNESS requires DUEL_ANDROID_ROLE and no first-frame hold',
+);
 assert.ok(!firstFrameOnly || androidRole, 'DUEL_FIRST_FRAME requires DUEL_ANDROID_ROLE');
 assert.ok(!androidRole || ['host', 'guest'].includes(androidRole), 'DUEL_ANDROID_ROLE must be host or guest');
 const androidViewport =
@@ -56,7 +61,53 @@ async function run() {
                     });
                 });
             await c.addInitScript(
-                ({ delay, holdFirst }) => {
+                ({ delay, holdFirst, observeAck }) => {
+                    if (observeAck) {
+                        // Hold only the delivery of an already-received movement
+                        // ACK to Main. The real Worker remains available for the
+                        // user's next actual touch and all physics/RTC traffic.
+                        const NativeWorker = window.Worker;
+                        const record = (event) => window.__duelAckTrace.push({ ...event, at: performance.now() });
+                        window.__duelAckTrace = [];
+                        let armed = false;
+                        window.__armDuelAck = () => {
+                            window.__duelAckTrace.length = 0;
+                            armed = true;
+                        };
+                        window.Worker = class extends NativeWorker {
+                            #commands = [];
+                            postMessage(data, ...rest) {
+                                if (data.command) {
+                                    const c = data.command;
+                                    const lane = c.lane ?? (c.attack || c.clearAttack || c.jump ? 'edge' : 'state');
+                                    this.#commands.push(lane);
+                                    record({ type: 'post', lane, kind: c.attack?.kind, age: c.attack?.age });
+                                }
+                                return super.postMessage(data, ...rest);
+                            }
+                            set onmessage(handler) {
+                                super.onmessage = (event) => {
+                                    if (event.data.inputAck) {
+                                        const lane = this.#commands.shift();
+                                        if (lane === 'state' && armed) {
+                                            armed = false;
+                                            record({ type: 'worker-ack-held', lane });
+                                            setTimeout(() => {
+                                                record({ type: 'main-ack-delivered', lane });
+                                                handler.call(this, event);
+                                            }, 240);
+                                            return;
+                                        }
+                                        record({ type: 'worker-ack', lane });
+                                    }
+                                    handler.call(this, event);
+                                };
+                            }
+                            get onmessage() {
+                                return super.onmessage;
+                            }
+                        };
+                    }
                     if (holdFirst) {
                         const nativeRaf = window.requestAnimationFrame.bind(window);
                         let held = true;
@@ -94,7 +145,11 @@ async function run() {
                         }
                     };
                 },
-                { delay: Number(process.env.DUEL_ONEWAY_MS ?? 0), holdFirst: mobile && firstFrameOnly },
+                {
+                    delay: Number(process.env.DUEL_ONEWAY_MS ?? 0),
+                    holdFirst: mobile && firstFrameOnly,
+                    observeAck: mobile && ackWitness,
+                },
             );
             const p = await c.newPage();
             p.on('websocket', (ws) => {
@@ -192,6 +247,62 @@ async function run() {
     }
     await Promise.all(pages.map((p) => p.waitForSelector('canvas[data-player-screen-x][data-presented-clock]')));
     const starts = await Promise.all(pages.map(snap));
+    if (ackWitness) {
+        const pad = await touch.locator('#stick').boundingBox();
+        assert.ok(pad);
+        const cdp = await touch.context().newCDPSession(touch);
+        const stick = { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2, id: 1 };
+        await touch.evaluate(() => window.__armDuelAck());
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick] });
+        stick.x += pad.width * 0.08;
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [stick] });
+        await touch.waitForFunction(() => window.__duelAckTrace.some((e) => e.type === 'worker-ack-held'), null, {
+            polling: 10,
+        });
+        const before = await snap(touch);
+        const target = { x: +before.opponentX, y: +before.opponentY, id: 2 };
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick, target] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        let started = false;
+        try {
+            await touch.waitForFunction(
+                (id) => +document.querySelector('canvas').dataset.lastId === id + 1,
+                +(before.lastId || 0),
+                { timeout: 2500, polling: 25 },
+            );
+            started = true;
+        } catch {
+            /* explicit assertion below */
+        }
+        const trace = await touch.evaluate(() => window.__duelAckTrace);
+        const hold = trace.find((e) => e.type === 'worker-ack-held');
+        const delivered = trace.find((e) => e.type === 'main-ack-delivered');
+        const edge = trace.find((e) => e.type === 'post' && e.kind === 'light');
+        console.log('Movement ACK scheduling witness', {
+            seat: seats[1],
+            started,
+            hold,
+            edge,
+            delivered,
+            trace: trace.slice(0, 16),
+        });
+        assert.ok(
+            started && edge && edge.at < hold.at + 150,
+            'fresh touch reaches available Worker independently of held movement ACK',
+        );
+        await touch.waitForFunction(() => window.__duelAckTrace.some((e) => e.type === 'main-ack-delivered'), null, {
+            polling: 10,
+        });
+        assert.ok(
+            edge.at <
+                (await touch.evaluate(() => window.__duelAckTrace.find((e) => e.type === 'main-ack-delivered').at)),
+            'edge precedes unrelated acknowledgement callback',
+        );
+        await touch.waitForTimeout(850);
+        assert.equal(+(await snap(touch)).lastId, +before.lastId + 1, 'input release does not replay the edge');
+        assert.deepEqual(errors, []);
+        return;
+    }
     for (const start of starts) {
         assert.ok(+start.playerScreenX < +start.opponentX, 'own fighter begins on the left in both seats');
         assert.ok(+start.x < 0 && +start.opponentRootX > 0, 'local display coordinates use the same orientation');

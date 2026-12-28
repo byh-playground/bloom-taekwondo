@@ -54,7 +54,7 @@ class DuelWorker {
         if (command.attack) command.attack.age += transportAge;
         if (command.jump) command.jumpAge = (command.jumpAge ?? 0) + transportAge;
         this.#duel?.input(command, now);
-        self.postMessage({ inputAck: true });
+        self.postMessage({ inputAck: command.lane });
     }
     tick() {
         const d = this.#duel,

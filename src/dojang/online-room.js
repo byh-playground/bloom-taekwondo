@@ -88,7 +88,7 @@ export class OnlineDuel {
             worker.onmessage = ({ data }) => {
                 if (this.#room !== room) return;
                 if (data.inputAck) {
-                    this.#mailbox.ack(performance.now());
+                    this.#mailbox.ack(data.inputAck, performance.now());
                     return;
                 }
                 if (data.error) {
