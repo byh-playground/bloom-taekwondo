@@ -3,24 +3,8 @@ import { InterpolationTimeline } from '../../sdk/interpolation.js';
 // Display only: never use sampled joints for combat or advancing a physics world.
 // All projected coordinates and the camera read the same buffered clock.
 export class PeerPoseView {
-    #timeline = new InterpolationTimeline({
-        schema: {
-            x: 'number',
-            y: 'number',
-            z: 'number',
-            qx: 'number',
-            qy: 'number',
-            qz: 'number',
-            qw: 'number',
-            hits: 'discrete',
-            ix: 'discrete',
-            iy: 'discrete',
-            iz: 'discrete',
-        },
-        stepMs: 50,
-        delayMs: 65,
-        clock: 'bounded',
-    });
+    #timeline;
+    #local;
     #last = new Map();
     #frame;
     #presented = null;
@@ -31,6 +15,27 @@ export class PeerPoseView {
     #confirmed = -1;
     #firstTime = null;
 
+    constructor({ stepMs = 50, delayMs = 65, local = false } = {}) {
+        this.#local = local;
+        this.#timeline = new InterpolationTimeline({
+            schema: {
+                x: 'number',
+                y: 'number',
+                z: 'number',
+                qx: 'number',
+                qy: 'number',
+                qz: 'number',
+                qw: 'number',
+                hits: 'discrete',
+                ix: 'discrete',
+                iy: 'discrete',
+                iz: 'discrete',
+            },
+            stepMs,
+            delayMs,
+            clock: 'bounded',
+        });
+    }
     get presented() {
         return this.#presented;
     }
@@ -58,7 +63,7 @@ export class PeerPoseView {
     }
 
     capture(frame, now) {
-        const time = frame.clock * 1000;
+        const time = this.#local ? frame.presentationMs : frame.clock * 1000;
         if (time < this.#time) return;
         // A confirmed result can arrive without advancing a frozen physics clock.
         // Keep confirmed HUD/impact metadata while the pose timeline stays monotonic.
@@ -76,6 +81,7 @@ export class PeerPoseView {
             [0, frame],
             [1, frame.opponent],
         ]) {
+            if (!body) continue;
             const [x, y, z] = body.root;
             entities.push(this.#entity(side + ':root', { x, y, z }, undefined, body));
             entities.push(this.#entity(side + ':bag', body.bag));
@@ -108,6 +114,7 @@ export class PeerPoseView {
             [0, f],
             [1, f.opponent],
         ]) {
+            if (!body) continue;
             if (this.#timeline.sampleInto(side + ':root', 0, now, v)) {
                 body.root[0] = v.x;
                 body.root[1] = v.y;
@@ -128,7 +135,7 @@ export class PeerPoseView {
                 q.w = v.qw / l;
             }
         }
-        f.clock = f.opponent.clock = Math.max(this.#firstTime, displayTime) / 1000;
+        if (!this.#local) f.clock = f.opponent.clock = Math.max(this.#firstTime, displayTime) / 1000;
         this.#presented = f;
         return f;
     }

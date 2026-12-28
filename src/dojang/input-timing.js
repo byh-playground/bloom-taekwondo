@@ -1,30 +1,25 @@
-// Transport adapter: input age is wall-clock time; physics still uses input.dt.
-// A Worker may receive a frame long after it was submitted, and send-to-send
-// intervals would count that delivery delay again on the next frame.
+// Input lifetime belongs to the receiver's monotonic clock, not simulation dt.
+// Absolute origin+now is only used to charge the original packet transport once.
 export class InputTiming {
-    #lastTransit = null;
-
-    reset() {
-        this.#lastTransit = null;
+    #last = null;
+    #initial;
+    constructor(initial = 1 / 60) {
+        this.#initial = initial;
     }
-
-    consume(input, consumedAtMs) {
-        if (!Number.isFinite(input.sentAtMs)) {
-            this.reset();
-            return input;
-        }
-        const transit = Math.max(0, (consumedAtMs - input.sentAtMs) / 1000);
-        // Main samples dt and sentAtMs from the same monotonic send clock.
-        // Shift that complete send interval to the consumption interval:
-        // (sendNow - sendBefore) + (delayNow - delayBefore).
-        // A fresh session has no previous delayed or pending command.
-        const inputElapsed =
-            this.#lastTransit === null ? input.dt : Math.max(0, input.dt + transit - this.#lastTransit);
-        this.#lastTransit = transit;
+    reset() {
+        this.#last = null;
+    }
+    elapsed(nowMs) {
+        const elapsed = this.#last === null ? this.#initial : Math.max(0, (nowMs - this.#last) / 1000);
+        this.#last = nowMs;
+        return elapsed;
+    }
+    static arrive(input, consumedAtMs) {
+        const transit = Number.isFinite(input.sentAtMs) ? Math.max(0, (consumedAtMs - input.sentAtMs) / 1000) : 0;
         return {
             ...input,
-            inputElapsed,
             attack: input.attack ? { ...input.attack, age: (input.attack.age ?? 0) + transit } : null,
+            jumpAge: input.jump ? (input.jumpAge ?? 0) + transit : input.jumpAge,
         };
     }
 }

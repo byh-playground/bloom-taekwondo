@@ -22,3 +22,7 @@
 - 실제 공개 매칭 검수: DUEL_ANDROID_ROLE=host 또는 guest로 tests/online.browser.mjs를 실행하면 지정한 청/홍 좌석의 Android형 터치 화면에서 평타·강타·스틱과 동시 터치 및 입력 해제를 확인한다. DUEL_FIRST_FRAME=1은 첫 RAF만 보류해 실제 첫 강타 터치가 시작되는지 확인하며, DUEL_ANDROID_LANDSCAPE=1은 가로 화면을 사용한다. 이는 Android 실기기 검증이 아니라 Chromium 터치 에뮬레이션이다.
 
 - 이동 상태와 단발 입력(평타·강타·점프·취소)은 같은 Worker 포트에서 각각 최대 한 개의 처리 중 메시지로 관리한다. 이동 ACK가 늦어도 새 단발 입력은 즉시 게시하며, 동일 단발 채널에서 추가 입력은 가장 최근 하나만 유지한다. 모든 게시 메시지는 그 순간의 최신 이동 상태를 함께 보내며, 150ms 유효시간과 입력 나이는 유지한다. 실제 Worker 처리 자체가 늦어 만료된 공격은 재생하지 않는다. DUEL_STATE_ACK_WITNESS=1은 Worker가 이동을 처리한 뒤 Main의 ACK 전달만 지연시켜, 스틱을 잡은 상태에서 새 실제 터치가 ACK보다 먼저 시뮬레이션에 도달하는지 검증한다. DUEL_ACK_KIND=heavy를 지정하면 같은 지연 조건에서 강타 버튼의 비주입 터치와 실제 상대 체력 동기화를 확인한다.
+
+## Local and online authority boundary
+
+Practice, AI sparring and lobby scenarios share the GameKit SimulationHost runtime with online sparring. Local physics advances at a worker-owned fixed 60 TPS (two 120 Hz substeps), online at 20 TPS (six substeps). Window rendering interpolates physical samples and does not pace authority. Both routes share the bounded latest-state/edge input mailbox, original input timestamps, 150 ms attack lifetime, and generation-scoped pause/clear/close semantics.

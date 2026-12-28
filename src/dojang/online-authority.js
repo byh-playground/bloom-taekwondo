@@ -1,6 +1,7 @@
 import { createSimulationPacketTransport } from '../../sdk/simulation-host.js';
 import { createDeadlineScheduler } from '../../sdk/simloop.js';
 import { PhysicalDuelSession } from './duel-rollback.js';
+import { InputTiming } from './input-timing.js';
 
 export class OnlineAuthority {
     #duel;
@@ -46,10 +47,7 @@ export class OnlineAuthority {
     input(command) {
         if (this.#closed) return;
         const now = performance.now();
-        const transportAge = Math.max(0, performance.timeOrigin + now - command.sentAtMs) / 1000;
-        if (command.attack) command.attack.age += transportAge;
-        if (command.jump) command.jumpAge = (command.jumpAge ?? 0) + transportAge;
-        this.#duel.input(command, now);
+        this.#duel.input(InputTiming.arrive(command, performance.timeOrigin + now), now);
         this.#event({ type: 'input-ack', lane: command.lane });
     }
     fail(error) {

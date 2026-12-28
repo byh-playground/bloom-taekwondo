@@ -1,5 +1,5 @@
 import { DuelPerspective } from './duel-perspective.js';
-import { DuelMailbox } from './duel-mailbox.js';
+import { DojangInputMailbox } from './input-mailbox.js';
 import { connectOneToOneMatch } from '../../sdk/transport.js';
 import { bindSimulationPacketTransport } from '../../sdk/simulation-host.js';
 
@@ -93,7 +93,7 @@ export class OnlineDuel {
                 lost(new Error('Simulation host unavailable'));
                 return;
             }
-            this.#mailbox = new DuelMailbox((command) =>
+            this.#mailbox = new DojangInputMailbox((command) =>
                 this.#host.send({ type: 'online-input', generation, command }),
             );
             this.#link = bindSimulationPacketTransport({

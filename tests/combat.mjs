@@ -112,38 +112,38 @@ for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0
 // The production send clock identity holds across arbitrary valid delay
 // changes, including a shorter next delay. Reset starts a fresh timing epoch.
 {
-    const timing = new InputTiming();
-    let sentBefore = null,
-        consumedBefore = null;
+    const timing = new InputTiming(0.016);
+    let consumedBefore = null;
     for (const [sentAtMs, consumedAtMs] of [
         [1000, 1020],
         [1040, 1140],
         [1150, 1155],
         [1170, 1195],
     ]) {
-        const dt = sentBefore === null ? 0.016 : (sentAtMs - sentBefore) / 1000;
-        const frame = timing.consume({ dt, sentAtMs, attack: { ...command(), age: 0.02 } }, consumedAtMs);
-        const expected = consumedBefore === null ? dt : (consumedAtMs - consumedBefore) / 1000;
-        assert.ok(Math.abs(frame.inputElapsed - expected) < 1e-9);
+        const frame = InputTiming.arrive({ sentAtMs, attack: { ...command(), age: 0.02 } }, consumedAtMs);
+        const expected = consumedBefore === null ? 0.016 : (consumedAtMs - consumedBefore) / 1000;
+        assert.ok(Math.abs(timing.elapsed(consumedAtMs) - expected) < 1e-9);
         assert.ok(Math.abs(frame.attack.age - (0.02 + (consumedAtMs - sentAtMs) / 1000)) < 1e-9);
-        sentBefore = sentAtMs;
         consumedBefore = consumedAtMs;
     }
     timing.reset();
-    assert.equal(timing.consume({ dt: 0.016, sentAtMs: 2000 }, 2100).inputElapsed, 0.016);
+    assert.equal(timing.elapsed(2100), 0.016);
 }
 // A valid late follow-up that spent 90ms in transport must not expire
 // again on the next 95ms send-to-send frame, received only 5ms later.
 {
     const game = createDojang();
-    const timing = new InputTiming();
+    const timing = new InputTiming(0);
     try {
         let f = step(game, command());
         for (let i = 0; i < 120 && f.phase < 0.85; i++) f = step(game);
         assert.ok(f.phase >= 0.85);
-        f = game.advance(timing.consume({ dt: 0, x: 0, z: 0, attack: command('heavy'), sentAtMs: 1000 }, 1090));
+        f = game.advance({
+            ...InputTiming.arrive({ dt: 0, x: 0, z: 0, attack: command('heavy'), sentAtMs: 1000 }, 1090),
+            inputElapsed: timing.elapsed(1090),
+        });
         assert.ok(f.queued);
-        f = game.advance(timing.consume({ dt: 0.095, x: 0, z: 0, sentAtMs: 1095 }, 1095));
+        f = game.advance({ dt: 0.095, x: 0, z: 0, inputElapsed: timing.elapsed(1095) });
         assert.equal(f.last.id, 2);
         assert.equal(f.last.kind, 'heavy');
         assert.equal(f.queued, false);
@@ -155,12 +155,15 @@ for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0
 // the actual worker interval, even if its physics/send interval was short.
 {
     const game = createDojang();
-    const timing = new InputTiming();
+    const timing = new InputTiming(0);
     try {
         step(game, command());
-        let f = game.advance(timing.consume({ dt: 0, x: 0, z: 0, attack: command('heavy'), sentAtMs: 1000 }, 1000));
+        let f = game.advance({
+            ...InputTiming.arrive({ dt: 0, x: 0, z: 0, attack: command('heavy'), sentAtMs: 1000 }, 1000),
+            inputElapsed: timing.elapsed(1000),
+        });
         assert.ok(f.queued);
-        f = game.advance(timing.consume({ dt: 0.01, x: 0, z: 0, sentAtMs: 1010 }, 1170));
+        f = game.advance({ dt: 0.01, x: 0, z: 0, inputElapsed: timing.elapsed(1170) });
         assert.equal(f.queued, false);
         for (let i = 0; i < 240; i++) f = step(game);
         assert.equal(f.last.id, 1);

@@ -1,656 +1,473 @@
 import { SpatialHud } from './spatial-hud.js';
+import { DojangHud } from './dojang-hud.js';
 import { DojangHost } from './dojang-host.js';
+import { LocalDojang } from './local-dojang.js';
 import { PeerPoseView } from './online-pose.js';
 import { OnlineDuel } from './online-room.js';
 import { DojangInput } from './dojang-input.js';
 import { createScene } from './scene.js';
 import { createNavigation } from '../../sdk/navigation.js';
-import { createScenario } from '../../sdk/scenario.js';
 import { FramePacer } from '../../sdk/simloop.js';
 
-const ID = (id) => document.getElementById(id);
-const CANVAS = document.querySelector('canvas');
-const HUD = ID('result');
-const ACTION_LABEL = ID('action-label');
-const SCENE = createScene(CANVAS);
-const spatialHud = new SpatialHud(SCENE, CANVAS, ID);
-const host = new DojangHost({ receive: receiveFrame, event: (event) => online.event(event), error: fail });
-
-const navigation = createNavigation({
-    normalize: ({ screen }) => ({ screen: ['main', 'practice', 'match'].includes(screen) ? screen : 'main' }),
-});
-const pacer = new FramePacer({ minHz: 60 });
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-const version = document.querySelector('meta[name="bloom-version"]')?.content;
-ID('version').textContent = version ? 'v' + version : '';
-
-let state = null,
-    paused = false,
-    failed = false,
-    pending = null,
-    epoch = 0,
-    reset = false,
-    stamp = 0,
-    mark,
-    announced = 0,
-    until = 0;
-const screen = () => document.body.dataset.screen;
-let onlinePose;
-const online = new OnlineDuel(
-    (status) => {
-        const labels = {
-            search: '매칭 중…',
-            waiting: '상대를 기다리는 중…',
-            pair: '도장 연결 중…',
-            disconnected: '상대와 연결이 끊겼습니다.',
-            failed: '연결하지 못했습니다. 다시 시도해 주세요.',
-        };
-        if (status === 'pair') {
-            preview.stop();
-            pending = null;
-        } else if (status === 'failed' || status === 'disconnected' || status === 'idle') {
-            if (screen() === 'main') {
-                reset = true;
-                startPreview();
-            }
-        }
-        ID('online-status').textContent = labels[status] ?? '';
-        ID('online-cancel').hidden = !['search', 'waiting', 'pair'].includes(status);
-        if (status === 'disconnected' && screen() !== 'main') navigation.navigate({ screen: 'main' });
-        ID('online-start').disabled = !!online.pending;
-    },
-    () => {
-        onlinePose = new PeerPoseView();
-        pacer.rebase();
-        navigation.navigate({ screen: 'match' });
-        ID('online-cancel').hidden = true;
-        document.body.dataset.seat = online.guest ? 'red' : 'blue';
-        ID('restart-match').textContent = '다시 매칭';
-        ID('mode-title').textContent = online.guest ? '온라인 · 홍' : '온라인 · 청';
-    },
-    (frame) => {
-        const now = performance.now();
-        const first = !onlinePose.presented;
-        onlinePose.capture(frame, now);
-        CANVAS.dataset.netTick = frame.net.tick;
-        CANVAS.dataset.netConfirmed = frame.net.confirmed;
-        CANVAS.dataset.netRollbacks = frame.net.rollbacks;
-        paintFrame(frame);
-        // Navigation, authority and the first aimable pose become available
-        // in the same task. A touch never waits for the next display callback.
-        if (first) presentOnline(now);
-    },
-    host,
-    undefined,
-    applyOnlineConfirmed,
-);
-const inGame = () => screen() !== 'main';
-// 경기 종료 연출(ending) 중에도 Worker는 계속 물리를 진행한다.
-const ending = () => state?.match?.phase === 'ending';
-const result = () => state?.match?.phase === 'result';
-const canStep = () => inGame() && !paused && !failed && !result() && !document.hidden;
-const active = () => canStep() && !ending();
-const inPractice = () => screen() === 'practice';
-const input = new DojangInput(CANVAS, ID('stick'), {
-    active,
-    inGame,
-    pause: () => pause(!paused),
-    reset: () => ID('reset').click(),
-    shove,
-    clear,
-    aim: aimAttack,
-});
-
-function displayAction(label, combo = '', kind = '') {
-    if (ACTION_LABEL.textContent !== label) ACTION_LABEL.textContent = label;
-    ACTION_LABEL.hidden = !label;
-    if (ID('combo').textContent !== combo) ID('combo').textContent = combo;
-    ID('combo').hidden = !combo;
-    HUD.dataset.kind = kind;
-    HUD.hidden = !label && !combo;
-}
-function clear() {
-    input.clear();
-    mark = null;
-    ID('aim').hidden = true;
-}
-function updateModal() {
-    const ended = inGame() && result();
-    const closing = inGame() && ending();
-    const blocked = paused || closing || ended;
-    ID('pause-panel').hidden = !paused || !inGame() || closing || ended;
-    ID('match-result').hidden = !ended;
-    for (const node of [
-        CANVAS,
-        document.querySelector('header'),
-        document.querySelector('footer'),
-        ID('touch'),
-        ID('push'),
-        ID('heavy'),
-        ID('show'),
-    ]) {
-        node.inert = blocked;
-    }
-    CANVAS.tabIndex = inGame() && !blocked ? 0 : -1;
-}
-function pause(on) {
-    if (online.active) return;
-    if (!inGame() || ending() || result()) return;
-    clear();
-    paused = on;
-    stamp = 0;
-    ID('icon').setAttribute('d', on ? 'M8 5L18 12L8 19Z' : 'M8 5v14M16 5v14');
-    ID('pause').setAttribute('aria-label', on ? '계속하기' : '일시 정지');
-    displayAction(on ? '일시 정지' : '');
-    updateModal();
-    (on ? ID('resume') : CANVAS).focus({ preventScroll: true });
-}
-function requestFrame(command) {
-    if (pending || failed || online.pairing || online.active) return false;
-    if (
-        !host.send({
-            type: 'local-frame',
-            epoch,
-            command: {
-                mode: screen() === 'match' ? 'match' : 'practice',
-                ...command,
-                reset,
-            },
-        })
-    )
-        return false;
-    pending = { epoch };
-    reset = false;
-    return true;
-}
-
-// 실제 겨루기 Worker의 고정 장면 시연. 메뉴와 본게임은 같은 Worker를
-// 재초기화하므로 동시에 실행되거나 타격 수를 공유하지 않는다.
-const preview = createScenario({
-    definition: {
-        seed: 1,
-        tickRate: 60,
-        endTick: 540,
-        loop: true,
-        timeline: [
-            { tick: 2, kick: 'body' },
-            { tick: 180, jump: true },
-            { tick: 181, kick: 'high' },
-            { tick: 360, move: true },
-            { tick: 390, move: false, kick: 'body' },
-        ],
-    },
-    canAdvance: () => !pending && !document.hidden && !failed && !reducedMotion.matches && screen() === 'main',
-    createRun() {
-        let moving = false;
-        reset = true;
-        return {
-            step({ dtMs, events }) {
-                let command = {};
-                for (const event of events) {
-                    if (event.move !== undefined) moving = event.move;
-                    command = { ...command, ...event };
+// Application owns navigation, scene admission and controls; simulation,
+// input collection and HUD are independent composed owners.
+class DojangApplication {
+    #element;
+    #canvas;
+    #hud;
+    #scene;
+    #spatialHud;
+    #host;
+    #local;
+    #navigation;
+    #pacer;
+    #reducedMotion;
+    #version;
+    #state;
+    #paused;
+    #failed;
+    #epoch;
+    #mark;
+    #screen;
+    #onlinePose;
+    #localPose;
+    #localPoseGeneration;
+    #online;
+    #inGame;
+    #ending;
+    #result;
+    #canStep;
+    #active;
+    #inPractice;
+    #input;
+    #goHome;
+    constructor() {
+        this.#element = (id) => document.getElementById(id);
+        this.#canvas = document.querySelector('canvas');
+        this.#hud = new DojangHud(this.#canvas, this.#element);
+        this.#scene = createScene(this.#canvas);
+        this.#spatialHud = new SpatialHud(this.#scene, this.#canvas, this.#element);
+        this.#host = new DojangHost({ receive: this.#receiveFrame, event: this.#receiveEvent, error: this.#fail });
+        this.#local = new LocalDojang(this.#host, this.#receiveLocal, this.#applyLocalConfirmed, this.#fail);
+        this.#navigation = createNavigation({
+            normalize: ({ screen }) => ({ screen: ['main', 'practice', 'match'].includes(screen) ? screen : 'main' }),
+        });
+        this.#pacer = new FramePacer({ minHz: 60 });
+        this.#reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+        this.#version = document.querySelector('meta[name="bloom-version"]')?.content;
+        this.#element('version').textContent = this.#version ? 'v' + this.#version : '';
+        this.#state = null;
+        this.#paused = false;
+        this.#failed = false;
+        this.#epoch = 0;
+        this.#screen = () => document.body.dataset.screen;
+        this.#online = new OnlineDuel(
+            (status) => {
+                const labels = {
+                    search: '매칭 중…',
+                    waiting: '상대를 기다리는 중…',
+                    pair: '도장 연결 중…',
+                    disconnected: '상대와 연결이 끊겼습니다.',
+                    failed: '연결하지 못했습니다. 다시 시도해 주세요.',
+                };
+                if (status === 'pair') {
+                    this.#local.close();
+                } else if (status === 'failed' || status === 'disconnected' || status === 'idle') {
+                    if (this.#screen() === 'main') {
+                        this.#startPreview();
+                    }
                 }
-                const aim = command.kick && state?.bag;
-                requestFrame({
-                    mode: 'match',
-                    x: 0,
-                    z: moving ? 1 : 0,
-                    dt: dtMs / 1000,
-                    jump: !!command.jump,
-                    attack: aim
-                        ? {
-                              kind: command.kick === 'high' ? 'heavy' : 'light',
-                              target: { ...aim, y: aim.y + (command.kick === 'high' ? 0.45 : 0) },
-                          }
-                        : null,
-                });
+                this.#element('online-status').textContent = labels[status] ?? '';
+                this.#element('online-cancel').hidden = !['search', 'waiting', 'pair'].includes(status);
+                if (status === 'disconnected' && this.#screen() !== 'main')
+                    this.#navigation.navigate({ screen: 'main' });
+                this.#element('online-start').disabled = !!this.#online.pending;
             },
-            dispose() {},
+            () => {
+                this.#onlinePose = new PeerPoseView();
+                this.#pacer.rebase();
+                this.#navigation.navigate({ screen: 'match' });
+                this.#element('online-cancel').hidden = true;
+                document.body.dataset.seat = this.#online.guest ? 'red' : 'blue';
+                this.#element('restart-match').textContent = '다시 매칭';
+                this.#element('mode-title').textContent = this.#online.guest ? '온라인 · 홍' : '온라인 · 청';
+            },
+            (frame) => {
+                const now = performance.now();
+                const first = !this.#onlinePose.presented;
+                this.#onlinePose.capture(frame, now);
+                this.#canvas.dataset.netTick = frame.net.tick;
+                this.#canvas.dataset.netConfirmed = frame.net.confirmed;
+                this.#canvas.dataset.netRollbacks = frame.net.rollbacks;
+                this.#paintFrame(frame);
+                // Navigation, authority and the first aimable pose become available
+                // in the same task. A touch never waits for the next display callback.
+                if (first) this.#presentOnline(now);
+            },
+            this.#host,
+            undefined,
+            this.#applyOnlineConfirmed,
+        );
+        this.#inGame = () => this.#screen() !== 'main';
+        this.#ending = () => this.#state?.match?.phase === 'ending';
+        this.#result = () => this.#state?.match?.phase === 'result';
+        this.#canStep = () => this.#inGame() && !this.#paused && !this.#failed && !this.#result() && !document.hidden;
+        this.#active = () =>
+            this.#canStep() && !this.#ending() && !!this.#state && (this.#online.active || this.#local.active);
+        this.#inPractice = () => this.#screen() === 'practice';
+        this.#input = new DojangInput(this.#canvas, this.#element('stick'), {
+            active: this.#active,
+            inGame: this.#inGame,
+            pause: () => this.#pause(!this.#paused),
+            reset: () => this.#element('reset').click(),
+            shove: this.#shove,
+            clear: this.#clear,
+            aim: this.#aimAttack,
+            changed: this.#submitInput,
+        });
+        this.#goHome = () => {
+            if (!this.#ending()) this.#navigation.navigate({ screen: 'main' });
         };
-    },
-});
-function startPreview() {
-    if (screen() !== 'main' || document.hidden || failed || online.pairing || online.active || !host.mode) return;
-    if (reducedMotion.matches) {
-        preview.stop();
-        if (!state && !pending) requestFrame({ mode: 'match', x: 0, z: 0, dt: 1 / 60 });
-    } else {
-        preview.play();
+        this.#bindControls();
+        this.#run();
     }
-}
-function activate(mode) {
-    preview.stop();
-    if (mode === 'main' && online.pending) online.leave();
-    if (!online.active) {
-        onlinePose = null;
-        delete document.body.dataset.seat;
-        ID('restart-match').textContent = '다시 겨루기';
-    }
-    epoch++;
-    SCENE.resetImpact?.();
-    state = null;
-    failed = false;
-    paused = false;
-    reset = true;
-    input.resetCycle();
-    mark = null;
-    announced = 0;
-    until = 0;
-    stamp = 0;
-    clear();
-    for (const key of [
-        'x',
-        'z',
-        'recovery',
-        'down',
-        'push',
-        'jumps',
-        'height',
-        'demo',
-        'winner',
-        'phase',
-        'playerScreenX',
-        'presentedClock',
-        'opponentX',
-        'opponentY',
-        'opponentRootX',
-        'opponentRootY',
-        'opponentRootZ',
-        'opponentRecovery',
-        'opponentDown',
-        'playerHealth',
-        'opponentHealth',
-        'maxHealth',
-        'matchPhase',
-        'matchReason',
-        'poise',
-        'poiseMax',
-        'poiseBroken',
-        'targetPoise',
-        'targetPoiseMax',
-        'targetPoiseBroken',
-        'combo',
-        'lastLabel',
-        'lastKind',
-        'lastId',
-        'queued',
-    ]) {
-        delete CANVAS.dataset[key];
-    }
-    document.body.dataset.screen = mode;
-    ID('mode-title').textContent = mode === 'match' ? '겨루기' : '자유 연습';
-    document.title = 'BLOOM 태권도' + (mode === 'main' ? '' : ' · ' + ID('mode-title').textContent);
-    CANVAS.setAttribute('aria-label', mode === 'main' ? '태권도 시연' : '태권도 ' + ID('mode-title').textContent);
-    ID('match-hud').hidden = mode === 'main';
-    ID('finish-call').hidden = true;
-    ID('menu-error').hidden = true;
-    // A loading HUD is not an authoritative reset acknowledgement.
-    ID('hits').textContent = '—';
-    displayHealth('player', null, null);
-    displayHealth('opponent', null, null);
-    displayPoise('player', null);
-    displayPoise('target', null);
-    ID('match-time').textContent = '—';
-    ID('cue').hidden = true;
-    ID('aim').hidden = true;
-    ID('icon').setAttribute('d', 'M8 5v14M16 5v14');
-    ID('pause').setAttribute('aria-label', '일시 정지');
-    displayAction(mode === 'main' ? '' : '도장 준비 중…');
-    updateModal();
-    if (mode === 'main') {
-        ID('match-start').focus({ preventScroll: true });
-        startPreview();
-    } else {
-        CANVAS.focus({ preventScroll: true });
-    }
-}
-const goHome = () => {
-    if (!ending()) navigation.navigate({ screen: 'main' });
-};
-for (const id of ['home', 'pause-home', 'result-home']) ID(id).onclick = goHome;
-for (const id of ['reset', 'pause-restart', 'restart-match']) {
-    ID(id).onclick = () => {
-        if (online.active) {
-            if (result()) {
-                navigation.navigate({ screen: 'main' });
-                online.join(version ?? '0.4.4');
-            }
-            return;
+    #bindControls() {
+        for (const id of ['home', 'pause-home', 'result-home']) this.#element(id).onclick = this.#goHome;
+        for (const id of ['reset', 'pause-restart', 'restart-match']) {
+            this.#element(id).onclick = () => {
+                if (this.#online.active) {
+                    if (this.#result()) {
+                        this.#navigation.navigate({ screen: 'main' });
+                        this.#online.join(this.#version ?? '0.4.5');
+                    }
+                    return;
+                }
+                if (this.#inGame() && !this.#ending()) this.#activate(this.#screen());
+            };
         }
-        if (inGame() && !ending()) activate(screen());
+        this.#element('online-start').onclick = () => this.#online.join(this.#version ?? '0.4.5');
+        this.#element('online-cancel').onclick = () => this.#online.leave();
+        this.#element('match-start').onclick = () => {
+            this.#online.leave();
+            this.#navigation.navigate({ screen: 'match' });
+        };
+        this.#element('practice-start').onclick = () => {
+            this.#online.leave();
+            this.#navigation.navigate({ screen: 'practice' });
+        };
+        this.#element('pause').onclick = () => this.#pause(!this.#paused);
+        this.#element('resume').onclick = () => this.#pause(false);
+        this.#element('reload').onclick = () => location.reload();
+        this.#element('show').onclick = () => {
+            if (this.#active() && this.#inPractice()) this.#input.show();
+        };
+        this.#navigation.subscribe(({ screen: mode }) => this.#activate(mode), { immediate: true });
+        this.#element('match-start').disabled = this.#element('practice-start').disabled = false;
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                this.#local.pause(true);
+                if (this.#online.active) this.#online.leave('disconnected');
+                else if (this.#inGame()) this.#pause(true);
+            } else {
+                this.#pacer.rebase();
+                this.#startPreview();
+            }
+        });
+        this.#reducedMotion.addEventListener('change', () => {
+            if (this.#screen() !== 'main') return;
+            this.#local.close();
+            this.#startPreview();
+        });
+        this.#element('attack-heavy').onpointerdown = (event) => {
+            if (event.button === 0) this.#autoHeavy();
+        };
+        this.#element('attack-heavy').onclick = (event) => {
+            // 키보드로 버튼을 활성화할 때만 click을 별도 처리한다.
+            if (event.detail === 0) this.#autoHeavy();
+        };
+        this.#element('push').onclick = () => this.#shove(4.4);
+        this.#element('heavy').onclick = () => this.#shove(10);
+        this.#element('jump').onpointerdown = () => {
+            if (this.#active()) this.#input.jump();
+        };
+        window.addEventListener('pagehide', (event) => {
+            if (!event.persisted) {
+                this.#online.leave();
+                this.#local.close();
+                this.#input.dispose();
+                void this.#host.close();
+            }
+        });
+    }
+    #run() {
+        requestAnimationFrame(this.#loop);
+        this.#host
+            .start()
+            .then(() => {
+                this.#canvas.dataset.simulationMode = this.#host.mode;
+                if (this.#screen() === 'main') this.#startPreview();
+                else this.#startLocal();
+            })
+            .catch(this.#fail);
+    }
+    #clear = () => {
+        this.#input.clear();
+        this.#mark = null;
+        this.#element('aim').hidden = true;
+    };
+
+    #updateModal = () => {
+        this.#hud.modal({
+            inGame: this.#inGame(),
+            paused: this.#paused,
+            closing: this.#inGame() && this.#ending(),
+            ended: this.#inGame() && this.#result(),
+            loading: !this.#state,
+        });
+    };
+
+    #pause = (on) => {
+        if (this.#online.active) return;
+        if (!this.#inGame() || this.#ending() || this.#result()) return;
+        this.#clear();
+        this.#paused = on;
+        this.#local.pause(on || document.hidden);
+        if (!on) this.#submitInput();
+        this.#element('icon').setAttribute('d', on ? 'M8 5L18 12L8 19Z' : 'M8 5v14M16 5v14');
+        this.#element('pause').setAttribute('aria-label', on ? '계속하기' : '일시 정지');
+        this.#hud.action(on ? '일시 정지' : '');
+        this.#updateModal();
+        (on ? this.#element('resume') : this.#canvas).focus({ preventScroll: true });
+    };
+
+    #newLocalPose = () => {
+        this.#localPose = new PeerPoseView({ stepMs: 1000 / 60, delayMs: 1000 / 60, local: true });
+        this.#localPoseGeneration = undefined;
+        this.#pacer.rebase();
+    };
+
+    #startLocal = () => {
+        if (!this.#host.mode || this.#online.pairing || this.#online.active) return;
+        this.#newLocalPose();
+        this.#local.start(
+            this.#screen() === 'main' ? 'preview' : this.#screen(),
+            this.#epoch,
+            this.#paused || document.hidden || (this.#screen() === 'main' && this.#reducedMotion.matches),
+        );
+    };
+
+    #startPreview = () => {
+        if (
+            this.#screen() !== 'main' ||
+            document.hidden ||
+            this.#failed ||
+            this.#online.pairing ||
+            this.#online.active ||
+            !this.#host.mode
+        )
+            return;
+        if (this.#local.epoch !== this.#epoch) this.#startLocal();
+        else this.#local.pause(this.#reducedMotion.matches);
+    };
+
+    #activate = (mode) => {
+        this.#local.close();
+        if (mode === 'main' && this.#online.pending) this.#online.leave();
+        if (!this.#online.active) {
+            this.#onlinePose = null;
+            delete document.body.dataset.seat;
+            this.#element('restart-match').textContent = '다시 겨루기';
+        }
+        this.#epoch++;
+        this.#scene.resetImpact?.();
+        this.#state = null;
+        this.#failed = false;
+        this.#paused = false;
+        this.#input.resetCycle();
+        this.#mark = null;
+        this.#clear();
+        document.body.dataset.screen = mode;
+        this.#element('mode-title').textContent = mode === 'match' ? '겨루기' : '자유 연습';
+        document.title = 'BLOOM 태권도' + (mode === 'main' ? '' : ' · ' + this.#element('mode-title').textContent);
+        this.#canvas.setAttribute(
+            'aria-label',
+            mode === 'main' ? '태권도 시연' : '태권도 ' + this.#element('mode-title').textContent,
+        );
+        this.#hud.reset(mode);
+        this.#updateModal();
+        if (mode === 'main') {
+            this.#element('match-start').focus({ preventScroll: true });
+            this.#startPreview();
+        } else {
+            this.#canvas.focus({ preventScroll: true });
+            if (!this.#online.active) this.#startLocal();
+        }
+    };
+
+    #rememberAttack = (kind, point) => {
+        if (!this.#active() || !this.#state || !point) return;
+        const target = { x: point.x, y: point.y, z: point.z };
+        // Worker가 처리 중인 동안에도 마지막 입력 하나만 보존한다.
+        this.#input.attack(kind, target, performance.now());
+        this.#mark = { point: target, end: this.#state.clock + 0.67 };
+        this.#element('aim').dataset.kind = kind;
+        // Discrete commands do not wait for a render callback when the Worker is free.
+        this.#submitInput();
+    };
+
+    #aimAttack = (event, kind) => {
+        if (!this.#state || !this.#active()) return;
+        event.preventDefault();
+        this.#canvas.focus();
+        const visible = this.#online.active ? this.#onlinePose?.presented : this.#localPose?.presented;
+        if (visible) this.#rememberAttack(kind, this.#scene.target(event.clientX, event.clientY, visible));
+    };
+
+    #autoHeavy = () => {
+        const visible = this.#online.active ? this.#onlinePose?.presented : this.#localPose?.presented;
+        if (visible) this.#rememberAttack('heavy', visible.bag);
+    };
+
+    #shove = (strength) => {
+        if (!this.#active() || !this.#inPractice() || !this.#state) return;
+        this.#input.shove(strength);
+    };
+
+    #fail = (error) => {
+        if (error) console.error(error);
+        this.#failed = true;
+        this.#local.pause(true);
+        this.#clear();
+        if (this.#inGame()) this.#hud.action('실행 오류 · 새로고침해 주세요');
+        else this.#element('menu-error').hidden = false;
+    };
+
+    #displayMatch = (match, previousPhase) => {
+        if (match.phase !== previousPhase && match.phase !== 'fighting') {
+            this.#clear();
+            this.#paused = false;
+            this.#mark = null;
+            this.#hud.action('');
+            this.#element('cue').hidden = this.#element('aim').hidden = true;
+        }
+        this.#hud.match(match, previousPhase);
+        if (match.phase !== previousPhase) {
+            this.#updateModal();
+            if (match.phase === 'result') this.#element('restart-match').focus({ preventScroll: true });
+        }
+    };
+
+    #applyOnlineConfirmed = (stable, confirmed) => {
+        if (!this.#state || !this.#online.active) return;
+        const previous = this.#state.match?.phase;
+        const { opponent, match, ...own } = stable;
+        if (this.#state.match && match.playerHealth < this.#state.match.playerHealth) this.#input.clearAttack();
+        this.#state = {
+            ...this.#state,
+            ...own,
+            opponent: { ...this.#state.opponent, ...opponent },
+            targetPoise: opponent.poise,
+            match,
+            net: { ...this.#state.net, confirmed },
+        };
+        this.#canvas.dataset.netConfirmed = confirmed;
+        this.#displayMatch(match, previous);
+        this.#hud.confirmed(this.#state, this.#inPractice());
+        this.#scene.confirmedImpact?.(
+            stable,
+            this.#onlinePose?.presented?.clock ?? this.#state.clock,
+            this.#online.guest,
+        );
+    };
+
+    #applyLocalConfirmed = (stable) => {
+        if (!this.#state || this.#online.active || !this.#inGame()) return;
+        const previous = this.#state.match?.phase;
+        const { opponent, ...own } = stable;
+        if (this.#state.match && stable.match && stable.match.playerHealth < this.#state.match.playerHealth)
+            this.#input.clearAttack();
+        this.#state = {
+            ...this.#state,
+            ...own,
+            ...(opponent ? { opponent: { ...this.#state.opponent, ...opponent } } : {}),
+        };
+        if (stable.match) this.#displayMatch(stable.match, previous);
+        this.#hud.confirmed(this.#state, this.#inPractice());
+        this.#scene.confirmedImpact?.(stable, this.#localPose?.presented?.clock ?? this.#state.clock, false);
+    };
+
+    #receiveFrame = (frame, context) => {
+        if (context.type === 'online') this.#online.frame(frame, context.generation);
+        else this.#local.frame(frame, context);
+    };
+
+    #receiveEvent = (event) => {
+        if (!this.#local.event(event)) this.#online.event(event);
+    };
+
+    #receiveLocal = (frame) => {
+        if (this.#online.active || this.#online.pairing) return;
+        if (!this.#localPose || this.#localPoseGeneration !== frame.poseGeneration) {
+            if (this.#localPoseGeneration !== frame.poseGeneration) this.#scene.resetImpact?.();
+            this.#newLocalPose();
+            this.#localPoseGeneration = frame.poseGeneration;
+        }
+        const first = !this.#localPose.presented;
+        const now = performance.now();
+        this.#localPose.capture(frame, now);
+        this.#paintFrame(frame);
+        if (first) {
+            this.#presentLocal(now);
+            this.#updateModal();
+            this.#submitInput();
+        }
+    };
+
+    #paintFrame = (f) => {
+        const previousMatchPhase = this.#state?.match?.phase;
+        // Clear click intent that arrived while the Worker was resolving a hit.
+        if (
+            (f.recovery && !this.#state?.recovery) ||
+            (this.#state?.match && f.match?.playerHealth < this.#state.match.playerHealth)
+        ) {
+            this.#input.clearAttack();
+        }
+        this.#state = f;
+        if (!this.#inGame()) return;
+        // 처리 중 이미 끝난 경기가 있었다면 일시정지 오버레이 대신 결과를 표시한다.
+        if (f.match) this.#displayMatch(f.match, previousMatchPhase);
+        if (this.#paused) return;
+        this.#hud.frame(f, this.#inPractice(), this.#mark);
+    };
+
+    #submitInput = () => {
+        if (!this.#inGame() || this.#failed || (!this.#online.active && !this.#local.active)) return;
+        const command = this.#input.sample(performance.now(), this.#active());
+        if (this.#online.active ? this.#online.sendInput(command) : this.#local.sendInput(command))
+            this.#input.consume();
+    };
+
+    #presentLocal = (now) => {
+        const pose = this.#localPose?.sample(now);
+        if (pose) {
+            this.#scene.paint(pose);
+            if (this.#inGame()) this.#spatialHud.present(pose, this.#inPractice(), this.#mark);
+        }
+    };
+
+    #presentOnline = (now) => {
+        const pose = this.#onlinePose?.sample(now);
+        if (pose) {
+            this.#scene.paint(pose);
+            this.#spatialHud.present(pose, this.#inPractice(), this.#mark);
+        }
+    };
+
+    #loop = (now) => {
+        requestAnimationFrame(this.#loop);
+        if (!this.#pacer.accept(now)) return;
+        if (this.#online.active) this.#presentOnline(now);
+        else this.#presentLocal(now);
     };
 }
-ID('online-start').onclick = () => online.join(version ?? '0.4.4');
-ID('online-cancel').onclick = () => online.leave();
-ID('match-start').onclick = () => {
-    online.leave();
-    navigation.navigate({ screen: 'match' });
-};
-ID('practice-start').onclick = () => {
-    online.leave();
-    navigation.navigate({ screen: 'practice' });
-};
-ID('pause').onclick = () => pause(!paused);
-ID('resume').onclick = () => pause(false);
-ID('reload').onclick = () => location.reload();
-ID('show').onclick = () => {
-    if (active() && inPractice()) input.show();
-};
-navigation.subscribe(({ screen: mode }) => activate(mode), { immediate: true });
-ID('match-start').disabled = ID('practice-start').disabled = false;
-document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-        preview.pause();
-        stamp = 0;
-        if (online.active) online.leave('disconnected');
-        else if (inGame()) pause(true);
-    } else {
-        pacer.rebase();
-        startPreview();
-    }
-});
-reducedMotion.addEventListener('change', () => {
-    if (screen() !== 'main') return;
-    if (reducedMotion.matches) preview.stop();
-    startPreview();
-});
-function rememberAttack(kind, point) {
-    if (!active() || !state || !point) return;
-    const target = { x: point.x, y: point.y, z: point.z };
-    // Worker가 처리 중인 동안에도 마지막 입력 하나만 보존한다.
-    input.attack(kind, target, performance.now());
-    mark = { point: target, end: state.clock + 0.67 };
-    ID('aim').dataset.kind = kind;
-    // Discrete commands do not wait for a render callback when the Worker is free.
-    submitFrame();
-}
-function aimAttack(event, kind) {
-    if (!state || !active()) return;
-    event.preventDefault();
-    CANVAS.focus();
-    const visible = online.active ? onlinePose?.presented : state;
-    if (visible) rememberAttack(kind, SCENE.target(event.clientX, event.clientY, visible));
-}
-function autoHeavy() {
-    const visible = online.active ? onlinePose?.presented : state;
-    if (visible) rememberAttack('heavy', visible.bag);
-}
-ID('attack-heavy').onpointerdown = (event) => {
-    if (event.button === 0) autoHeavy();
-};
-ID('attack-heavy').onclick = (event) => {
-    // 키보드로 버튼을 활성화할 때만 click을 별도 처리한다.
-    if (event.detail === 0) autoHeavy();
-};
-function shove(strength) {
-    if (!active() || !inPractice() || !state) return;
-    input.shove(strength);
-}
-ID('push').onclick = () => shove(4.4);
-ID('heavy').onclick = () => shove(10);
-ID('jump').onpointerdown = () => {
-    if (active()) input.jump();
-};
-
-function fail(error) {
-    if (error) console.error(error);
-    failed = true;
-    pending = null;
-    preview.pause();
-    clear();
-    if (inGame()) displayAction('실행 오류 · 새로고침해 주세요');
-    else ID('menu-error').hidden = false;
-}
-function displayHealth(side, health, maxHealth) {
-    const meter = ID(side + '-health-meter');
-    const fill = ID(side + '-health-fill');
-    if (health === null) {
-        ID(side + '-health').textContent = '—';
-        delete meter.dataset.health;
-        delete meter.dataset.maxHealth;
-        for (const attribute of ['aria-valuemin', 'aria-valuemax', 'aria-valuenow']) meter.removeAttribute(attribute);
-        fill.style.transform = 'scaleX(0)';
-        return;
-    }
-    if (meter.dataset.health === String(health) && meter.dataset.maxHealth === String(maxHealth)) return;
-    ID(side + '-health').textContent = String(Math.ceil(health));
-    meter.dataset.health = String(health);
-    meter.dataset.maxHealth = String(maxHealth);
-    meter.setAttribute('aria-valuemin', '0');
-    meter.setAttribute('aria-valuemax', String(maxHealth));
-    meter.setAttribute('aria-valuenow', String(health));
-    fill.style.transform = 'scaleX(' + Math.max(0, Math.min(1, health / maxHealth)) + ')';
-}
-function displayPoise(side, poise) {
-    const meter = ID(side + '-poise-meter');
-    const fill = ID(side + '-poise-fill');
-    const label = ID(side + '-poise-label');
-    const value = ID(side + '-poise-value');
-    const name = inPractice() ? (side === 'player' ? '내 강인도' : '대상 강인도') : '강인도';
-    if (!poise) {
-        label.textContent = name;
-        value.textContent = '—';
-        for (const key of ['value', 'max', 'broken']) delete meter.dataset[key];
-        for (const attribute of ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'])
-            meter.removeAttribute(attribute);
-        fill.style.transform = 'scaleX(0)';
-        return;
-    }
-    const broken = String(!!poise.broken);
-    if (
-        meter.dataset.value === String(poise.value) &&
-        meter.dataset.max === String(poise.max) &&
-        meter.dataset.broken === broken
-    )
-        return;
-    meter.dataset.value = String(poise.value);
-    meter.dataset.max = String(poise.max);
-    meter.dataset.broken = broken;
-    value.textContent = String(Math.ceil(poise.value));
-    label.textContent = poise.broken ? name + ' 붕괴' : name;
-    meter.setAttribute('aria-valuemin', '0');
-    meter.setAttribute('aria-valuemax', String(poise.max));
-    meter.setAttribute('aria-valuenow', String(poise.value));
-    meter.setAttribute('aria-valuetext', poise.broken ? '균형 붕괴' : String(poise.value));
-    fill.style.transform = 'scaleX(' + Math.max(0, Math.min(1, poise.max > 0 ? poise.value / poise.max : 0)) + ')';
-}
-function displayMatch(match, previousPhase) {
-    displayHealth('player', match.playerHealth, match.maxHealth);
-    displayHealth('opponent', match.opponentHealth, match.maxHealth);
-    const seconds = Math.max(0, Math.ceil(match.remaining));
-    ID('match-time').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-    CANVAS.dataset.playerHealth = String(match.playerHealth);
-    CANVAS.dataset.opponentHealth = String(match.opponentHealth);
-    CANVAS.dataset.maxHealth = String(match.maxHealth);
-    CANVAS.dataset.matchPhase = match.phase;
-    CANVAS.dataset.matchReason = match.reason ?? '';
-    CANVAS.dataset.winner = match.winner ?? '';
-    if (match.phase === previousPhase) return;
-    if (match.phase !== 'fighting') {
-        // 입력 처리 중 끝난 경기라 해도 종료·물리 연출은 계속하고,
-        // 일시정지 및 이전 조작을 결과 화면에 이월하지 않는다.
-        clear();
-        paused = false;
-        mark = null;
-        displayAction('');
-        ID('cue').hidden = ID('aim').hidden = true;
-    }
-    const reason = match.reason === 'ko' ? 'K.O.' : '시간 종료';
-    ID('finish-call').hidden = match.phase !== 'ending';
-    if (match.phase === 'ending') ID('finish-call').textContent = reason;
-    if (match.phase === 'result') {
-        ID('match-result-title').textContent = { player: '승리!', opponent: '패배', draw: '무승부' }[match.winner];
-        ID('match-result-reason').textContent = reason;
-        ID('final-player-health').textContent = String(Math.ceil(match.playerHealth));
-        ID('final-opponent-health').textContent = String(Math.ceil(match.opponentHealth));
-    }
-    updateModal();
-    if (match.phase === 'result') ID('restart-match').focus({ preventScroll: true });
-}
-function applyOnlineConfirmed(stable, confirmed) {
-    if (!state || !online.active) return;
-    const previous = state.match?.phase;
-    const { opponent, match, ...own } = stable;
-    if (state.match && match.playerHealth < state.match.playerHealth) input.clearAttack();
-    state = {
-        ...state,
-        ...own,
-        opponent: { ...state.opponent, ...opponent },
-        targetPoise: opponent.poise,
-        match,
-        net: { ...state.net, confirmed },
-    };
-    CANVAS.dataset.netConfirmed = confirmed;
-    displayMatch(match, previous);
-    displayPoise('player', state.poise);
-    displayPoise('target', state.targetPoise);
-    CANVAS.dataset.lastId = String(state.last?.id ?? 0);
-    CANVAS.dataset.lastLabel = state.last?.label ?? '';
-    CANVAS.dataset.lastKind = state.last?.kind ?? '';
-    SCENE.confirmedImpact?.(stable, onlinePose?.presented?.clock ?? state.clock, online.guest);
-    displayFeedback(state);
-}
-function receiveFrame(f, context) {
-    if (context.type === 'online') {
-        online.frame(f, context.generation);
-        return;
-    }
-    if (pending?.epoch === context.epoch) pending = null;
-    if (context.epoch !== epoch) {
-        startPreview();
-        return;
-    }
-    if (online.active || online.pairing) return;
-    paintFrame(f);
-}
-function paintFrame(f) {
-    const previousMatchPhase = state?.match?.phase;
-    // Clear click intent that arrived while the Worker was resolving a hit.
-    if (f.recovery || (state?.match && f.match?.playerHealth < state.match.playerHealth)) {
-        input.clearAttack();
-    }
-    state = f;
-    // Deliver a fresh click waiting for the Worker before potentially expensive paint.
-    if (active() && input.peekAttack(performance.now())) submitFrame();
-    if (!online.active) SCENE.paint(f);
-    if (!inGame()) return;
-    // 처리 중 이미 끝난 경기가 있었다면 일시정지 오버레이 대신 결과를 표시한다.
-    if (f.match) displayMatch(f.match, previousMatchPhase);
-    if (paused) return;
-    displayPoise('player', f.poise);
-    displayPoise('target', f.targetPoise);
-    CANVAS.dataset.poise = f.poise?.value ?? '';
-    CANVAS.dataset.poiseMax = f.poise?.max ?? '';
-    CANVAS.dataset.poiseBroken = String(!!f.poise?.broken);
-    CANVAS.dataset.targetPoise = f.targetPoise?.value ?? '';
-    CANVAS.dataset.targetPoiseMax = f.targetPoise?.max ?? '';
-    CANVAS.dataset.targetPoiseBroken = String(!!f.targetPoise?.broken);
-    CANVAS.dataset.combo = f.combo ?? '';
-    CANVAS.dataset.lastLabel = f.last?.label ?? '';
-    CANVAS.dataset.lastKind = f.last?.kind ?? '';
-    CANVAS.dataset.lastId = String(f.last?.id ?? 0);
-    CANVAS.dataset.queued = String(f.queued);
-    if (inPractice()) ID('hits').textContent = String(f.hits).padStart(2, '0');
-    ID('cue').hidden = !!f.recovery || !!f.last || ending() || result() || f.clock > 5 || !!mark;
-    ID('cue').firstElementChild.textContent = '대상을 눌러 평타!';
-    ID('aim').hidden = !mark || mark.end <= f.clock || ending() || result();
-    if (!online.active) spatialHud.present(f, inPractice(), mark);
-    CANVAS.dataset.x = f.root[0].toFixed(3);
-    CANVAS.dataset.z = f.root[2].toFixed(3);
-    CANVAS.dataset.recovery = f.recovery;
-    CANVAS.dataset.down = String(f.groundedFall);
-    CANVAS.dataset.push = String(f.sincePush < 0.6);
-    ID('push').classList.toggle('active', f.sincePush < 0.3);
-    ID('push').textContent = f.sincePush < 0.3 ? '충격!' : 'Q · 충격';
-    CANVAS.dataset.jumps = f.airCount;
-    CANVAS.dataset.height = f.root[1].toFixed(3);
-    CANVAS.dataset.phase = String(f.phase);
-    if (f.opponent) {
-        CANVAS.dataset.opponentRootX = f.opponent.root[0].toFixed(3);
-        CANVAS.dataset.opponentRootY = f.opponent.root[1].toFixed(3);
-        CANVAS.dataset.opponentRootZ = f.opponent.root[2].toFixed(3);
-        CANVAS.dataset.opponentRecovery = f.opponent.recovery ?? '';
-        CANVAS.dataset.opponentDown = String(f.opponent.groundedFall);
-    }
-    displayFeedback(f);
-}
-function displayFeedback(f) {
-    if (ending() || result()) return;
-    const L = f.last;
-    if (L && L.hit && announced !== L.id) {
-        announced = L.id;
-        until = f.clock + 0.52;
-    }
-    const HIT = L?.hit && f.clock < until;
-    const LABEL = {
-        impact: '피격',
-        fall: '넘어짐',
-        rise: '일어나는 중',
-        settle: '균형 회복',
-    }[f.recovery];
-    CANVAS.dataset.demo = f.demo ?? '';
-    if (f.demo) {
-        ID('cue').hidden = true;
-        ID('aim').hidden = true;
-        displayAction('시범 · ' + f.demo);
-        return;
-    }
-    const label = LABEL
-        ? LABEL + (f.queued ? ' · 발차기 대기' : '')
-        : L && (f.phase || HIT || f.combo)
-          ? (L.air ? '공중 ' : '') +
-            (L.side === 1 ? '오른발 ' : '왼발 ') +
-            L.label +
-            (HIT ? ' · 적중!' : f.phase > 0.78 && !L.hit ? ' · 빗나감' : '')
-          : '';
-    const broke = !!f.poise?.broken || (!!f.targetPoise?.broken && HIT);
-    displayAction(
-        label + (broke ? (label ? ' · ' : '') + '균형 붕괴!' : ''),
-        f.combo ?? '',
-        broke ? 'break' : HIT ? 'hit' : '',
-    );
-}
-function submitFrame() {
-    if (!canStep() || (pending && !online.active)) return;
-    // Both edge-triggered dispatch and RAF share the same elapsed clock.
-    const now = performance.now();
-    const acceptsInput = active();
-    const command = {
-        ...input.sample(now, acceptsInput),
-        sentAtMs: performance.timeOrigin + now,
-        dt: stamp && !reset ? (now - stamp) / 1000 : 1 / 60,
-    };
-    if (online.active ? online.sendInput(command) : requestFrame(command)) {
-        stamp = now;
-        input.consume();
-    }
-}
-function presentOnline(now) {
-    const pose = onlinePose?.sample(now);
-    if (pose) {
-        SCENE.paint(pose);
-        spatialHud.present(pose, inPractice(), mark);
-    }
-}
-function loop(now) {
-    requestAnimationFrame(loop);
-    submitFrame();
-    if (online.active && pacer.accept(now)) presentOnline(now);
-}
-requestAnimationFrame(loop);
-
-host.start()
-    .then(() => {
-        CANVAS.dataset.simulationMode = host.mode;
-        startPreview();
-    })
-    .catch(fail);
-
-window.addEventListener('pagehide', (event) => {
-    if (!event.persisted) {
-        online.leave();
-        input.dispose();
-        void host.close();
-    }
-});
+new DojangApplication();

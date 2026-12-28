@@ -8,9 +8,9 @@ assert.equal(DuelInput.edge({ attack: edge('heavy', 0.15) }), null);
 assert.equal(DuelInput.edge({ attack: edge('light', -0.1) }), null);
 assert.equal(DuelInput.edge({ attack: { ...edge('heavy', 0), target: { ...aim, x: 300 } } }), null);
 assert.equal(DuelInput.read({ input: DuelInput.movement(-1, 0.5), commands: [] }).attack, undefined);
-const { DuelMailbox } = await import('../src/dojang/duel-mailbox.js');
+const { DojangInputMailbox } = await import('../src/dojang/input-mailbox.js');
 const captured = [],
-    box = new DuelMailbox((v) => captured.push(v));
+    box = new DojangInputMailbox((v) => captured.push(v));
 box.accept({ x: 1, z: 0 }, 10);
 for (let i = 0; i < 100; i++) box.accept({ x: 1, z: 0 }, 10 + i);
 assert.equal(captured.length, 1);
@@ -41,7 +41,7 @@ box.ack('state', 390);
 assert.equal(captured.length, 5, 'expired edge/jump may not reappear on either acknowledgement');
 
 const clearing = [],
-    clearBox = new DuelMailbox((c) => clearing.push(c));
+    clearBox = new DojangInputMailbox((c) => clearing.push(c));
 clearBox.accept({ x: 0, z: 0, attack: edge('heavy', 0) }, 0);
 clearBox.accept({ x: 0, z: 0, attack: edge('light', 0) }, 1);
 clearBox.accept({ x: 0, z: 0, clearAttack: true }, 2);
@@ -100,7 +100,7 @@ for (const local of [0, 1]) {
         assert.ok(pair.every((p) => p.session.ready));
         const start = clock,
             sent = [],
-            mailbox = new DuelMailbox((c) => {
+            mailbox = new DojangInputMailbox((c) => {
                 sent.push(c);
                 // Actual input stage consumes the posted message at once.
                 pair[local].input(c, clock);

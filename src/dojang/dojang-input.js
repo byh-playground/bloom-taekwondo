@@ -58,6 +58,7 @@ export class DojangInput {
             },
         });
         this.#unsubscribe = this.#actions.subscribe(({ action, kind }) => {
+            if (['left', 'right', 'forward', 'back', 'jump'].includes(action)) queueMicrotask(() => ports.changed());
             if (kind !== 'pressed') return;
             // Avoid mutating ActionState reentrantly from its observer.
             if (action === 'pause') queueMicrotask(() => ports.pause());
@@ -102,11 +103,13 @@ export class DojangInput {
         this.#x = x / length;
         this.#z = z / length;
         this.#stick.firstElementChild.style.transform = 'translate(' + this.#x * 26 + 'px,' + this.#z * 26 + 'px)';
+        this.#ports.changed();
     }
     #releaseStick() {
         this.#stickId = null;
         this.#x = this.#z = 0;
         this.#stick.firstElementChild.style.transform = '';
+        if (!this.#clearing) this.#ports.changed();
     }
     #sample(action) {
         const sample = (this.#samples[action] ??= {});
@@ -121,17 +124,21 @@ export class DojangInput {
     }
     clearAttack() {
         this.#attacks.clear();
+        this.#cancelAttack = true;
+        this.#ports.changed();
     }
     jump() {
         this.#actions.pulse('jump');
     }
     show() {
         this.#show = true;
+        this.#ports.changed();
     }
     shove(strength) {
         const angle = Math.PI + (this.#pushIndex * Math.PI) / 2;
         this.#push = { x: strength * Math.cos(angle), z: strength * Math.sin(angle) };
         this.#pushIndex = (this.#pushIndex + 1) % 4;
+        this.#ports.changed();
     }
     resetCycle() {
         this.#pushIndex = 0;
@@ -167,6 +174,7 @@ export class DojangInput {
         } finally {
             this.#clearing = false;
         }
+        this.#ports.changed();
     }
     dispose() {
         this.#clearing = true;
