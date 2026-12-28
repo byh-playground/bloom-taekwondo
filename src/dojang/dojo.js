@@ -2,10 +2,11 @@ import { SpatialHud } from './spatial-hud.js';
 import { DojangHost } from './dojang-host.js';
 import { PeerPoseView } from './online-pose.js';
 import { OnlineDuel } from './online-room.js';
-import { AttackBuffer } from './combat.js';
+import { DojangInput } from './dojang-input.js';
 import { createScene } from './scene.js';
 import { createNavigation } from '../../sdk/navigation.js';
 import { createScenario } from '../../sdk/scenario.js';
+import { FramePacer } from '../../sdk/simloop.js';
 
 const ID = (id) => document.getElementById(id);
 const CANVAS = document.querySelector('canvas');
@@ -18,6 +19,7 @@ const host = new DojangHost({ receive: receiveFrame, event: (event) => online.ev
 const navigation = createNavigation({
     normalize: ({ screen }) => ({ screen: ['main', 'practice', 'match'].includes(screen) ? screen : 'main' }),
 });
+const pacer = new FramePacer({ minHz: 60 });
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const version = document.querySelector('meta[name="bloom-version"]')?.content;
 ID('version').textContent = version ? 'v' + version : '';
@@ -28,18 +30,10 @@ let state = null,
     pending = null,
     epoch = 0,
     reset = false,
-    show = false,
-    push = null,
-    pushIndex = 0,
-    jump = false,
-    clearAttack = false,
     stamp = 0,
     mark,
     announced = 0,
     until = 0;
-const attacks = new AttackBuffer();
-const KEYS = new Set(),
-    STICK = { x: 0, z: 0, id: null };
 const screen = () => document.body.dataset.screen;
 let onlinePose;
 const online = new OnlineDuel(
@@ -67,6 +61,7 @@ const online = new OnlineDuel(
     },
     () => {
         onlinePose = new PeerPoseView();
+        pacer.rebase();
         navigation.navigate({ screen: 'match' });
         ID('online-cancel').hidden = true;
         document.body.dataset.seat = online.guest ? 'red' : 'blue';
@@ -96,6 +91,15 @@ const result = () => state?.match?.phase === 'result';
 const canStep = () => inGame() && !paused && !failed && !result() && !document.hidden;
 const active = () => canStep() && !ending();
 const inPractice = () => screen() === 'practice';
+const input = new DojangInput(CANVAS, ID('stick'), {
+    active,
+    inGame,
+    pause: () => pause(!paused),
+    reset: () => ID('reset').click(),
+    shove,
+    clear,
+    aim: aimAttack,
+});
 
 function displayAction(label, combo = '', kind = '') {
     if (ACTION_LABEL.textContent !== label) ACTION_LABEL.textContent = label;
@@ -106,15 +110,7 @@ function displayAction(label, combo = '', kind = '') {
     HUD.hidden = !label && !combo;
 }
 function clear() {
-    push = null;
-    show = false;
-    KEYS.clear();
-    STICK.x = STICK.z = 0;
-    STICK.id = null;
-    ID('stick').firstElementChild.style.transform = '';
-    jump = false;
-    attacks.clear();
-    clearAttack = true;
+    input.clear();
     mark = null;
     ID('aim').hidden = true;
 }
@@ -237,7 +233,7 @@ function activate(mode) {
     failed = false;
     paused = false;
     reset = true;
-    pushIndex = 0;
+    input.resetCycle();
     mark = null;
     announced = 0;
     until = 0;
@@ -339,11 +335,10 @@ ID('pause').onclick = () => pause(!paused);
 ID('resume').onclick = () => pause(false);
 ID('reload').onclick = () => location.reload();
 ID('show').onclick = () => {
-    if (active() && inPractice()) show = true;
+    if (active() && inPractice()) input.show();
 };
 navigation.subscribe(({ screen: mode }) => activate(mode), { immediate: true });
 ID('match-start').disabled = ID('practice-start').disabled = false;
-window.addEventListener('blur', clear);
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
         preview.pause();
@@ -351,6 +346,7 @@ document.addEventListener('visibilitychange', () => {
         if (online.active) online.leave('disconnected');
         else if (inGame()) pause(true);
     } else {
+        pacer.rebase();
         startPreview();
     }
 });
@@ -359,33 +355,11 @@ reducedMotion.addEventListener('change', () => {
     if (reducedMotion.matches) preview.stop();
     startPreview();
 });
-window.addEventListener('keydown', (e) => {
-    if (!inGame() || e.ctrlKey || e.altKey || e.metaKey) return;
-    if (e.code === 'Escape' || e.code === 'KeyP') {
-        e.preventDefault();
-        if (!e.repeat) pause(!paused);
-        return;
-    }
-    if (!active() || (e.code === 'Space' && e.target.closest?.('button'))) return;
-    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyR', 'KeyQ', 'KeyE'].includes(e.code)) {
-        e.preventDefault();
-        if (e.repeat) return;
-        if (e.code === 'KeyR') {
-            ID('reset').click();
-        } else {
-            if (e.code === 'Space') jump = true;
-            if (inPractice() && e.code === 'KeyE') ID('heavy').click();
-            if (inPractice() && e.code === 'KeyQ') ID('push').click();
-            KEYS.add(e.code);
-        }
-    }
-});
-window.addEventListener('keyup', (e) => KEYS.delete(e.code));
 function rememberAttack(kind, point) {
     if (!active() || !state || !point) return;
     const target = { x: point.x, y: point.y, z: point.z };
     // Worker가 처리 중인 동안에도 마지막 입력 하나만 보존한다.
-    attacks.put({ kind, target }, performance.now() / 1000);
+    input.attack(kind, target, performance.now());
     mark = { point: target, end: state.clock + 0.67 };
     ID('aim').dataset.kind = kind;
     // Discrete commands do not wait for a render callback when the Worker is free.
@@ -398,20 +372,6 @@ function aimAttack(event, kind) {
     const visible = online.active ? onlinePose?.presented : state;
     if (visible) rememberAttack(kind, SCENE.target(event.clientX, event.clientY, visible));
 }
-// 마우스는 chord(좌·우 버튼을 연속/동시 누름)에서도 버튼마다 발생하는
-// mousedown을 쓴다. 터치는 한 번의 pointerdown만 처리한다.
-CANVAS.addEventListener('mousedown', (event) => {
-    if (event.button === 0 || event.button === 2) aimAttack(event, event.button === 2 ? 'heavy' : 'light');
-});
-CANVAS.addEventListener('pointerdown', (event) => {
-    if (event.pointerType !== 'mouse' && (event.button === 0 || event.button === 2)) {
-        event.preventDefault(); // 터치 호환 mousedown의 중복 공격 방지
-        aimAttack(event, event.button === 2 ? 'heavy' : 'light');
-    }
-});
-document.addEventListener('contextmenu', (event) => {
-    if (inGame()) event.preventDefault();
-});
 function autoHeavy() {
     const visible = online.active ? onlinePose?.presented : state;
     if (visible) rememberAttack('heavy', visible.bag);
@@ -423,40 +383,14 @@ ID('attack-heavy').onclick = (event) => {
     // 키보드로 버튼을 활성화할 때만 click을 별도 처리한다.
     if (event.detail === 0) autoHeavy();
 };
-function joystick(e) {
-    if (STICK.id !== e.pointerId) return;
-    const B = ID('stick').getBoundingClientRect(),
-        X = e.clientX - B.x - B.width / 2,
-        Z = e.clientY - B.y - B.height / 2,
-        L = Math.max(B.width * 0.29, Math.hypot(X, Z));
-    STICK.x = X / L;
-    STICK.z = Z / L;
-    ID('stick').firstElementChild.style.transform = 'translate(' + STICK.x * 26 + 'px,' + STICK.z * 26 + 'px)';
-}
-ID('stick').onpointerdown = (e) => {
-    if (!active()) return;
-    STICK.id = e.pointerId;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    joystick(e);
-};
-ID('stick').onpointermove = joystick;
-ID('stick').onlostpointercapture = (e) => {
-    if (STICK.id === e.pointerId) {
-        STICK.id = null;
-        STICK.x = STICK.z = 0;
-        ID('stick').firstElementChild.style.transform = '';
-    }
-};
 function shove(strength) {
     if (!active() || !inPractice() || !state) return;
-    const ANGLE = Math.PI + (pushIndex * Math.PI) / 2;
-    push = { x: strength * Math.cos(ANGLE), z: strength * Math.sin(ANGLE) };
-    pushIndex = (pushIndex + 1) % 4;
+    input.shove(strength);
 }
 ID('push').onclick = () => shove(4.4);
 ID('heavy').onclick = () => shove(10);
 ID('jump').onpointerdown = () => {
-    if (active()) jump = true;
+    if (active()) input.jump();
 };
 
 function fail(error) {
@@ -558,7 +492,7 @@ function applyOnlineConfirmed(stable, confirmed) {
     if (!state || !online.active) return;
     const previous = state.match?.phase;
     const { opponent, match, ...own } = stable;
-    if (state.match && match.playerHealth < state.match.playerHealth) attacks.clear();
+    if (state.match && match.playerHealth < state.match.playerHealth) input.clearAttack();
     state = {
         ...state,
         ...own,
@@ -594,11 +528,11 @@ function paintFrame(f) {
     const previousMatchPhase = state?.match?.phase;
     // Clear click intent that arrived while the Worker was resolving a hit.
     if (f.recovery || (state?.match && f.match?.playerHealth < state.match.playerHealth)) {
-        attacks.clear();
+        input.clearAttack();
     }
     state = f;
     // Deliver a fresh click waiting for the Worker before potentially expensive paint.
-    if (active() && attacks.peek(performance.now() / 1000)) submitFrame();
+    if (active() && input.peekAttack(performance.now())) submitFrame();
     if (!online.active) SCENE.paint(f);
     if (!inGame()) return;
     // 처리 중 이미 끝난 경기가 있었다면 일시정지 오버레이 대신 결과를 표시한다.
@@ -682,25 +616,14 @@ function submitFrame() {
     // Both edge-triggered dispatch and RAF share the same elapsed clock.
     const now = performance.now();
     const acceptsInput = active();
-    const attack = acceptsInput ? attacks.peek(now / 1000) : null;
     const command = {
-        x: acceptsInput ? Number(KEYS.has('KeyD')) - Number(KEYS.has('KeyA')) + STICK.x : 0,
-        z: acceptsInput ? Number(KEYS.has('KeyS')) - Number(KEYS.has('KeyW')) + STICK.z : 0,
-        show: acceptsInput && show,
-        push: acceptsInput ? push : null,
-        jump: acceptsInput && jump,
-        clearAttack,
-        attack,
+        ...input.sample(now, acceptsInput),
         sentAtMs: performance.timeOrigin + now,
         dt: stamp && !reset ? (now - stamp) / 1000 : 1 / 60,
     };
     if (online.active ? online.sendInput(command) : requestFrame(command)) {
-        push = null;
-        show = false;
         stamp = now;
-        jump = false;
-        attacks.clear();
-        clearAttack = false;
+        input.consume();
     }
 }
 function presentOnline(now) {
@@ -710,10 +633,10 @@ function presentOnline(now) {
         spatialHud.present(pose, inPractice(), mark);
     }
 }
-function loop() {
+function loop(now) {
     requestAnimationFrame(loop);
     submitFrame();
-    if (online.active) presentOnline(performance.now());
+    if (online.active && pacer.accept(now)) presentOnline(now);
 }
 requestAnimationFrame(loop);
 
@@ -727,6 +650,7 @@ host.start()
 window.addEventListener('pagehide', (event) => {
     if (!event.persisted) {
         online.leave();
+        input.dispose();
         void host.close();
     }
 });

@@ -18,6 +18,7 @@ jobs:
       - run: node tests/rollback-ci.mjs
       - run: node tests/duel-rollback.mjs
       - run: node tests/duel-input.mjs
+      - run: node tests/authority-math.mjs
       - if: contains(github.event.pull_request.body, '[preserve-gameplay]')
         run: node tests/duel-parity.mjs "${{ github.event.pull_request.base.sha }}"
 

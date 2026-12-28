@@ -1,4 +1,5 @@
 import { createSimulationPacketTransport } from '../../sdk/simulation-host.js';
+import { createDeadlineScheduler } from '../../sdk/simloop.js';
 import { PhysicalDuelSession } from './duel-rollback.js';
 
 export class OnlineAuthority {
@@ -9,7 +10,7 @@ export class OnlineAuthority {
     #next;
     #last = -1;
     #critical = null;
-    #timer;
+    #scheduler;
     #ended = false;
     #closed = false;
     constructor({ id, seat, connectionId, publish, event }) {
@@ -26,13 +27,18 @@ export class OnlineAuthority {
             },
         });
         this.#next = performance.now();
-        this.#timer = setInterval(() => {
-            try {
-                this.tick();
-            } catch (error) {
-                this.fail(error);
-            }
-        }, 8);
+        this.#scheduler = createDeadlineScheduler({
+            getIntervalMs: () => 8,
+            maxBacklogTicks: 1,
+            pulse: (now) => {
+                try {
+                    this.tick(now);
+                } catch (error) {
+                    this.fail(error);
+                }
+            },
+        });
+        this.#scheduler.start();
     }
     receive(message) {
         return this.#peer.receive(message);
@@ -54,11 +60,10 @@ export class OnlineAuthority {
     static #decorate(body, hud) {
         return { ...body, last: hud.last, hits: hud.hits, poise: hud.poise };
     }
-    tick() {
+    tick(now) {
         if (this.#closed) return;
         const d = this.#duel,
-            s = d.session,
-            now = performance.now();
+            s = d.session;
         d.poll();
         if (s.failure || ['failed', 'disconnected', 'interrupted'].includes(s.status)) {
             this.fail(new Error(s.status));
@@ -115,7 +120,7 @@ export class OnlineAuthority {
     close() {
         if (this.#closed) return;
         this.#closed = true;
-        clearInterval(this.#timer);
+        this.#scheduler.stop();
         this.#duel.close();
         this.#peer.close();
     }
