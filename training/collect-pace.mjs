@@ -1,9 +1,9 @@
 import { READY } from '../src/rig.js';
-import { createDojang } from '../src/dojang/simulation.js';
+import { Dojang } from '../src/dojang/simulation.js';
 await READY;
 const ROWS = [];
 for (let j = 0; j < 48; j++) {
-    const GAME = createDojang({
+    const GAME = new Dojang({
             pace(q) {
                 ROWS.push(q);
                 return [1, 1];

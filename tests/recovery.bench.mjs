@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { READY, HZ } from '../src/rig.js';
-import { createDojang } from '../src/dojang/simulation.js';
+import { Dojang } from '../src/dojang/simulation.js';
 await READY;
 const times = [];
 for (const state of ['idle', 'strafe', 'jump', 'kick']) {
     for (let i = 0; i < 8; i++) {
-        const game = createDojang(),
+        const game = new Dojang(),
             angle = ((i + 0.37) * Math.PI) / 4;
         let down = null,
             rise = null,

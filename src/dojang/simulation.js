@@ -1,19 +1,17 @@
-import { ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, damageFor, strikeRate } from './combat.js';
+import { ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, CombatRules } from './combat.js';
 import { Recovery } from './recovery.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
 import { createLatentMatcher, createMotionNetwork, createMotionController } from '../../sdk/motion-matching.js';
 import { CLIPS } from '../clips.js';
-import { condition } from '../taekwondo.js';
-import { pose, createRig, driveRig, limitNeck, HEIGHT, HZ } from '../rig.js';
+import { StrikeEngine } from '../taekwondo.js';
+import { RigPose, PhysicalRig, NeckPoseProjection, HEIGHT, HZ } from '../rig.js';
 import brain from '../controller.json' with { type: 'json' };
 const { reaction: RESPONSE, footwork: FOOTWORK, strike: MODEL } = brain;
 
-const V = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
-const UP = V(0, 1, 0),
-    CENTER = V(0.58, 1.29, 0),
+const UP = new Vector3(0, 1, 0),
+    CENTER = new Vector3(0.58, 1.29, 0),
     DT = 1 / HZ;
-const LIMIT = (x, a, b) => Math.max(a, Math.min(b, x));
 const CORRECT = brain.correction && createMotionNetwork(brain.correction, 2, 1);
 const LMM = createLatentMatcher(MODEL);
 const CONTROL = createMotionNetwork(MODEL.policy, 2, 1);
@@ -25,27 +23,22 @@ const STRIDE = createMotionNetwork(FOOTWORK.stride, 7, 7);
 const BALANCE = createMotionNetwork(FOOTWORK.balance, 8, 4);
 const REST = [0.18, -0.89, 0.155, 0.04, 0, 0, 0, 0, 0, 0.6];
 const GRAVITY = 9.81;
-function height(y, vy, t) {
-    return Math.max(0, y + vy * t - (GRAVITY * t * t) / 2);
-}
 
 // Each athlete owns the same trained movement, strike and recovery controller.
 const MATCH = Object.freeze({ health: 100, duration: 30, firstAttack: 3, attackInterval: 1.25, koSeconds: 1.5 });
 // Motors follow the measured pelvis instead of anchoring to an invisible root.
 // Bounded velocity corrections per tick. Distal joints trail the weight shift.
-const motorProfile = (positionGain, rotationGain, damping, angularBlend, limit) =>
-    Object.freeze({ positionGain, rotationGain, damping, angularBlend, limit });
 const ACTIVE_RIG = Object.freeze({
-    core: motorProfile(24, 42, 0.23, 0.18, 0.85),
-    neck: motorProfile(11, 20, 0.06, 0.055, 0.45),
-    legs: motorProfile(31, 62, 0.33, 0.3, 2.8),
-    arm: motorProfile(10, 19, 0.065, 0.05, 0.36),
-    hand: motorProfile(7, 12, 0.035, 0.03, 0.25),
+    core: PhysicalRig.motorProfile(24, 42, 0.23, 0.18, 0.85),
+    neck: PhysicalRig.motorProfile(11, 20, 0.06, 0.055, 0.45),
+    legs: PhysicalRig.motorProfile(31, 62, 0.33, 0.3, 2.8),
+    arm: PhysicalRig.motorProfile(10, 19, 0.065, 0.05, 0.36),
+    hand: PhysicalRig.motorProfile(7, 12, 0.035, 0.03, 0.25),
 });
 const STRIKE_RIG = Object.freeze({
     ...ACTIVE_RIG,
-    legs: motorProfile(43, 96, 0.6, 0.65, 12),
-    core: motorProfile(35, 76, 0.42, 0.4, 6),
+    legs: PhysicalRig.motorProfile(43, 96, 0.6, 0.65, 12),
+    core: PhysicalRig.motorProfile(35, 76, 0.42, 0.4, 6),
 });
 const COMBAT = Object.freeze({
     lead: 0.025,
@@ -54,45 +47,6 @@ const COMBAT = Object.freeze({
     maxImpulseSpeed: 2.8,
     traction: 18,
 });
-function physicalContact(world, foot, pads, contact) {
-    let hit = null;
-    for (const pad of pads) {
-        world.contactPair(foot, pad, (manifold, flipped) => {
-            let impulse = 0;
-            for (let i = 0; i < manifold.numContacts(); i++) impulse += manifold.contactImpulse(i);
-            if (impulse <= (hit?.impulse ?? 0) || !manifold.numSolverContacts()) return;
-            const point = V().copy(manifold.solverContactPoint(0));
-            const direction = V()
-                .copy(manifold.normal())
-                .multiplyScalar(flipped ? -1 : 1);
-            direction.y = LIMIT(direction.y + (contact.incoming.y / Math.max(1, contact.speed)) * 0.2, 0.06, 0.45);
-            direction.normalize();
-            hit = { body: pad.parent(), point, direction, impulse, speed: contact.speed };
-        });
-    }
-    return hit;
-}
-function createWorld() {
-    const world = new RAPIER.World(V(0, -GRAVITY));
-    world.timestep = DT;
-    const groups = 0x20005;
-    const floor = world.createCollider(
-        RAPIER.ColliderDesc.cuboid(8, 0.05, 8).setTranslation(0, -0.05, 0).setCollisionGroups(groups),
-    );
-    for (const sign of [-1, 1]) {
-        world.createCollider(
-            RAPIER.ColliderDesc.cuboid(0.12, 3, 4)
-                .setTranslation(sign * 4.12, 3, 0)
-                .setCollisionGroups(groups),
-        );
-        world.createCollider(
-            RAPIER.ColliderDesc.cuboid(5, 3, 0.12)
-                .setTranslation(0, 3, sign * 3.12)
-                .setCollisionGroups(groups),
-        );
-    }
-    return { world, floor };
-}
 
 class CheckpointMotion {
     #controller = createMotionController(brain.model);
@@ -120,6 +74,34 @@ class CheckpointMotion {
     }
 }
 class Fighter {
+    #neckPose = new NeckPoseProjection();
+    static #limit(x, a, b) {
+        return Math.max(a, Math.min(b, x));
+    }
+    #rig;
+    static #height(y, vy, t) {
+        return Math.max(0, y + vy * t - (GRAVITY * t * t) / 2);
+    }
+    #physicalContact(foot, pads, contact) {
+        let hit = null;
+        for (const pad of pads) {
+            this.#WORLD.contactPair(foot, pad, (manifold, flipped) => {
+                let impulse = 0;
+                for (let i = 0; i < manifold.numContacts(); i++) impulse += manifold.contactImpulse(i);
+                if (impulse <= (hit?.impulse ?? 0) || !manifold.numSolverContacts()) return;
+                const point = new Vector3().copy(manifold.solverContactPoint(0));
+                const direction = new Vector3().copy(manifold.normal()).multiplyScalar(flipped ? -1 : 1);
+                direction.y = Fighter.#limit(
+                    direction.y + (contact.incoming.y / Math.max(1, contact.speed)) * 0.2,
+                    0.06,
+                    0.45,
+                );
+                direction.normalize();
+                hit = { body: pad.parent(), point, direction, impulse, speed: contact.speed };
+            });
+        }
+        return hit;
+    }
     #WORLD;
     #FLOOR;
     #pace;
@@ -164,17 +146,27 @@ class Fighter {
         this.#target = target;
         this.#fullBody = new CheckpointMotion();
         this.#PLANTS = [null, null];
-        this.#ROOT = V(startX);
-        this.#VELOCITY = V();
-        const START = pose(REST, 1);
+        this.#ROOT = new Vector3(startX);
+        this.#VELOCITY = new Vector3();
+        const START = RigPose.fromChannels(REST, 1);
         const startRotation = new Quaternion().setFromAxisAngle(UP, facing);
         for (const P of START) {
             P.center.applyQuaternion(startRotation).add(this.#ROOT);
             P.anchor.applyQuaternion(startRotation).add(this.#ROOT);
             P.rotation.premultiply(startRotation);
         }
-        this.#BODIES = createRig(this.#WORLD, START, true, groups);
-        this.#RECOVERY = new Recovery(this.#ROOT, this.#VELOCITY, this.#BODIES, this.#FLOOR, this.#pace, HZ);
+        this.#rig = new PhysicalRig(this.#WORLD, START, true, groups);
+        this.#BODIES = this.#rig.bodies;
+        this.#RECOVERY = new Recovery(
+            {
+                anchor: (x, z) => this.#anchorRecovery(x, z),
+                distance: (x, z) => Math.hypot(x - this.#ROOT.x, z - this.#ROOT.z),
+            },
+            this.#BODIES,
+            this.#FLOOR,
+            this.#pace,
+            HZ,
+        );
         this.#MASS = this.#BODIES.reduce((sum, body) => sum + body.mass(), 0);
         this.#airborne = false;
         this.#poise = new Poise();
@@ -196,7 +188,7 @@ class Fighter {
         this.#rate = 0;
         this.#landing = 0;
         this.#airCount = 0;
-        this.#REFERENCE = [V(), V()];
+        this.#REFERENCE = [new Vector3(), new Vector3()];
         this.#risk = 0;
         this.#ready = 1;
         this.#feedbackTicks = 0;
@@ -205,6 +197,10 @@ class Fighter {
             body: this.#BODIES[1],
             pads: [this.#BODIES[1].collider(0), this.#BODIES[2].collider(0)],
         };
+    }
+    #anchorRecovery(x, z) {
+        this.#ROOT.set(x, 0, z);
+        this.#VELOCITY.y = 0;
     }
     #trackRoot() {
         const hip = this.#BODIES[0].translation();
@@ -231,7 +227,9 @@ class Fighter {
         // Rapier's collision already applied an impulse. Apply only the residual
         // arcade impulse at the contact point so the actual joints receive torque.
         const desired =
-            this.#MASS * LIMIT(hit.speed * COMBAT.impulseGain, COMBAT.minImpulseSpeed, COMBAT.maxImpulseSpeed) * scale;
+            this.#MASS *
+            Fighter.#limit(hit.speed * COMBAT.impulseGain, COMBAT.minImpulseSpeed, COMBAT.maxImpulseSpeed) *
+            scale;
         const extra = Math.max(0, desired - hit.impulse);
         const local = Math.min(extra, hit.body.mass() * 9);
         hit.body.applyImpulseAtPoint(hit.direction.clone().multiplyScalar(local), hit.point, true);
@@ -246,22 +244,22 @@ class Fighter {
         }
     }
     #axis() {
-        return V(Math.sin(this.#yaw), 0, Math.cos(this.#yaw));
+        return new Vector3(Math.sin(this.#yaw), 0, Math.cos(this.#yaw));
     }
     #aim(point, side, c, t) {
         const RANGE = Math.hypot(point.x - this.#ROOT.x, point.z - this.#ROOT.z);
-        const FORWARD = V(Math.cos(this.#yaw), 0, -Math.sin(this.#yaw));
-        const D = V().copy(point).sub(this.#ROOT);
+        const FORWARD = new Vector3(Math.cos(this.#yaw), 0, -Math.sin(this.#yaw));
+        const D = new Vector3().copy(point).sub(this.#ROOT);
         const LEAD = this.#VELOCITY.clone().setY(0).multiplyScalar(Math.min(t, 0.14));
         const X = Math.max(0, D.dot(FORWARD) - LEAD.dot(FORWARD));
         const Z = D.sub(LEAD).dot(this.#axis()) * side;
-        const Y = point.y - HEIGHT - height(this.#ROOT.y, this.#VELOCITY.y, t);
-        return condition(
+        const Y = point.y - HEIGHT - Fighter.#height(this.#ROOT.y, this.#VELOCITY.y, t);
+        return StrikeEngine.condition(
             c,
-            LIMIT(this.#action?.phase ?? 0, 0, 1),
-            LIMIT(Math.max(X, RANGE * 0.68), 0.22, 1.13),
-            LIMIT(Y, -0.3, 0.86),
-            LIMIT(Z, -0.53, 0.53),
+            Fighter.#limit(this.#action?.phase ?? 0, 0, 1),
+            Fighter.#limit(Math.max(X, RANGE * 0.68), 0.22, 1.13),
+            Fighter.#limit(Y, -0.3, 0.86),
+            Fighter.#limit(Z, -0.53, 0.53),
         );
     }
     #begin({ target: point, kind }) {
@@ -269,7 +267,7 @@ class Fighter {
         const linked = this.#clock <= this.#comboUntil && this.#previousKick;
         if (!linked) this.#combo = '';
         this.#yaw = Math.atan2(this.#ROOT.z - point.z, point.x - this.#ROOT.x);
-        const LOAD = LIMIT(
+        const LOAD = Fighter.#limit(
             0.5 +
                 Math.sin(this.#gait) * Math.min(0.25, Math.hypot(this.#VELOCITY.x, this.#VELOCITY.z) * 0.1) +
                 this.#lateral,
@@ -297,7 +295,11 @@ class Fighter {
         if (motion.id !== CHOICE.clip.id) throw Error('동작 모델과 기술 순서 불일치');
         const offset =
             brain.correction && this.#ROOT.y === 0 && Math.abs(this.#VELOCITY.z) < 0.45 && !this.#jump
-                ? LIMIT(CORRECT([Math.hypot(this.#ROOT.x - point.x, this.#ROOT.z - point.z), point.y])[0], -0.12, 0.12)
+                ? Fighter.#limit(
+                      CORRECT([Math.hypot(this.#ROOT.x - point.x, this.#ROOT.z - point.z), point.y])[0],
+                      -0.12,
+                      0.12,
+                  )
                 : 0;
         point = { ...point, y: point.y + offset * brain.gain };
         this.#action = {
@@ -324,7 +326,7 @@ class Fighter {
         };
     }
     #momentum() {
-        const M = V();
+        const M = new Vector3();
         for (const B of this.#BODIES) {
             M.addScaledVector(B.linvel(), B.mass());
         }
@@ -333,9 +335,9 @@ class Fighter {
     #feedback(axis) {
         const P = this.#BODIES[0],
             C = this.#BODIES[1];
-        const X = LIMIT(P.translation()[axis] - this.#REFERENCE[0][axis], -0.26, 0.26);
-        const Y = LIMIT(C.translation()[axis] - this.#REFERENCE[1][axis], -0.31, 0.31);
-        const D = LIMIT(C.linvel()[axis] - this.#VELOCITY[axis], -7, 7);
+        const X = Fighter.#limit(P.translation()[axis] - this.#REFERENCE[0][axis], -0.26, 0.26);
+        const Y = Fighter.#limit(C.translation()[axis] - this.#REFERENCE[1][axis], -0.31, 0.31);
+        const D = Fighter.#limit(C.linvel()[axis] - this.#VELOCITY[axis], -7, 7);
         return REACTION([X, Y, D, Number(this.#ROOT.y > 0)]);
     }
     prepare(input) {
@@ -356,12 +358,12 @@ class Fighter {
             return { passive: true };
         }
         const RUN = Math.min(1, Math.hypot(this.#VELOCITY.x, this.#VELOCITY.z) / MOVE_SPEED);
-        const SUPPORT = LIMIT(this.#lateral * 10, -1, 1);
+        const SUPPORT = Fighter.#limit(this.#lateral * 10, -1, 1);
         const LAUNCH = this.#jump > 0 && this.#ROOT.y === 0 && !this.#RECOVERY.mode && !this.#airborne;
         if (LAUNCH) {
-            this.#VELOCITY.y = LIMIT(DRIVE([0, 0, 1, RUN, SUPPORT])[1], 4, 5.3);
+            this.#VELOCITY.y = Fighter.#limit(DRIVE([0, 0, 1, RUN, SUPPORT])[1], 4, 5.3);
             this.#airborne = true;
-            for (const B of this.#BODIES) B.applyImpulse(V(0, this.#VELOCITY.y * B.mass(), 0), true);
+            for (const B of this.#BODIES) B.applyImpulse(new Vector3(0, this.#VELOCITY.y * B.mass(), 0), true);
             this.#landing = 0;
             this.#jump = 0;
             this.#airCount++;
@@ -369,7 +371,7 @@ class Fighter {
         this.#jump = Math.max(0, this.#jump - DT);
         const FX = this.#feedbackTicks > 0 ? this.#feedback('x') : [0, 0, 0];
         const FZ = this.#feedbackTicks > 0 ? this.#feedback('z') : [0, 0, 0];
-        this.#risk = LIMIT(Math.max(FX[2], FZ[2]), 0, 1);
+        this.#risk = Fighter.#limit(Math.max(FX[2], FZ[2]), 0, 1);
         if (
             !this.#RECOVERY.mode &&
             this.#buffer.peek(this.#inputClock) &&
@@ -380,17 +382,17 @@ class Fighter {
             this.#begin(this.#buffer.take(this.#inputClock));
         }
         const SPEED = this.#action ? (this.#ROOT.y > 0 ? 1.65 : 0.95) : MOVE_SPEED;
-        const WANT = ASSIST ?? V(input.x, 0, input.z).clampLength(0, 1).multiplyScalar(SPEED);
+        const WANT = ASSIST ?? new Vector3(input.x, 0, input.z).clampLength(0, 1).multiplyScalar(SPEED);
         const accelerate = (error) => {
             if (Math.abs(error) < 0.01) {
                 return error;
             }
             const DV = DRIVE([error, Number(this.#ROOT.y > 0), 0, RUN, SUPPORT])[0];
-            return LIMIT(DV, Math.min(0, error), Math.max(0, error));
+            return Fighter.#limit(DV, Math.min(0, error), Math.max(0, error));
         };
         this.#VELOCITY.x += accelerate(WANT.x - this.#VELOCITY.x);
         this.#VELOCITY.z += accelerate(WANT.z - this.#VELOCITY.z);
-        const BAG_POS = V().copy(BAG.translation());
+        const BAG_POS = new Vector3().copy(BAG.translation());
         this.#landing = Math.max(0, this.#landing - DT);
         if (this.#airborne && !LAUNCH) {
             this.#VELOCITY.y = this.#BODIES[0].linvel().y;
@@ -427,32 +429,30 @@ class Fighter {
         const [WEIGHT, RELEASE] = this.#action
             ? TRANSITION([this.#action.phase, RUN, Number(this.#ROOT.y > 0), this.#risk])
             : [0, 1];
-        const BLEND = LIMIT(WEIGHT, 0, 1);
+        const BLEND = Fighter.#limit(WEIGHT, 0, 1);
         this.#ready = RELEASE;
         // Body feedback in the character frame, measured before setting this tick's targets.
         const LOCAL = ROT.clone().invert();
-        const OFFSET = V()
+        const OFFSET = new Vector3()
             .copy(this.#BODIES[1].translation())
             .sub(this.#BODIES[0].translation())
             .applyQuaternion(LOCAL);
-        const ERROR = V().copy(this.#BODIES[0].translation()).sub(this.#ROOT).applyQuaternion(LOCAL);
-        const DRIFT = V().copy(this.#BODIES[0].linvel()).sub(this.#VELOCITY).applyQuaternion(LOCAL);
+        const ERROR = new Vector3().copy(this.#BODIES[0].translation()).sub(this.#ROOT).applyQuaternion(LOCAL);
+        const DRIFT = new Vector3().copy(this.#BODIES[0].linvel()).sub(this.#VELOCITY).applyQuaternion(LOCAL);
         const [DX, DY, DZ, LEAN] =
             this.#landing > 0
                 ? BALANCE([
                       this.#landing / 0.16,
-                      LIMIT(ERROR.z, -0.18, 0.18),
-                      LIMIT(ERROR.x, -0.18, 0.18),
-                      LIMIT(ERROR.y - HEIGHT + 0.016, -0.15, 0.15),
-                      LIMIT(DRIFT.z, -3, 3),
-                      LIMIT(DRIFT.x, -3, 3),
-                      LIMIT(DRIFT.y, -5, 5),
-                      LIMIT(OFFSET.x, -0.1, 0.1),
+                      Fighter.#limit(ERROR.z, -0.18, 0.18),
+                      Fighter.#limit(ERROR.x, -0.18, 0.18),
+                      Fighter.#limit(ERROR.y - HEIGHT + 0.016, -0.15, 0.15),
+                      Fighter.#limit(DRIFT.z, -3, 3),
+                      Fighter.#limit(DRIFT.x, -3, 3),
+                      Fighter.#limit(DRIFT.y, -5, 5),
+                      Fighter.#limit(OFFSET.x, -0.1, 0.1),
                   ])
                 : [0, 0, 0, 0];
-        const CORRECTION = V(DX, DY, DZ)
-            .multiplyScalar(0.1 * (1 - BLEND))
-            .applyQuaternion(ROT);
+        const CORRECTION = new Vector3(DX, DY, DZ).multiplyScalar(0.1 * (1 - BLEND)).applyQuaternion(ROT);
         const STEPS = [1, -1].map((sign) =>
             STRIDE([
                 sign * Math.sin(this.#gait),
@@ -464,7 +464,7 @@ class Fighter {
                 this.#VELOCITY.y / 5,
             ]),
         );
-        const DROP = LIMIT(STEPS[0][5], 0, 0.1) * (1 - BLEND);
+        const DROP = Fighter.#limit(STEPS[0][5], 0, 0.1) * (1 - BLEND);
         for (const I of [3, 4, 5, 8, 9]) {
             channels[I] = REST[I] + (channels[I] - REST[I]) * BLEND;
         }
@@ -477,20 +477,20 @@ class Fighter {
         channels[3] += LEAN * 0.1 * (1 - BLEND);
         channels[4] += SIDE * STEPS[0][6] * (1 - BLEND);
         channels[3] += this.#RECOVERY.lean;
-        const PARTS = pose(channels, SIDE, 0.5, (ankle, sign, attack) => {
+        const PARTS = RigPose.fromChannels(channels, SIDE, 0.5, (ankle, sign, attack) => {
             const INDEX = sign === 1 ? 0 : 1;
             const [X, Z, LIFT, TUCK, CONTACT] = STEPS[INDEX];
-            const STANCE = V(0.135 * sign + X, 0.065 + Math.max(0, LIFT) + DROP, 0.158 * sign + Z);
+            const STANCE = new Vector3(0.135 * sign + X, 0.065 + Math.max(0, LIFT) + DROP, 0.158 * sign + Z);
             // Predict retained world offset directly. The previous output is the next memory.
             const GOAL = STANCE.clone().applyQuaternion(ROT).add(ORIGIN);
             const DELTA = (this.#PLANTS[INDEX] ?? GOAL).clone().sub(GOAL);
             const retain = (d) => {
-                const Q = [CONTACT, RUN, this.#ROOT.y, BLEND, LIMIT(d, -0.24, 0.24)];
+                const Q = [CONTACT, RUN, this.#ROOT.y, BLEND, Fighter.#limit(d, -0.24, 0.24)];
                 const POS = PLANT(Q)[0];
                 Q[4] *= -1;
                 return (POS - PLANT(Q)[0]) / 16;
             };
-            const HOLD = V(retain(DELTA.x), 0, retain(DELTA.z));
+            const HOLD = new Vector3(retain(DELTA.x), 0, retain(DELTA.z));
             this.#PLANTS[INDEX] = GOAL.add(HOLD);
             STANCE.add(HOLD.applyQuaternion(LOCAL));
             if (!attack && this.#ROOT.y > 0) {
@@ -505,10 +505,10 @@ class Fighter {
                 const p = this.#action.phase / this.#action.clip.contact;
                 if (range < 0.8 && p < 1.12) {
                     const weight =
-                        LIMIT((0.8 - range) / 0.1, 0, 1) *
-                        LIMIT((p - 0.16) / 0.3, 0, 1) *
-                        LIMIT((1.12 - p) / 0.12, 0, 1);
-                    const reach = LIMIT((p - 0.68) / 0.23, 0, 1);
+                        Fighter.#limit((0.8 - range) / 0.1, 0, 1) *
+                        Fighter.#limit((p - 0.16) / 0.3, 0, 1) *
+                        Fighter.#limit((1.12 - p) / 0.12, 0, 1);
+                    const reach = Fighter.#limit((p - 0.68) / 0.23, 0, 1);
                     ankle.x += (range - 0.43 + reach * 0.64 - ankle.x) * weight;
                     ankle.y += (this.#action.point.y - ankle.y) * weight;
                 }
@@ -524,7 +524,7 @@ class Fighter {
         }
         if (this.#action) {
             const f = this.#fullBody.step(
-                (strikeRate(this.#action) * DT * this.#action.duration) / this.#action.clip.durationMs,
+                (CombatRules.strikeRate(this.#action) * DT * this.#action.duration) / this.#action.clip.durationMs,
             );
             const q = new Quaternion();
             for (const i of [1, 2, 9, 10, 11, 12, 13, 14]) {
@@ -547,8 +547,8 @@ class Fighter {
         this.#REFERENCE[0].copy(PARTS[0].center);
         this.#REFERENCE[1].copy(PARTS[1].center);
         if (this.#feedbackTicks > 0) {
-            const SHIFT = V(FX[0], 0, FZ[0]).multiplyScalar(0.125);
-            const BRACE = V(FX[1], 0, FZ[1]).multiplyScalar(0.125);
+            const SHIFT = new Vector3(FX[0], 0, FZ[0]).multiplyScalar(0.125);
+            const BRACE = new Vector3(FX[1], 0, FZ[1]).multiplyScalar(0.125);
             for (const [I, P] of PARTS.entries()) {
                 if (I === 5 || I === 8) {
                     continue;
@@ -561,16 +561,15 @@ class Fighter {
         }
         this.#RECOVERY.adjust(PARTS);
         const beforeDrive = this.#momentum();
-        const motor = driveRig(
-            this.#BODIES,
+        const motor = this.#rig.drive(
             PARTS,
-            LIMIT(CONTROL([this.#lateral, this.#rate])[0], -10, 10),
+            Fighter.#limit(CONTROL([this.#lateral, this.#rate])[0], -10, 10),
             AXIS,
             this.#action || this.#landing > 0 ? STRIKE_RIG : ACTIVE_RIG,
         );
         // Pose motors articulate limbs without creating a net horizontal
         // force. Grounded gait supplies a bounded traction impulse.
-        const traction = V();
+        const traction = new Vector3();
         const supported = [5, 8].some((i) => this.#FLOOR.contactCollider(this.#BODIES[i].collider(0), 0.035));
         if (supported && !this.#airborne) {
             traction
@@ -587,7 +586,7 @@ class Fighter {
         );
         for (const B of this.#BODIES) B.applyImpulse(correction.clone().multiplyScalar(B.mass() / this.#MASS), true);
         const FOOT = this.#BODIES[SIDE === 1 ? 5 : 8];
-        const INCOMING = V().copy(FOOT.linvel()).sub(BAG.linvel());
+        const INCOMING = new Vector3().copy(FOOT.linvel()).sub(BAG.linvel());
         const BEFORE = this.#momentum();
         return {
             before: BEFORE,
@@ -605,13 +604,13 @@ class Fighter {
         const CHANGE = this.#momentum().sub(before);
         const IMPULSE = CHANGE.length();
         this.#feedbackTicks = IMPULSE > 13 ? 24 : Math.max(0, this.#feedbackTicks - 1);
-        const DIFF = V().copy(this.#BODIES[1].translation()).sub(parts[1].center).dot(axis);
+        const DIFF = new Vector3().copy(this.#BODIES[1].translation()).sub(parts[1].center).dot(axis);
         this.#rate = (DIFF - this.#lateral) * HZ;
         this.#lateral = DIFF;
         let hit = null;
         if (this.#action) {
             const A = this.#action;
-            const POINT = V().copy(foot.translation());
+            const POINT = new Vector3().copy(foot.translation());
             const NORMAL = targetPosition.clone().sub(POINT).setY(0).normalize();
             const APPROACH = incoming.dot(NORMAL);
             const eligible =
@@ -626,12 +625,12 @@ class Fighter {
                     A.contact = { speed: APPROACH, incoming: incoming.clone(), until: this.#clock + 2 * DT };
                 }
                 if (A.contact && this.#clock <= A.contact.until) {
-                    hit = physicalContact(this.#WORLD, collider, pads, A.contact);
+                    hit = this.#physicalContact(collider, pads, A.contact);
                 }
             }
             if (hit) {
                 hit.kind = A.kind;
-                hit.damage = damageFor(A.kind, hit.speed);
+                hit.damage = CombatRules.damageFor(A.kind, hit.speed);
                 A.hit = true;
                 this.#hits++;
                 this.#last.hit = true;
@@ -640,7 +639,7 @@ class Fighter {
                 this.#last.impulse = hit.impulse;
                 this.#last.damage = hit.damage;
             }
-            A.phase += (strikeRate(A) * DT) / A.clip.durationMs;
+            A.phase += (CombatRules.strikeRate(A) * DT) / A.clip.durationMs;
             if (A.phase >= 1) {
                 this.#action = null;
             }
@@ -672,7 +671,7 @@ class Fighter {
         return {
             root: this.#ROOT.toArray(),
             bag: this.#target().body.translation(),
-            parts: limitNeck(this.#BODIES.map((b) => [b.translation(), b.rotation()])),
+            parts: this.#neckPose.project(this.#BODIES.map((b) => [b.translation(), b.rotation()])),
             phase: this.#action?.phase ?? 0,
             hits: this.#hits,
             queued: Boolean(this.#buffer.peek(this.#inputClock)),
@@ -752,25 +751,24 @@ class Fighter {
         this.#ROOT.fromArray(d.root);
         this.#VELOCITY.fromArray(d.vel);
         d.refs.forEach((v, i) => this.#REFERENCE[i].fromArray(v));
-        d.plants.forEach((v, i) => (this.#PLANTS[i] = v ? V().fromArray(v) : null));
+        d.plants.forEach((v, i) => (this.#PLANTS[i] = v ? new Vector3().fromArray(v) : null));
         this.#poise.load(d.poise);
         this.#buffer.load(d.buffer);
         this.#RECOVERY.load(d.recovery);
         this.#fullBody.load(d.motion);
-        if (this.#action?.contact) this.#action.contact.incoming = V().copy(this.#action.contact.incoming);
+        if (this.#action?.contact) this.#action.contact.incoming = new Vector3().copy(this.#action.contact.incoming);
     }
     rebind(next, nextFloor) {
         this.#WORLD = next;
         this.#FLOOR = nextFloor;
-        for (let i = 0; i < this.#BODIES.length; i++)
-            this.#BODIES[i] = this.#WORLD.getRigidBody(this.#BODIES[i].handle);
+        this.#rig.rebind(next);
         this.#RECOVERY.rebind(nextFloor);
         this.#contactTarget.body = this.#BODIES[1];
         this.#contactTarget.pads = [this.#BODIES[1].collider(0), this.#BODIES[2].collider(0)];
     }
     injectImpact(push) {
         if (this.#RECOVERY.mode || !Number.isFinite(push.x) || !Number.isFinite(push.z)) return;
-        const direction = V(push.x, 0, push.z);
+        const direction = new Vector3(push.x, 0, push.z);
         const speed = direction.length();
         if (!speed) return;
         this.#elapsed = 0;
@@ -808,6 +806,27 @@ class Fighter {
 
 /** Practice keeps its original bag; both match athletes use the same physical contact rule. */
 export class Dojang {
+    static #createWorld() {
+        const world = new RAPIER.World(new Vector3(0, -GRAVITY));
+        world.timestep = DT;
+        const groups = 0x20005;
+        const floor = world.createCollider(
+            RAPIER.ColliderDesc.cuboid(8, 0.05, 8).setTranslation(0, -0.05, 0).setCollisionGroups(groups),
+        );
+        for (const sign of [-1, 1]) {
+            world.createCollider(
+                RAPIER.ColliderDesc.cuboid(0.12, 3, 4)
+                    .setTranslation(sign * 4.12, 3, 0)
+                    .setCollisionGroups(groups),
+            );
+            world.createCollider(
+                RAPIER.ColliderDesc.cuboid(5, 3, 0.12)
+                    .setTranslation(0, 3, sign * 3.12)
+                    .setCollisionGroups(groups),
+            );
+        }
+        return { world, floor };
+    }
     #online;
     #duel;
     #world;
@@ -833,7 +852,7 @@ export class Dojang {
     constructor({ pace, mode = 'practice' } = {}) {
         this.#online = mode === 'online';
         this.#duel = this.#online || mode === 'match';
-        ({ world: this.#world, floor: this.#floor } = createWorld());
+        ({ world: this.#world, floor: this.#floor } = Dojang.#createWorld());
         this.#bagPoise = new Poise();
         if (!this.#duel) {
             this.#bag = this.#world.createRigidBody(
@@ -893,7 +912,7 @@ export class Dojang {
         this.#phase = 'result';
     }
     #opponentInput() {
-        const difference = V().copy(this.#fighter.root).sub(this.#opponent.root).setY(0);
+        const difference = new Vector3().copy(this.#fighter.root).sub(this.#opponent.root).setY(0);
         const distance = difference.length();
         const direction = difference.normalize();
         // The beginner opponent closes the gap before attacking; it cannot score from a distance.
@@ -909,7 +928,7 @@ export class Dojang {
             this.#nextAttack = this.#elapsed + MATCH.attackInterval;
             input.attack = {
                 kind: ++this.#aiStrike % 3 === 0 ? 'heavy' : 'light',
-                target: V().copy(this.#fighter.target().body.translation()).addScaledVector(direction, -0.14),
+                target: new Vector3().copy(this.#fighter.target().body.translation()).addScaledVector(direction, -0.14),
             };
         }
         return input;
@@ -1064,7 +1083,4 @@ export class Dojang {
     free() {
         return this.#world.free();
     }
-}
-export function createDojang(options) {
-    return new Dojang(options);
 }

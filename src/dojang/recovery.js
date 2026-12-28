@@ -4,12 +4,12 @@ import { createMotionNetwork } from '../../sdk/motion-matching.js';
 const { pace: PACING, recover: DATA } = brain;
 const PACE = PACING ? createMotionNetwork(PACING, 6, 2) : undefined;
 const RISE = createMotionNetwork(DATA.stand, 3, 4);
-const V = () => new Vector3();
-const CLIP = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
 export class Recovery {
-    #root;
-    #velocity;
+    static #clip(x, a = 0, b = 1) {
+        return Math.max(a, Math.min(b, x));
+    }
+    #motion;
     #bodies;
     #floor;
     #pace;
@@ -21,9 +21,8 @@ export class Recovery {
     #mode;
     #rise;
     #down;
-    constructor(root, velocity, bodies, floor, pace = PACE, hz) {
-        this.#root = root;
-        this.#velocity = velocity;
+    constructor(motion, bodies, floor, pace = PACE, hz) {
+        this.#motion = motion;
         this.#bodies = bodies;
         this.#floor = floor;
         this.#pace = pace;
@@ -59,7 +58,7 @@ export class Recovery {
             HIP.y,
             Math.hypot(TOP.x - HIP.x, TOP.z - HIP.z) / 0.24,
             Math.min(4, Math.abs(this.#bodies[0].linvel().y)),
-            Math.min(12, V().copy(this.#bodies[1].angvel()).length()),
+            Math.min(12, new Vector3().copy(this.#bodies[1].angvel()).length()),
             Math.min(this.#bodies[5].translation().y, this.#bodies[8].translation().y),
         ];
     }
@@ -71,8 +70,7 @@ export class Recovery {
         if (this.passive()) {
             const HIP = this.#bodies[0].translation(),
                 CHEST = this.#bodies[1].translation();
-            this.#root.set(HIP.x, 0, HIP.z);
-            this.#velocity.y = 0;
+            this.#motion.anchor(HIP.x, HIP.z);
             if (
                 HIP.y < 0.38 &&
                 CHEST.y < 0.43 &&
@@ -83,7 +81,7 @@ export class Recovery {
             }
             if (this.#mode === 'impact') {
                 const upright = CHEST.y - HIP.y > 0.18 && HIP.y > 0.69;
-                const slow = V().copy(this.#bodies[0].linvel()).length() < 0.85;
+                const slow = new Vector3().copy(this.#bodies[0].linvel()).length() < 0.85;
                 if (this.#down || (this.#age > 22 && !upright) || this.#age > 100) {
                     this.#enter('fall');
                 } else if (this.#age > 28 && upright && slow) {
@@ -103,7 +101,7 @@ export class Recovery {
                 this.#LIMBS.length = 0;
                 for (const B of this.#bodies) {
                     this.#LIMBS.push({
-                        center: V().copy(B.translation()),
+                        center: new Vector3().copy(B.translation()),
                         rotation: new Quaternion().copy(B.rotation()),
                     });
                 }
@@ -111,27 +109,26 @@ export class Recovery {
             }
         } else if (this.#mode === 'rise') {
             const [, RATE] = this.#pace(this.#observation(this.#progress));
-            this.#progress = CLIP(this.#progress + CLIP(RATE, 0.58, 1.3) / (1.65 * this.#hz));
+            this.#progress = Recovery.#clip(this.#progress + Recovery.#clip(RATE, 0.58, 1.3) / (1.65 * this.#hz));
             const P = this.#progress;
             const HIP = this.#bodies[0].translation(),
                 CHEST = this.#bodies[1].translation();
-            this.#rise = RISE([P, CLIP(HIP.y), CLIP(Math.hypot(CHEST.x - HIP.x, CHEST.z - HIP.z) / 0.24)]);
+            this.#rise = RISE([
+                P,
+                Recovery.#clip(HIP.y),
+                Recovery.#clip(Math.hypot(CHEST.x - HIP.x, CHEST.z - HIP.z) / 0.24),
+            ]);
             if (P >= 1 && HIP.y > 0.87) {
                 this.#enter('settle');
             }
         } else if (this.#mode === 'settle') {
             const HIP = this.#bodies[0].translation(),
                 CHEST = this.#bodies[1].translation();
-            if (
-                this.#age >= 6 &&
-                HIP.y > 0.86 &&
-                CHEST.y > 1.05 &&
-                Math.hypot(HIP.x - this.#root.x, HIP.z - this.#root.z) < 0.1
-            ) {
+            if (this.#age >= 6 && HIP.y > 0.86 && CHEST.y > 1.05 && this.#motion.distance(HIP.x, HIP.z) < 0.1) {
                 this.#enter('');
             }
         }
-        return V();
+        return new Vector3();
     }
     adjust(parts) {
         if (this.#mode !== 'rise') {
@@ -146,9 +143,9 @@ export class Recovery {
     coast() {
         // Passive articulated fall. Remove servo drive, damp residual spin without teleporting.
         for (const B of this.#bodies) {
-            const L = V().copy(B.linvel());
+            const L = new Vector3().copy(B.linvel());
             B.applyImpulse(L.multiplyScalar(-0.017 * B.mass()), true);
-            B.setAngvel(V().copy(B.angvel()).multiplyScalar(0.977), true);
+            B.setAngvel(new Vector3().copy(B.angvel()).multiplyScalar(0.977), true);
         }
     }
     rebind(next) {
@@ -177,7 +174,10 @@ export class Recovery {
         this.#LIMBS.splice(
             0,
             Infinity,
-            ...d.limbs.map(([p, q]) => ({ center: V().fromArray(p), rotation: new Quaternion().fromArray(q) })),
+            ...d.limbs.map(([p, q]) => ({
+                center: new Vector3().fromArray(p),
+                rotation: new Quaternion().fromArray(q),
+            })),
         );
     }
     get mode() {
@@ -193,9 +193,6 @@ export class Recovery {
         return this.#rise ? this.#rise[1] : 0;
     }
     get lowering() {
-        return this.#rise ? 0.944 - CLIP(this.#rise[0], 0.18, 0.944) : 0;
+        return this.#rise ? 0.944 - Recovery.#clip(this.#rise[0], 0.18, 0.944) : 0;
     }
-}
-export function createRecovery(...args) {
-    return new Recovery(...args);
 }

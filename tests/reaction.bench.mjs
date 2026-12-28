@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { READY, HZ } from '../src/rig.js';
-import { createDojang } from '../src/dojang/simulation.js';
+import { Dojang } from '../src/dojang/simulation.js';
 await READY;
 // Inject a chest strike during wind-up, extension and flight. A queued
 // counter during knockdown must never fire by itself on recovery.
@@ -8,7 +8,7 @@ const travel = [];
 for (let i = 0; i < 8; i++) {
     const angle = ((i + 0.5) * Math.PI) / 4;
     for (const tick of [12, 46, 83]) {
-        const game = createDojang();
+        const game = new Dojang();
         try {
             let origin,
                 moved = 0,

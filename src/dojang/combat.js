@@ -81,15 +81,16 @@ export class AttackBuffer {
     }
 }
 
-export function strikeRate(action) {
-    return action.phase > action.clip.contact + 0.12 ? action.profile.recoveryRate : action.profile.rate;
-}
+export class CombatRules {
+    static strikeRate(action) {
+        return action.phase > action.clip.contact + 0.12 ? action.profile.recoveryRate : action.profile.rate;
+    }
 
-export function damageFor(kind, speed) {
-    const profile = ATTACKS[kind];
-    return Math.round(profile.damage + Math.min(8, Math.max(0, speed)) * profile.bonus);
+    static damageFor(kind, speed) {
+        const profile = ATTACKS[kind];
+        return Math.round(profile.damage + Math.min(8, Math.max(0, speed)) * profile.bonus);
+    }
 }
-
 export class Poise {
     #value;
     #quiet;
@@ -131,7 +132,4 @@ export class Poise {
     snapshot() {
         return { value: this.#value, max: POISE_MAX, broken: this.#broken };
     }
-}
-export function createPoise(...args) {
-    return new Poise(...args);
 }

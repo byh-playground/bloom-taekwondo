@@ -1,7 +1,7 @@
 import { CLIPS } from '../src/clips.js';
-import { condition } from '../src/taekwondo.js';
+import { StrikeEngine } from '../src/taekwondo.js';
 import { reference, LIBRARY } from './reference.mjs';
-import { READY, simulate } from '../src/rig.js';
+import { READY, RigTrial } from '../src/rig.js';
 await READY;
 let seed = 237;
 function rand() {
@@ -13,7 +13,7 @@ for (const [I, C] of CLIPS.entries()) {
     const [X, Y, Z] = LIBRARY[I];
     const CLIP = { ...C, x: X, y: Y, z: Z };
     const BASIS = Array.from({ length: 120 }, (_, i) => ({ phase: i / 120, channels: reference(CLIP, i / 120) }));
-    const CONTACT = simulate(BASIS, 1, CLIP)
+    const CONTACT = RigTrial.run(BASIS, 1, CLIP)
         .filter((f) => Math.abs(f.phase - C.contact) < 0.08)
         .reduce((a, b) => (a.error < b.error ? a : b)).foot;
     for (let i = 0; i < 4200; i++) {
@@ -39,13 +39,13 @@ for (const [I, C] of CLIPS.entries()) {
         ENTRY[2] += START * (E + V * 0.012);
         ENTRY[3] += START * E;
         ROWS.push([
-            ...condition(I, START, A, B, D),
+            ...StrikeEngine.condition(I, START, A, B, D),
             LOAD,
             E,
             V,
             1 - DIST - 0.32 * LOAD,
             ...ENTRY,
-            ...condition(I, T, A, B, D),
+            ...StrikeEngine.condition(I, T, A, B, D),
             ...pose(Math.max(0, T - 1000 / (120 * C.durationMs))),
             ...pose(T),
         ]);

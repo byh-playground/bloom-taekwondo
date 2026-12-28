@@ -1,10 +1,10 @@
 import { READY } from '../src/rig.js';
-import { createDojang } from '../src/dojang/simulation.js';
+import { Dojang } from '../src/dojang/simulation.js';
 export async function probe(limit, deep) {
     await READY;
-    const game = createDojang({ mode: 'online' }),
-        altered = createDojang({ mode: 'online' }),
-        recover = createDojang({ mode: 'online' });
+    const game = new Dojang({ mode: 'online' }),
+        altered = new Dojang({ mode: 'online' }),
+        recover = new Dojang({ mode: 'online' });
     const fnv = (buf) => {
         let h = 2166136261;
         for (const b of buf) h = Math.imul(h ^ b, 16777619);

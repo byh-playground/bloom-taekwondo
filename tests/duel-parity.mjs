@@ -10,18 +10,23 @@ const sha = process.argv[2],
 if (!/^[0-9a-f]{40}$/.test(sha)) throw Error('Expected exact previously checked-out commit');
 const files = [];
 try {
-    for (const name of ['combat', 'recovery', 'simulation']) {
-        const source = execFileSync('git', ['show', sha + ':src/dojang/' + name + '.js'], { encoding: 'utf8' });
-        const path = 'src/dojang/.comparison-' + name + '.js';
+    for (const name of ['rig', 'taekwondo', 'dojang/combat', 'dojang/recovery', 'dojang/simulation']) {
+        const source = execFileSync('git', ['show', sha + ':src/' + name + '.js'], { encoding: 'utf8' });
+        const segments = name.split('/');
+        const path = 'src/' + (segments.length > 1 ? segments[0] + '/' : '') + '.comparison-' + segments.at(-1) + '.js';
         files.push(path);
         await writeFile(
             path,
             source
                 .replaceAll("'./combat.js'", "'./.comparison-combat.js'")
-                .replaceAll("'./recovery.js'", "'./.comparison-recovery.js'"),
+                .replaceAll("'./recovery.js'", "'./.comparison-recovery.js'")
+                .replaceAll("'../rig.js'", "'../.comparison-rig.js'")
+                .replaceAll("'../taekwondo.js'", "'../.comparison-taekwondo.js'")
+                .replaceAll("'./rig.js'", "'./.comparison-rig.js'"),
         );
     }
-    const { createDojang: legacy } = await import('../src/dojang/.comparison-simulation.js');
+    const previous = await import('../src/dojang/.comparison-simulation.js');
+    const legacy = (options) => (previous.Dojang ? new previous.Dojang(options) : previous.createDojang(options));
     for (const mode of online ? ['online'] : ['practice', 'match']) {
         const a = legacy({ mode }),
             b = new Dojang({ mode });
