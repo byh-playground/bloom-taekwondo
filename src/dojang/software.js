@@ -28,6 +28,15 @@ export class CanvasMeshRenderer {
                 hole: innerRadius ? loop(innerRadius, 0, 40, true) : null,
             };
         }
+        if (g.type === 'LatheGeometry') {
+            const n = 10;
+            const points = g.parameters.points.flatMap(({ x, y }) => loop(x, y, n));
+            const faces = Array.from({ length: points.length - n }, (_, i) => {
+                const next = i % n === n - 1 ? i + 1 - n : i + 1;
+                return [i, next, next + n, i + n];
+            });
+            return { points, faces };
+        }
         if (radiusTop !== undefined) {
             const n = Math.min(24, radialSegments),
                 top = loop(radiusTop, height / 2, n),
@@ -68,6 +77,30 @@ export class CanvasMeshRenderer {
             v.y = ((1 - v.y) * this.#canvas.height) / 2;
             return v;
         };
+        if (g.type === 'SphereGeometry') {
+            // Orthographic projection of a scaled ball is an ellipse.
+            const e = this.#matrix.elements;
+            const w = this.#canvas.width / 2,
+                h = this.#canvas.height / 2;
+            const xx = (e[0] ** 2 + e[4] ** 2 + e[8] ** 2) * w * w;
+            const yy = (e[1] ** 2 + e[5] ** 2 + e[9] ** 2) * h * h;
+            const xy = -(e[0] * e[1] + e[4] * e[5] + e[8] * e[9]) * w * h;
+            const delta = Math.hypot(xx - yy, 2 * xy);
+            const r = g.parameters.radius;
+            this.#ctx.beginPath();
+            this.#ctx.ellipse(
+                (1 + e[12]) * w,
+                (1 - e[13]) * h,
+                r * Math.sqrt((xx + yy + delta) / 2),
+                r * Math.sqrt(Math.max(0, (xx + yy - delta) / 2)),
+                Math.atan2(2 * xy, xx - yy) / 2,
+                0,
+                2 * Math.PI,
+            );
+            this.#ctx.fillStyle = m.material.color.getStyle();
+            this.#ctx.fill();
+            return;
+        }
         const points = data.points.map(project);
         const color = m.material.color;
         this.#ctx.globalAlpha = m.material.opacity;
@@ -97,7 +130,7 @@ export class CanvasMeshRenderer {
                 this.#ctx.beginPath();
                 this.#trace(corners);
                 this.#ctx.fill();
-                if (g.parameters.radiusTop !== undefined) {
+                if (g.parameters.radiusTop !== undefined || g.type === 'LatheGeometry') {
                     this.#ctx.strokeStyle = this.#ctx.fillStyle;
                     this.#ctx.lineWidth = 0.75;
                     this.#ctx.stroke();
@@ -130,8 +163,17 @@ export class CanvasMeshRenderer {
         }
         const depth = (m) => m.position.clone().applyMatrix4(this.#view).z;
         groups.sort((a, b) => depth(b) - depth(a));
-        for (const group of groups)
-            for (const child of group.children) if (child.visible && child.isMesh) this.#mesh(child);
+        for (const group of groups) {
+            for (const child of group.children) {
+                if (!child.visible || !child.isMesh) continue;
+                // Canvas has no depth buffer. Hide facial details behind the skull.
+                if (group.name === 'head' && child.position.z !== 0) {
+                    this.#matrix.multiplyMatrices(this.#view, child.matrixWorld);
+                    if (this.#matrix.elements[14] > depth(group)) continue;
+                }
+                this.#mesh(child);
+            }
+        }
         sparks.forEach((spark) => this.#mesh(spark));
     }
 }

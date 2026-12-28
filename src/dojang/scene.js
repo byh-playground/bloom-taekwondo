@@ -104,6 +104,57 @@ class SceneGeometry {
     ball(p, r, c, x = 0, y = 0, z = 0) {
         return this.mesh(p, new T.SphereGeometry(r, 14, 10), c, x, y, z, true);
     }
+    profile(parent, color, rings) {
+        const points = rings.map(([y, radius]) => new T.Vector2(radius, y));
+        return this.mesh(parent, new T.LatheGeometry(points, 16), color, 0, 0, 0, true);
+    }
+    dobokLimb(parent, leg, upper, cloth, trim) {
+        // The rig's local +Y runs from shoulder/hip toward the extremity.
+        // Matching round ends roll against each other as the joint folds.
+        const half = leg ? 0.235 : upper ? 0.145 : 0.13;
+        const joint = leg ? 0.082 : 0.069;
+        const start = upper ? (leg ? 0.097 : 0.09) : joint;
+        const end = upper ? joint : leg ? 0.067 : 0.058;
+        const fullness = leg ? (upper ? 0.111 : 0.091) : upper ? 0.087 : 0.075;
+        this.profile(parent, cloth, [
+            [-half - start, 0],
+            [-half - start * 0.71, start * 0.71],
+            [-half - start * 0.38, start * 0.924],
+            [-half, start],
+            [-half * 0.55, fullness],
+            [0, fullness * 0.98],
+            [half * 0.68, end * 1.08],
+            [half, end],
+            [half + end * 0.38, end * 0.924],
+            [half + end * 0.71, end * 0.71],
+            [half + end, 0],
+        ]);
+        if (!upper) {
+            this.profile(parent, trim, [
+                [half - 0.046, end],
+                [half - 0.04, end + 0.009],
+                [half - 0.009, end + 0.008],
+                [half, end - 0.002],
+            ]);
+        }
+    }
+    head(parent, skin, team) {
+        const hair = 0x192039;
+        parent.name = 'head';
+        this.ball(parent, 0.164, skin, 0.014, 0, 0).scale.set(1, 1.04, 0.98);
+        this.ball(parent, 0.18, hair, -0.027, 0.078, 0).scale.set(0.99, 0.83, 1);
+        this.profile(parent, team, [
+            [0.055, 0.152],
+            [0.061, 0.19],
+            [0.105, 0.19],
+            [0.111, 0.161],
+        ]).position.x = -0.022;
+        for (const side of [-1, 1]) {
+            this.ball(parent, 0.04, 0xf19868, -0.024, -0.015, side * 0.149).scale.set(0.87, 1.12, 0.6);
+            this.ball(parent, 0.072, 0xffffff, 0.145, 0.01, side * 0.096);
+            this.ball(parent, 0.033, 0x10152a, 0.19, 0.019, side * 0.137);
+        }
+    }
     // Stamped plate: a 2D silhouette extruded along +Z, then turned to face
     // front (+X, face = 1) or back (-X, face = -1) of the torso.
     plate(p, shape, depth, bevel, c, x, face, y = 0, z = 0) {
@@ -386,9 +437,9 @@ export class DojangScene {
                 return builder.box(P, w, h, d, c, x, y, z, r);
             }
             if (i === 0) {
-                part(0.255, 0.19, 0.35, WHITE, 0, 0, 0, 0.07);
+                builder.ball(P, 0.185, WHITE).scale.set(0.74, 0.65, 1.06);
                 part(0.294, 0.072, 0.37, INK, 0, 0.036, 0, 0.032);
-                for (const S of [-1, 1]) builder.ball(P, 0.09, WHITE, 0, 0, 0.1 * S);
+
                 // Black belt knot on the right-front corner (+Z when facing +X) with
                 // two hanging tails that present their wide faces to the side camera.
                 part(0.072, 0.086, 0.08, INK, 0.132, 0.032, 0.152, 0.03).rotation.set(0, 0.62, 0.15);
@@ -413,7 +464,7 @@ export class DojangScene {
                     for (let j = -1; j <= 1; j++) {
                         part(0.022, 0.064, 0.012, WHITE, 0.042 * j, 0.03, 0.204 * S, 0.008);
                     }
-                    builder.ball(P, 0.086, WHITE, 0, 0.19, 0.19 * S);
+                    builder.ball(P, 0.103, WHITE, 0, 0.18, 0.177 * S);
                 }
                 builder.ball(P, 0.1, SKIN, 0, 0.24, 0);
                 for (const F of [-1, 1]) {
@@ -422,36 +473,16 @@ export class DojangScene {
                     }
                 }
             } else if (i === 2) {
-                part(0.26, 0.276, 0.255, SKIN, 0.02, 0, 0, 0.075);
-                part(0.29, 0.155, 0.3, 0x182039, -0.008, 0.115, 0, 0.06);
-                part(0.16, 0.19, 0.28, 0x182039, -0.065, 0.024, 0, 0.06);
-                part(0.105, 0.07, 0.275, 0x182039, 0.07, 0.148, 0, 0.032);
-                part(0.294, 0.046, 0.31, BLUE, 0, 0.076, 0, 0.022);
-                for (const S of [-1, 1]) {
-                    part(0.034, 0.048, 0.033, 0x231a28, 0.14, 0.009, 0.073 * S, 0.015);
-                    part(0.072, 0.02, 0.035, 0x231a28, 0.124, 0.046, 0.078 * S, 0.009).rotation.z = -0.19;
-                    part(0.063, 0.071, 0.04, 0xfd9768, 0.016, -0.016, 0.128 * S, 0.019);
-                }
+                builder.head(P, SKIN, BLUE);
             } else if (i === 5 || i === 8) {
-                part(0.118, 0.243, 0.143, INK, 0, 0, 0, 0.052);
-                part(0.122, 0.15, 0.149, BLUE, 0, 0.032, 0, 0.05);
-                part(0.122, 0.042, 0.152, WHITE, 0, -0.036, 0, 0.021);
+                builder.ball(P, 0.08, INK, 0, 0.013, 0).scale.set(0.8, 1.52, 0.95);
+                builder.ball(P, 0.08, BLUE, 0.012, 0.032, 0).scale.set(0.81, 1.13, 1);
+                builder.disc(P, 0.079, 0.075, 0.035, 16, WHITE, 0, -0.042, 0);
             } else if (i === 11 || i === 14) {
-                part(0.152, 0.167, 0.152, BLUE, 0, 0, 0, 0.062);
-                part(0.158, 0.05, 0.158, INK, 0, 0.05, 0, 0.023);
+                builder.ball(P, 0.092, BLUE, 0, 0.012, 0).scale.set(0.94, 1.06, 0.96);
+                builder.disc(P, 0.083, 0.076, 0.044, 16, INK, 0, -0.043, 0);
             } else {
-                const LEG = i < 9,
-                    UPPER = LEG ? i === 3 || i === 6 : i === 9 || i === 12,
-                    W = LEG ? (UPPER ? 0.187 : 0.155) : 0.136;
-                part(W, LEG ? 0.489 : UPPER ? 0.303 : 0.266, W, WHITE, 0, 0, 0, LEG ? (UPPER ? 0.074 : 0.066) : 0.062);
-                if ([4, 7, 10, 13].includes(i)) {
-                    part(W + 0.01, 0.05, W + 0.01, BLUE, 0, LEG ? -0.19 : -0.102, 0, 0.024);
-                }
-                // Rounded ball joints at pivots so the doll stays connected when limbs fold.
-                if (i === 3 || i === 6) builder.ball(P, 0.084, WHITE, 0, 0.235, 0);
-                if (i === 4 || i === 7) builder.ball(P, 0.067, WHITE, 0, 0.235, 0);
-                if (i === 9 || i === 12) builder.ball(P, 0.072, WHITE, 0, 0.145, 0);
-                if (i === 10 || i === 13) builder.ball(P, 0.065, BLUE, 0, 0.13, 0);
+                builder.dobokLimb(P, i < 9, [3, 6, 9, 12].includes(i), WHITE, BLUE);
             }
             return P;
         });
