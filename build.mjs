@@ -20,6 +20,7 @@ const bundle = async (file, { define = {}, inject = [], format = 'iife' } = {}) 
     const r = await build({
         entryPoints: ['src/dojang/' + file],
         metafile: true,
+        loader: { '.mp3': 'binary' },
         bundle: true,
         minify: true,
         format,

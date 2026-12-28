@@ -140,6 +140,7 @@ class DojangApplication {
             this.#element,
             (stage) => this.#navigation.replace({ screen: 'challenge', item: String(stage) }),
             () => this.#navigation.replace({ screen: 'main' }),
+            this.#sound,
         );
         this.#bindControls();
         this.#run();
@@ -290,6 +291,7 @@ class DojangApplication {
         this.#clear();
         this.#paused = on;
         if (on) this.#sound.stop();
+        this.#sound.score(on ? 'pause' : 'fight');
         this.#local.pause(on || document.hidden);
         if (!on) this.#submitInput();
         this.#element('icon').setAttribute('d', on ? 'M8 5L18 12L8 19Z' : 'M8 5v14M16 5v14');
@@ -340,6 +342,9 @@ class DojangApplication {
         }
         this.#epoch++;
         this.#tour.enter(this.#stage);
+        this.#sound.score(
+            mode === 'main' ? (this.#navigation.snapshot().screen === 'tour' ? 'tour' : 'home') : 'fight',
+        );
         this.#scene.setTourStage(this.#stage ?? null);
         this.#feel.reset();
         this.#state = null;
@@ -405,6 +410,7 @@ class DojangApplication {
             this.#hud.action('');
             this.#element('cue').hidden = this.#element('aim').hidden = true;
         }
+        if (match.phase === 'result' && previousPhase !== 'result') this.#sound.score('result');
         if (this.#stage !== undefined && match.phase === 'result' && previousPhase !== 'result') {
             this.#sound.stop();
             this.#tour.result(this.#stage, match.winner, () => this.#feel.finish(match, this.#stage));

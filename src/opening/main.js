@@ -1,3 +1,4 @@
+import { DojangSound } from '../dojang/sound.js';
 import { STARTING_MEMBERS, RIVALS } from '../dojang/rivals.js';
 import { filmTimeline } from './playback.js';
 import { createFilm } from './tour-film.js';
@@ -10,8 +11,10 @@ const shot = {
     winner: params.get('winner') ?? 'player',
 };
 const sizes = [STARTING_MEMBERS, ...RIVALS.map((r) => r.members)];
-const film = createFilm(canvas, { ...shot, before: sizes[shot.stage], after: sizes[shot.stage + 1] });
-const scenario = filmTimeline(film, { loop: true });
+shot.before = sizes[shot.stage];
+shot.after = sizes[shot.stage + 1];
+const film = createFilm(canvas, shot);
+
 film.warm();
 
 if (params.has('frame')) {
@@ -21,7 +24,10 @@ if (params.has('frame')) {
     };
     film.paint(Number(params.get('frame')));
 } else {
+    const sound = new DojangSound();
+    const scenario = filmTimeline(film, { loop: true, sound, shot });
     const start = () => {
+        sound.stop();
         scenario.restart();
     };
     scenario.play();
@@ -29,8 +35,11 @@ if (params.has('frame')) {
     document.addEventListener('keydown', (e) => {
         if (e.code === 'Space') {
             e.preventDefault();
-            if (scenario.state === 'playing') scenario.pause();
-            else scenario.play();
+            if (scenario.state === 'playing') {
+                scenario.pause();
+                sound.stop();
+                sound.filmLevel(0);
+            } else scenario.play();
         } else if (e.code === 'Enter') start();
     });
     let resumeOnShow = false;

@@ -1142,7 +1142,7 @@
                 flex: 1;
                 min-width: 0;
             }
-            @media (max-width: 630px) {
+            @media (max-width: 760px) {
                 #menu-sound input {
                     display: none;
                 }
@@ -1166,7 +1166,14 @@
                         <path class="sound-on" d="M16 9a4.4 4.4 0 0 1 0 6M19 6a8.5 8.5 0 0 1 0 12" />
                         <path class="sound-off" d="m16 10 5 5m0-5-5 5" />
                     </svg></button
-                ><input type="range" aria-label="효과음 볼륨" min="0" max="100" step="1" value="78" />
+                ><button type="button" data-music aria-label="배경음악 끄기" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M9 17V6l11-2v11M9 10l11-2" />
+                        <ellipse cx="6" cy="17" rx="3" ry="2.5" fill="currentColor" />
+                        <ellipse cx="17" cy="15" rx="3" ry="2.5" fill="currentColor" />
+                        <path class="sound-off" d="M3 3l18 18" />
+                    </svg></button
+                ><input type="range" aria-label="전체 볼륨" min="0" max="100" step="1" value="78" />
             </div>
             <button id="install-game" type="button" hidden aria-label="게임 설치" title="게임 설치">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg>
@@ -1330,7 +1337,14 @@
                             <path class="sound-on" d="M16 9a4.4 4.4 0 0 1 0 6M19 6a8.5 8.5 0 0 1 0 12" />
                             <path class="sound-off" d="m16 10 5 5m0-5-5 5" />
                         </svg></button
-                    ><input type="range" aria-label="효과음 볼륨" min="0" max="100" step="1" value="78" />
+                    ><button type="button" data-music aria-label="배경음악 끄기" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M9 17V6l11-2v11M9 10l11-2" />
+                            <ellipse cx="6" cy="17" rx="3" ry="2.5" fill="currentColor" />
+                            <ellipse cx="17" cy="15" rx="3" ry="2.5" fill="currentColor" />
+                            <path class="sound-off" d="M3 3l18 18" />
+                        </svg></button
+                    ><input type="range" aria-label="전체 볼륨" min="0" max="100" step="1" value="78" />
                 </div>
             </div>
         </dialog>
