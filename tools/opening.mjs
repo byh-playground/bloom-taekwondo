@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 const script = await build({
     entryPoints: ['src/opening/main.js'],
     bundle: true,
+    loader: { '.mp3': 'binary' },
     format: 'iife',
     minify: true,
     target: 'es2022',

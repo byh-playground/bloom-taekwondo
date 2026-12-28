@@ -1,3 +1,4 @@
+import { WIN_DURATION } from './cues.js';
 import { MathUtils } from 'three';
 import { FilmSet } from './set.js';
 import { OpeningFilm } from './film.js';
@@ -30,7 +31,7 @@ class TourFilm {
         }
         if (kind === 'result') {
             this.#verdict = new VerdictCut(s, winner);
-            this.#switchAt = winner === 'draw' ? 2.65 : winner === 'player' ? 3.65 : 3.38;
+            this.#switchAt = winner === 'draw' ? 2.65 : winner === 'player' ? WIN_DURATION : 3.38;
         }
         const recruit = kind === 'ending' || (winner === 'player' && after > before);
         if (recruit) this.#classroom = new ClassroomCut(s, stage, before, after);

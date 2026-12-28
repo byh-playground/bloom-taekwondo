@@ -20,11 +20,11 @@ export class DojangTour {
     }
     #seen = false;
     #hasWebGL;
-    constructor(id, start, home) {
+    constructor(id, start, home, sound) {
         this.#id = id;
         this.#panel = id('tour');
-        this.#player = new TourPlayer(id('tour-film'));
-        this.#resultPlayer = new TourPlayer(id('result-film'));
+        this.#player = new TourPlayer(id('tour-film'), sound);
+        this.#resultPlayer = new TourPlayer(id('result-film'), sound);
         this.#hasWebGL = document.querySelector('canvas').dataset.renderer === 'webgl2';
         id('tour-close').onclick = home;
         this.#panel.oncancel = (e) => {

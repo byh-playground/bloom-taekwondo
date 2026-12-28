@@ -119,6 +119,16 @@ const CUES = {
     ko: ['signal', 1390, 0.5],
     select: ['interface', 105, 0.26],
     stamp: ['interface', 280, 0.55],
+    clap: ['prop', 190, 0.36],
+    ceramic: ['prop', 200, 0.28],
+    puff: ['prop', 435, 0.21],
+    roll: ['prop', 850, 0.21],
+    static: ['prop', 245, 0.17],
+    lens: ['prop', 273, 0.32],
+    glint: ['prop', 585, 0.22],
+    skid: ['prop', 210, 0.24],
+    patter: ['movement', 380, 0.29],
+    tumble: ['prop', 246, 0.37],
 };
 
 export class DojangFoley {
@@ -136,6 +146,7 @@ export class DojangFoley {
             floor: { volume: 1, max: 2, gapMs: 42, priority: 4 },
             movement: { volume: 1, max: 3, gapMs: 45, priority: 1 },
             signal: { volume: 1, max: 2, gapMs: 120, priority: 7 },
+            prop: { volume: 1, max: 4, gapMs: 32, priority: 3 },
             interface: { volume: 1, max: 2, gapMs: 48, priority: 3 },
         },
         // The buffer already carries the envelope; the SDK gain must decay more
@@ -251,6 +262,77 @@ export class DojangFoley {
                 s.mode(0, 548, 12, 0.41, 120, 6);
                 s.mode(1, 1137, 8, 0.26);
                 s.air(0, 1, 6, 660, 5000, 0.88);
+                break;
+            case 'clap':
+                // A single pair of gloved hands, with an empty room behind them.
+                s.air(0, 1, 6, 710, 6600, 1.5);
+                s.air(5, 1, 12, 1040, 8700, 1.16);
+                s.mode(3, 478, 14, 0.44, 215, 3);
+                s.air(51, 3, 27, 320, 2800, 0.32);
+                break;
+            case 'ceramic':
+                // Hollow body, then the stopper rattles against the rim.
+                s.air(0, 2, 9, 320, 4900, 1.2);
+                s.mode(1, 371, 19, 0.76, 51, 6);
+                s.mode(2, 856, 34, 0.29);
+                s.mode(4, 2084, 39, 0.22);
+                s.mode(41, 870, 16, 0.2);
+                s.air(40, 1, 6, 1130, 6300, 0.66);
+                break;
+            case 'puff':
+                s.mode(1, 118, 25, 0.5, 192, 15);
+                s.air(0, 14, 68, 115, 1040, 1.66, 0.24);
+                s.air(8, 27, 94, 970, 4800, 0.53, 0.27);
+                break;
+            case 'roll':
+                // Foam dragged across the boards, rippling at the seams.
+                s.air(0, 172, 188, 84, 605, 1.42);
+                for (let i = 0; i < 8; i++) {
+                    const at = 38 + i * 76;
+                    const force = Math.sin(((i + 1) * Math.PI) / 9);
+                    s.air(at, 22, 43, 412, 3160, 0.62 * force, 0.35);
+                    s.mode(at, 96 + 4 * i, 24, 0.23 * force, 51);
+                }
+                break;
+            case 'static':
+                s.air(0, 1, 9, 860, 7800, 1.3);
+                s.air(12, 9, 50, 310, 4600, 0.95);
+                s.mode(0, 132, 49, 0.27);
+                break;
+            case 'lens':
+                // Two small metal stops with a short focus motor in between.
+                s.air(0, 1, 6, 770, 8100, 1.3);
+                s.mode(0, 960, 10, 0.37);
+                s.air(11, 48, 37, 810, 2400, 0.58, 0.45);
+                s.mode(24, 433, 39, 0.13, 412, 32);
+                s.air(125, 1, 9, 530, 6200, 1.14);
+                s.mode(125, 445, 16, 0.49);
+                break;
+            case 'glint':
+                s.air(0, 1, 8, 2200, 8300, 0.97);
+                s.mode(0, 1622, 113, 0.46);
+                s.mode(1, 1630, 79, 0.24);
+                s.mode(2, 3668, 62, 0.28);
+                s.mode(3, 5403, 47, 0.15);
+                break;
+            case 'skid':
+                s.air(0, 12, 48, 450, 4600, 0.92, 0.31);
+                s.mode(7, 684, 45, 0.32, 712, 52);
+                s.mode(9, 1368, 38, 0.13, 1424, 52);
+                break;
+            case 'patter':
+                // A staggered cluster uses just one voice even on a full mat.
+                for (const at of [0, 53, 127, 157, 240]) {
+                    s.mode(at, 166 + (at % 69), 17, 0.51, 96);
+                    s.air(at, 2, 15, 270, 2700, 1.13);
+                    s.air(at + 3, 4, 19, 1640, 7200, 0.38);
+                }
+                break;
+            case 'tumble':
+                s.mode(1, 132, 35, 0.65, 160, 13);
+                s.air(0, 2, 18, 180, 2150, 1.37);
+                s.air(22, 10, 35, 480, 3310, 0.71);
+                s.mode(31, 103, 31, 0.42, 85);
                 break;
             case 'stamp':
                 s.air(0, 1, 8, 640, 6500, 1.05);

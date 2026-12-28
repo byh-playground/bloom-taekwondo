@@ -58,6 +58,9 @@ try {
     const miss = (await state()).bySound;
     assert(!miss.bag && !miss.pad && !miss.crack && miss.bagHeavy === 1);
     await page.click('#pause');
+    assert.deepEqual((await state()).beds, []);
+    await page.click('#pause-sound [data-music]');
+    assert.equal((await state()).categoryVolumes.music, 0);
     const volume = page.locator('#pause-sound input');
     await volume.focus();
     await volume.press('Home');
@@ -82,9 +85,12 @@ try {
     await page.waitForSelector('#menu-sound button');
     assert.equal((await state()).muted, true);
     assert.equal((await state()).volume, selected);
+    assert.equal((await state()).categoryVolumes.music, 0);
+    await page.click('#menu-sound [data-music]');
     await page.keyboard.press('m');
     await page.click('#match-start');
     await page.waitForFunction(() => window.dojangSound().bySound.bell === 1, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.dojangSound().beds.includes('flower'));
     assert.deepEqual(errors, []);
 } finally {
     await browser.close();
