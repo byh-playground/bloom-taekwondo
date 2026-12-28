@@ -1,0 +1,275 @@
+// DOM presentation owner. All rendering/labels are read-only views of game
+// authority; this class never decides a hit, movement, pause or result.
+export class DojangHud {
+    #id;
+    #canvas;
+    #result;
+    #actionLabel;
+    #announced = 0;
+    #until = 0;
+    constructor(canvas, element) {
+        this.#canvas = canvas;
+        this.#id = element;
+        this.#result = element('result');
+        this.#actionLabel = element('action-label');
+    }
+    action(label, combo = '', kind = '') {
+        if (this.#actionLabel.textContent !== label) this.#actionLabel.textContent = label;
+        this.#actionLabel.hidden = !label;
+        if (this.#id('combo').textContent !== combo) this.#id('combo').textContent = combo;
+        this.#id('combo').hidden = !combo;
+        this.#result.dataset.kind = kind;
+        this.#result.hidden = !label && !combo;
+    }
+    health(side, health, maxHealth) {
+        const meter = this.#id(side + '-health-meter');
+        const fill = this.#id(side + '-health-fill');
+        if (health === null) {
+            this.#id(side + '-health').textContent = '—';
+            delete meter.dataset.health;
+            delete meter.dataset.maxHealth;
+            for (const attribute of ['aria-valuemin', 'aria-valuemax', 'aria-valuenow'])
+                meter.removeAttribute(attribute);
+            fill.style.transform = 'scaleX(0)';
+            return;
+        }
+        if (meter.dataset.health === String(health) && meter.dataset.maxHealth === String(maxHealth)) return;
+        this.#id(side + '-health').textContent = String(Math.ceil(health));
+        meter.dataset.health = String(health);
+        meter.dataset.maxHealth = String(maxHealth);
+        meter.setAttribute('aria-valuemin', '0');
+        meter.setAttribute('aria-valuemax', String(maxHealth));
+        meter.setAttribute('aria-valuenow', String(health));
+        fill.style.transform = 'scaleX(' + Math.max(0, Math.min(1, health / maxHealth)) + ')';
+    }
+    poise(side, poise, practice) {
+        const meter = this.#id(side + '-poise-meter');
+        const fill = this.#id(side + '-poise-fill');
+        const label = this.#id(side + '-poise-label');
+        const value = this.#id(side + '-poise-value');
+        const name = practice ? (side === 'player' ? '내 강인도' : '대상 강인도') : '강인도';
+        const key = side === 'player' ? 'poise' : 'targetPoise';
+        const data = this.#canvas.dataset;
+        if (!poise) {
+            for (const suffix of ['', 'Max', 'Broken']) delete data[key + suffix];
+            label.textContent = name;
+            value.textContent = '—';
+            for (const key of ['value', 'max', 'broken']) delete meter.dataset[key];
+            for (const attribute of ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'])
+                meter.removeAttribute(attribute);
+            fill.style.transform = 'scaleX(0)';
+            return;
+        }
+        const broken = String(!!poise.broken);
+        // Confirmed health/contact can precede a consumable pose. Keep the
+        // diagnostic canvas and real meter on the same authoritative value.
+        const raw = String(poise.value),
+            max = String(poise.max);
+        if (data[key] !== raw) data[key] = raw;
+        if (data[key + 'Max'] !== max) data[key + 'Max'] = max;
+        if (data[key + 'Broken'] !== broken) data[key + 'Broken'] = broken;
+        if (
+            meter.dataset.value === String(poise.value) &&
+            meter.dataset.max === String(poise.max) &&
+            meter.dataset.broken === broken
+        )
+            return;
+        meter.dataset.value = String(poise.value);
+        meter.dataset.max = String(poise.max);
+        meter.dataset.broken = broken;
+        value.textContent = String(Math.ceil(poise.value));
+        label.textContent = poise.broken ? name + ' 붕괴' : name;
+        meter.setAttribute('aria-valuemin', '0');
+        meter.setAttribute('aria-valuemax', String(poise.max));
+        meter.setAttribute('aria-valuenow', String(poise.value));
+        meter.setAttribute('aria-valuetext', poise.broken ? '균형 붕괴' : String(poise.value));
+        fill.style.transform = 'scaleX(' + Math.max(0, Math.min(1, poise.max > 0 ? poise.value / poise.max : 0)) + ')';
+    }
+    match(match, previousPhase) {
+        this.health('player', match.playerHealth, match.maxHealth);
+        this.health('opponent', match.opponentHealth, match.maxHealth);
+        const seconds = Math.max(0, Math.ceil(match.remaining));
+        this.#id('match-time').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+        this.#canvas.dataset.playerHealth = String(match.playerHealth);
+        this.#canvas.dataset.opponentHealth = String(match.opponentHealth);
+        this.#canvas.dataset.maxHealth = String(match.maxHealth);
+        this.#canvas.dataset.matchPhase = match.phase;
+        this.#canvas.dataset.matchReason = match.reason ?? '';
+        this.#canvas.dataset.winner = match.winner ?? '';
+        if (match.phase === previousPhase) return;
+        const reason = match.reason === 'ko' ? 'K.O.' : '시간 종료';
+        this.#id('finish-call').hidden = match.phase !== 'ending';
+        if (match.phase === 'ending') this.#id('finish-call').textContent = reason;
+        if (match.phase === 'result') {
+            this.#id('match-result-title').textContent = { player: '승리!', opponent: '패배', draw: '무승부' }[
+                match.winner
+            ];
+            this.#id('match-result-reason').textContent = reason;
+            this.#id('final-player-health').textContent = String(Math.ceil(match.playerHealth));
+            this.#id('final-opponent-health').textContent = String(Math.ceil(match.opponentHealth));
+        }
+    }
+    feedback(f) {
+        if (f.match?.phase === 'ending' || f.match?.phase === 'result') return;
+        const L = f.last;
+        if (L && L.hit && this.#announced !== L.id) {
+            this.#announced = L.id;
+            this.#until = f.clock + 0.52;
+        }
+        const HIT = L?.hit && f.clock < this.#until;
+        const LABEL = {
+            impact: '피격',
+            fall: '넘어짐',
+            rise: '일어나는 중',
+            settle: '균형 회복',
+        }[f.recovery];
+        this.#canvas.dataset.demo = f.demo ?? '';
+        if (f.demo) {
+            this.#id('cue').hidden = true;
+            this.#id('aim').hidden = true;
+            this.action('시범 · ' + f.demo);
+            return;
+        }
+        const label = LABEL
+            ? LABEL + (f.queued ? ' · 발차기 대기' : '')
+            : L && (f.phase || HIT || f.combo)
+              ? (L.air ? '공중 ' : '') +
+                (L.side === 1 ? '오른발 ' : '왼발 ') +
+                L.label +
+                (HIT ? ' · 적중!' : f.phase > 0.78 && !L.hit ? ' · 빗나감' : '')
+              : '';
+        const broke = !!f.poise?.broken || (!!f.targetPoise?.broken && HIT);
+        this.action(
+            label + (broke ? (label ? ' · ' : '') + '균형 붕괴!' : ''),
+            f.combo ?? '',
+            broke ? 'break' : HIT ? 'hit' : '',
+        );
+    }
+    reset(mode) {
+        this.#announced = this.#until = 0;
+        for (const key of [
+            'x',
+            'z',
+            'recovery',
+            'down',
+            'push',
+            'jumps',
+            'height',
+            'demo',
+            'winner',
+            'phase',
+            'simulationClock',
+            'netTick',
+            'netConfirmed',
+            'netRollbacks',
+            'playerScreenX',
+            'presentedClock',
+            'opponentX',
+            'opponentY',
+            'opponentRootX',
+            'opponentRootY',
+            'opponentRootZ',
+            'opponentRecovery',
+            'opponentDown',
+            'playerHealth',
+            'opponentHealth',
+            'maxHealth',
+            'matchPhase',
+            'matchReason',
+            'poise',
+            'poiseMax',
+            'poiseBroken',
+            'targetPoise',
+            'targetPoiseMax',
+            'targetPoiseBroken',
+            'combo',
+            'lastLabel',
+            'lastKind',
+            'lastId',
+            'queued',
+        ]) {
+            delete this.#canvas.dataset[key];
+        }
+
+        this.#id('match-hud').hidden = mode === 'main';
+        this.#id('finish-call').hidden = true;
+        this.#id('menu-error').hidden = true;
+        // A loading this.#result is not an authoritative reset acknowledgement.
+        this.#id('hits').textContent = '—';
+        this.health('player', null, null);
+        this.health('opponent', null, null);
+        this.poise('player', null, mode === 'practice');
+        this.poise('target', null, mode === 'practice');
+        this.#id('match-time').textContent = '—';
+        this.#id('cue').hidden = true;
+        this.#id('aim').hidden = true;
+        this.#id('icon').setAttribute('d', 'M8 5v14M16 5v14');
+        this.#id('pause').setAttribute('aria-label', '일시 정지');
+        this.action(mode === 'main' ? '' : '도장 준비 중…');
+    }
+    modal({ inGame, paused, closing, ended, loading }) {
+        const blocked = paused || closing || ended || (inGame && loading);
+        this.#id('pause-panel').hidden = !paused || !inGame || closing || ended;
+        this.#id('match-result').hidden = !ended;
+        for (const node of [
+            this.#canvas,
+            document.querySelector('header'),
+            document.querySelector('footer'),
+            this.#id('touch'),
+            this.#id('push'),
+            this.#id('heavy'),
+            this.#id('show'),
+        ]) {
+            node.inert = blocked;
+        }
+        this.#canvas.tabIndex = inGame && !blocked ? 0 : -1;
+    }
+    frame(f, practice, mark) {
+        this.poise('player', f.poise, practice);
+        this.poise('target', f.targetPoise, practice);
+        this.#canvas.dataset.combo = f.combo ?? '';
+        this.#canvas.dataset.lastLabel = f.last?.label ?? '';
+        this.#canvas.dataset.lastKind = f.last?.kind ?? '';
+        this.#canvas.dataset.lastId = String(f.last?.id ?? 0);
+        this.#canvas.dataset.queued = String(f.queued);
+        if (practice) this.#id('hits').textContent = String(f.hits).padStart(2, '0');
+        this.#id('cue').hidden =
+            !!f.recovery ||
+            !!f.last ||
+            f.match?.phase === 'ending' ||
+            f.match?.phase === 'result' ||
+            f.clock > 5 ||
+            !!mark;
+        this.#id('cue').firstElementChild.textContent = '대상을 눌러 평타!';
+        this.#id('aim').hidden =
+            !mark || mark.end <= f.clock || f.match?.phase === 'ending' || f.match?.phase === 'result';
+        this.#canvas.dataset.x = f.root[0].toFixed(3);
+        this.#canvas.dataset.z = f.root[2].toFixed(3);
+        this.#canvas.dataset.recovery = f.recovery;
+        this.#canvas.dataset.down = String(f.groundedFall);
+        this.#canvas.dataset.push = String(f.sincePush < 0.6);
+        this.#id('push').classList.toggle('active', f.sincePush < 0.3);
+        this.#id('push').textContent = f.sincePush < 0.3 ? '충격!' : 'Q · 충격';
+        this.#canvas.dataset.jumps = f.airCount;
+        this.#canvas.dataset.height = f.root[1].toFixed(3);
+        this.#canvas.dataset.phase = String(f.phase);
+        this.#canvas.dataset.simulationClock = String(f.clock);
+        if (f.opponent) {
+            this.#canvas.dataset.opponentRootX = f.opponent.root[0].toFixed(3);
+            this.#canvas.dataset.opponentRootY = f.opponent.root[1].toFixed(3);
+            this.#canvas.dataset.opponentRootZ = f.opponent.root[2].toFixed(3);
+            this.#canvas.dataset.opponentRecovery = f.opponent.recovery ?? '';
+            this.#canvas.dataset.opponentDown = String(f.opponent.groundedFall);
+        }
+        this.feedback(f);
+    }
+    confirmed(f, practice) {
+        this.poise('player', f.poise, practice);
+        this.poise('target', f.targetPoise, practice);
+        this.#canvas.dataset.lastId = String(f.last?.id ?? 0);
+        this.#canvas.dataset.lastLabel = f.last?.label ?? '';
+        this.#canvas.dataset.lastKind = f.last?.kind ?? '';
+        if (practice) this.#id('hits').textContent = String(f.hits).padStart(2, '0');
+        this.feedback(f);
+    }
+}

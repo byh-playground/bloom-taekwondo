@@ -1,10 +1,49 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
+import { holdPresentation } from './presentation-fixture.mjs';
 const BROWSER = await chromium.launch({
     args: ['--enable-unsafe-swiftshader'],
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
 });
+async function pushAndRecover(page, fire) {
+    await holdPresentation(page);
+    const begin = await page.evaluate(() => window.__physicalSerial);
+    try {
+        await fire();
+        await page.waitForFunction(
+            (serial) => window.__physicalFrames.some((f) => f.serial > serial && f.push && f.uiPush),
+            begin,
+            { polling: 20 },
+        );
+    } catch (error) {
+        console.log(
+            'practice impact receipt',
+            JSON.stringify(
+                await page.evaluate(
+                    (serial) => ({
+                        edges: window.__localEdgeTrace.slice(-4),
+                        frames: window.__physicalFrames.filter((f) => f.serial > serial).slice(0, 12),
+                    }),
+                    begin,
+                ),
+            ),
+        );
+        throw error;
+    } finally {
+        await page.evaluate(() => window.resumeRender());
+    }
+    await page.waitForFunction(
+        (serial) => {
+            const trail = window.__physicalFrames.filter((f) => f.serial > serial);
+            const down = trail.findIndex((f) => f.down);
+            return down >= 0 && trail.slice(down + 1).some((f) => !f.down && !f.recovery);
+        },
+        begin,
+        { polling: 20 },
+    );
+    await page.waitForSelector('canvas[data-recovery=""][data-down="false"]');
+}
 try {
     for (const MOBILE of [false, true]) {
         const viewport = MOBILE ? { width: 390, height: 844 } : { width: 960, height: 600 };
@@ -15,11 +54,16 @@ try {
             const send = Worker.prototype.postMessage;
             Worker.prototype.postMessage = function (message, ...args) {
                 const input =
-                    message.kind === 'command' && message.command?.type === 'local-frame' && message.command.command;
+                    message.kind === 'command' && message.command?.type === 'local-input' && message.command.command;
                 if (window.delayNextAttack && input?.attack && Number.isFinite(input.sentAtMs)) {
                     window.delayNextAttack = false;
+                    // The independent Worker keeps publishing while delivery is held.
+                    // Observe only a pose after the actual delayed edge ACK.
+                    let acknowledged = false;
                     const reply = ({ data }) => {
-                        if (data.kind !== 'event' || data.event?.type !== 'pose-published') return;
+                        if (data.kind !== 'event') return;
+                        if (data.event?.type === 'local-ack' && data.event.lane === 'edge') acknowledged = true;
+                        if (!acknowledged || data.event?.type !== 'pose-published') return;
                         this.removeEventListener('message', reply);
                         const f = data.event.metadata;
                         window.delayedReply = { id: f.last?.id ?? 0, queued: f.queued, hits: f.hits };
@@ -44,25 +88,133 @@ try {
         console.log(MOBILE ? 'touch transport expiry passed' : 'mouse transport expiry passed');
 
         const PAGE = await BROWSER.newPage({ viewport, hasTouch: MOBILE });
-        await PAGE.clock.install();
-        // Playwright advances the document's send interval virtually, but the
-        // dedicated Worker uses real time. Calibrate every packet timestamp
-        // to native wall time so transit *deltas* are measured in one domain
-        // while the controlled send interval remains virtual. Do not replace
-        // packet age, transport delay, physics phase or the real input route.
-        // The preceding unmocked test verifies actual transport age and expiry.
+        // The dedicated Worker owns time; this scenario uses real user events
+        // and actual physical state, not a virtual Main/RAF clock.
         await PAGE.addInitScript(() => {
             const send = Worker.prototype.postMessage;
             window.__localInputTrace = [];
+            window.__localEdgeTrace = [];
+            window.__pointerTrace = [];
+            window.__physicalSerial = 0;
+            window.__physicalFrames = [];
+            window.addEventListener(
+                'pointerdown',
+                (event) => {
+                    const data = document.querySelector('canvas')?.dataset;
+                    if (data)
+                        window.__pointerTrace.push({
+                            now: performance.now(),
+                            stamp: event.timeStamp,
+                            ...window.__authorityPhase,
+                        });
+                },
+                true,
+            );
+            const observed = new WeakSet();
             Worker.prototype.postMessage = function (message, ...args) {
+                if (!observed.has(this)) {
+                    observed.add(this);
+                    this.addEventListener('message', ({ data }) => {
+                        const event = data.event;
+                        if (
+                            event?.type === 'local-confirmed' &&
+                            window.__comboArmed &&
+                            !window.__firstPoise &&
+                            event.stable.match?.opponentHealth < 100 &&
+                            event.stable.last?.id === 1
+                        ) {
+                            const meter = document.querySelector('#target-poise-meter'),
+                                canvas = document.querySelector('canvas').dataset;
+                            window.__firstPoise = {
+                                value: meter.dataset.value,
+                                broken: meter.dataset.broken,
+                                aria: meter.getAttribute('aria-valuenow'),
+                                diagnostic: canvas.targetPoise,
+                                diagnosticBroken: canvas.targetPoiseBroken,
+                                health: event.stable.match.opponentHealth,
+                            };
+                        }
+                        if (event?.type !== 'pose-published' || event.context.type !== 'local') return;
+                        const f = event.metadata;
+                        const canvas = document.querySelector('canvas').dataset;
+                        window.__authorityPhase = { phase: f.phase, id: String(f.last?.id ?? 0), clock: f.clock };
+                        window.__physicalFrames.push({
+                            serial: ++window.__physicalSerial,
+                            ...window.__authorityPhase,
+                            epoch: event.context.epoch,
+                            push: f.sincePush < 0.6,
+                            uiPush: canvas.push === 'true',
+                            down: !!f.groundedFall,
+                            recovery: f.recovery,
+                            kind: f.last?.kind,
+                            combo: f.combo,
+                        });
+                        if (window.__physicalFrames.length > 2048) window.__physicalFrames.shift();
+                        if (
+                            window.__comboArmed &&
+                            window.__firstPoise &&
+                            f.last?.id === 1 &&
+                            f.last.hit &&
+                            f.phase === 0 &&
+                            f.combo
+                        ) {
+                            window.__comboArmed = false;
+                            const receipt = window.__openingReceipt;
+                            window.deliverCombo(receipt.x, receipt.y, receipt.heavyX, receipt.heavyY).then(
+                                () => {
+                                    window.__comboDone = true;
+                                },
+                                (error) => {
+                                    window.__comboError = String(error);
+                                },
+                            );
+                        }
+                        if (window.__earlyBurstArmed && f.last?.id === 1 && f.phase > 0 && f.phase < 0.25) {
+                            window.__earlyBurstArmed = false;
+                            window.__pointerTrace = [];
+                            window.deliverEarlyBurst().then(
+                                () => {
+                                    window.__burstDone = true;
+                                },
+                                (error) => {
+                                    window.__burstError = String(error);
+                                },
+                            );
+                        }
+                        if (
+                            window.__resumeWitness &&
+                            window.__resumeWitness.first === undefined &&
+                            f.clock > window.__resumeWitness.frozen
+                        )
+                            window.__resumeWitness.first = f.clock;
+                    });
+                }
+                if (
+                    message.command?.type === 'local-pause' &&
+                    message.command.paused === false &&
+                    window.__authorityPhase
+                )
+                    window.__resumeWitness = { frozen: window.__authorityPhase.clock };
+                if (message.command?.type === 'local-input' && message.command.command.lane === 'edge') {
+                    const c = message.command.command;
+                    window.__localEdgeTrace.push({
+                        sentAtMs: c.sentAtMs,
+                        attack: c.attack,
+                        jump: c.jump,
+                        clear: c.clearAttack,
+                        authority: window.__authorityPhase,
+                    });
+                }
                 if (
                     message.kind === 'command' &&
-                    message.command?.type === 'local-frame' &&
+                    message.command?.type === 'local-input' &&
                     message.command.command.attack
                 ) {
                     const command = message.command.command;
                     const trace = {
                         kind: command.attack.kind,
+                        sentAtMs: command.sentAtMs,
+                        phase: document.querySelector('canvas').dataset.phase,
                         age: command.attack.age,
                         target: command.attack.target,
                         frames: [],
@@ -82,16 +234,6 @@ try {
                         if (trace.frames.length >= 45 || f.last?.hit) this.removeEventListener('message', receipt);
                     };
                     this.addEventListener('message', receipt);
-                }
-                if (
-                    message.kind === 'command' &&
-                    message.command?.type === 'local-frame' &&
-                    Number.isFinite(message.command.command.sentAtMs)
-                ) {
-                    message.command.command = {
-                        ...message.command.command,
-                        sentAtMs: Date.prototype.constructor.now(),
-                    };
                 }
                 return send.call(this, message, ...args);
             };
@@ -114,49 +256,87 @@ try {
         }
         // Rapid input at the beginning of a kick must expire before the
         // recovery window, including clicks while the Worker is busy.
-        await PAGE.clock.pauseAt(new Date((await PAGE.evaluate(() => Date.now())) + 1000));
         const attack = async (heavy = false) => {
             if (MOBILE) {
                 if (heavy) await PAGE.locator('#attack-heavy').tap();
                 else await PAGE.touchscreen.tap(252, 416);
             } else await PAGE.mouse.click(561, 291, { button: heavy ? 'right' : 'left' });
         };
-        await attack();
-        for (let i = 0; i < 60 && (await PAGE.locator('canvas').getAttribute('data-last-id')) !== '1'; i++) {
-            await PAGE.clock.runFor(17);
-            await PAGE.waitForTimeout(25);
+        const cdp = await PAGE.context().newCDPSession(PAGE);
+        const heavy = await PAGE.locator('#attack-heavy').boundingBox();
+        await PAGE.exposeFunction('deliverEarlyBurst', async () => {
+            const burst = [];
+            for (let i = 0; i < 8; i++) {
+                if (MOBILE) {
+                    const p =
+                        i % 2 ? { x: heavy.x + heavy.width / 2, y: heavy.y + heavy.height / 2 } : { x: 252, y: 416 };
+                    burst.push(cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] }));
+                    burst.push(cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }));
+                } else {
+                    const button = i % 2 ? 'right' : 'left';
+                    burst.push(
+                        cdp.send('Input.dispatchMouseEvent', {
+                            type: 'mousePressed',
+                            x: 561,
+                            y: 291,
+                            button,
+                            clickCount: 1,
+                        }),
+                    );
+                    burst.push(
+                        cdp.send('Input.dispatchMouseEvent', {
+                            type: 'mouseReleased',
+                            x: 561,
+                            y: 291,
+                            button,
+                            clickCount: 1,
+                        }),
+                    );
+                }
+            }
+            await Promise.all(burst);
+        });
+        // Stop only the expensive software renderer before the first click.
+        // The real Worker clock continues, so every burst event must be proven
+        // to occur during the first kick rather than after its recovery.
+        await holdPresentation(PAGE);
+        try {
+            await PAGE.evaluate(() => {
+                window.__earlyBurstArmed = true;
+            });
+            await attack();
+            await PAGE.waitForFunction(() => window.__burstDone || window.__burstError, null, { polling: 20 });
+            assert.equal(await PAGE.evaluate(() => window.__burstError), undefined);
+            const events = await PAGE.evaluate(() => window.__pointerTrace);
+            console.log('early physical input phase', JSON.stringify(events));
+            assert.equal(events.length, 8);
+            assert.ok(
+                events.every((e) => e.id === '1' && e.phase > 0 && e.phase < 0.45),
+                JSON.stringify(events),
+            );
+        } finally {
+            await PAGE.evaluate(() => window.resumeRender());
         }
-        assert.equal(await PAGE.locator('canvas').getAttribute('data-last-id'), '1');
-        assert.ok(Number(await PAGE.locator('canvas').getAttribute('data-phase')) < 0.25);
-        for (let i = 0; i < 8; i++) await attack(i % 2 === 1);
-        await PAGE.clock.resume();
         await PAGE.waitForSelector('canvas[data-phase="0"][data-queued="false"]');
         await PAGE.waitForFunction(() => document.querySelector('canvas').dataset.combo === '');
         assert.equal(await PAGE.locator('canvas').getAttribute('data-last-id'), '1');
+        await attack();
+        await PAGE.waitForSelector('canvas[data-last-id="2"]');
         await PAGE.locator('#reset')[MOBILE ? 'tap' : 'click']();
         await PAGE.waitForSelector('canvas[data-last-id="0"]');
         assert.equal(await PAGE.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         // A fresh real click after reset must reach the idle Worker even if
         // rendering is throttled for longer than the 150 ms input lifetime.
         // This suspends only RAF callbacks, not DOM events or Worker replies.
-        await PAGE.evaluate(() => {
-            const schedule = window.requestAnimationFrame.bind(window);
-            const held = [];
-            let blocked = true;
-            window.requestAnimationFrame = (callback) =>
-                schedule((time) => {
-                    if (blocked) held.push(callback);
-                    else callback(time);
-                });
-            window.resumeRender = () => {
-                blocked = false;
-                window.requestAnimationFrame = schedule;
-                for (const callback of held) schedule(callback);
-                delete window.resumeRender;
-            };
-        });
+        await holdPresentation(PAGE);
         try {
+            const beforeClock = Number(await PAGE.locator('canvas').getAttribute('data-simulation-clock'));
             await PAGE.waitForTimeout(250);
+            await PAGE.waitForFunction(
+                (before) => Number(document.querySelector('canvas').dataset.simulationClock) > before,
+                beforeClock,
+                { polling: 20 },
+            );
             await attack();
             await PAGE.waitForFunction(() => document.querySelector('canvas').dataset.lastId === '1', null, {
                 polling: 20,
@@ -167,14 +347,12 @@ try {
         }
         await PAGE.waitForFunction(() => document.querySelector('#hits').textContent === '01');
         assert.equal(await PAGE.locator('canvas').getAttribute('data-last-id'), '1');
-        if (MOBILE) {
-            await PAGE.locator('#push').tap();
-        } else {
-            await PAGE.keyboard.press('q');
-        }
-        await PAGE.waitForSelector('canvas[data-push="true"]');
-        await PAGE.waitForSelector('canvas[data-down="true"]');
-        await PAGE.waitForSelector('canvas[data-recovery=""][data-down="false"]');
+        const pushPoint = MOBILE ? await PAGE.locator('#push').boundingBox() : null;
+        await pushAndRecover(PAGE, () =>
+            MOBILE
+                ? PAGE.touchscreen.tap(pushPoint.x + pushPoint.width / 2, pushPoint.y + pushPoint.height / 2)
+                : PAGE.keyboard.press('q'),
+        );
         await PAGE.locator('#reset')[MOBILE ? 'tap' : 'click']();
         await PAGE.waitForSelector('canvas[data-x][data-jumps="0"]');
         if (!MOBILE) {
@@ -194,28 +372,72 @@ try {
             await PAGE.keyboard.press('r');
             await PAGE.waitForSelector('canvas[data-x][data-jumps="0"]');
             await PAGE.waitForFunction(() => document.querySelector('#hits').textContent === '00');
-            // Space plus one aimed click describes one airborne maneuver.
-            // Keep the reset stance stable while those genuine DOM inputs
-            // arrive; software-rendering time must not select a jump phase.
-            await PAGE.clock.pauseAt(new Date((await PAGE.evaluate(() => Date.now())) + 1000));
-            await PAGE.keyboard.press('Space');
-            await PAGE.mouse.click(561, 232);
+            // Real jump + aimed click without stalling the independent Worker.
+            await holdPresentation(PAGE);
+            try {
+                await Promise.all([
+                    cdp.send('Input.dispatchKeyEvent', {
+                        type: 'rawKeyDown',
+                        code: 'Space',
+                        key: ' ',
+                        windowsVirtualKeyCode: 32,
+                        nativeVirtualKeyCode: 32,
+                    }),
+                    cdp.send('Input.dispatchMouseEvent', {
+                        type: 'mousePressed',
+                        x: 561,
+                        y: 232,
+                        button: 'left',
+                        clickCount: 1,
+                    }),
+                    cdp.send('Input.dispatchMouseEvent', {
+                        type: 'mouseReleased',
+                        x: 561,
+                        y: 232,
+                        button: 'left',
+                        clickCount: 1,
+                    }),
+                    cdp.send('Input.dispatchKeyEvent', {
+                        type: 'keyUp',
+                        code: 'Space',
+                        key: ' ',
+                        windowsVirtualKeyCode: 32,
+                        nativeVirtualKeyCode: 32,
+                    }),
+                ]);
+                await PAGE.waitForFunction(() => window.__authorityPhase?.id === '1', null, { polling: 20 });
+            } catch (error) {
+                console.log(
+                    'air input receipt',
+                    JSON.stringify(
+                        await PAGE.evaluate(() => ({
+                            edges: window.__localEdgeTrace.slice(-6),
+                            inputs: window.__localInputTrace.slice(-2),
+                            authority: window.__authorityPhase,
+                        })),
+                    ),
+                );
+                throw error;
+            } finally {
+                await PAGE.evaluate(() => window.resumeRender());
+            }
             let airContact = false;
-            for (let i = 0; i < 120 && !airContact; i++) {
-                await PAGE.clock.runFor(17);
-                await PAGE.waitForTimeout(25);
-                airContact = await PAGE.evaluate(
+            try {
+                await PAGE.waitForFunction(
                     () =>
                         document.querySelector('#hits').textContent === '01' &&
                         document.querySelector('#result').textContent.includes('공중'),
                 );
+                airContact = true;
+            } catch {
+                /* exact failure receipt below */
             }
             const airState = await PAGE.evaluate(() => ({
                 ...document.querySelector('canvas').dataset,
                 hits: document.querySelector('#hits').textContent,
                 action: document.querySelector('#result').textContent,
+                input: window.__localInputTrace.slice(-2),
             }));
-            await PAGE.clock.resume();
             assert.ok(airContact, JSON.stringify(airState));
         } else {
             await PAGE.locator('#jump').tap();
@@ -224,9 +446,7 @@ try {
         if (!MOBILE) {
             await PAGE.keyboard.press('r');
             await PAGE.waitForSelector('canvas[data-jumps="0"]');
-            await PAGE.keyboard.press('e');
-            await PAGE.waitForSelector('canvas[data-down="true"]');
-            await PAGE.waitForSelector('canvas[data-recovery=""]');
+            await pushAndRecover(PAGE, () => PAGE.keyboard.press('e'));
             // Return to range manually after knockback, just as in a duel.
             assert.ok(Number(await PAGE.locator('canvas').getAttribute('data-x')) < -0.7);
             await PAGE.keyboard.down('d');
@@ -236,68 +456,122 @@ try {
         // Main -> actual collision -> health loss and physical fall -> pause/retry -> KO.
         const press = (selector) => PAGE.locator(selector)[MOBILE ? 'tap' : 'click']();
         await press('#home');
-        // Hold the browser clock at the opening stance while Playwright reads
-        // the projected target and sends a real click/tap. CI render speed must
-        // not choose which phase of the moving guard the scenario exercises.
-        await PAGE.clock.pauseAt(new Date((await PAGE.evaluate(() => Date.now())) + 1500));
-        await press('#match-start');
-        const opening = PAGE.locator('canvas[data-match-phase="fighting"][data-opponent-x]');
-        for (let i = 0; i < 60 && !(await opening.count()); i++) {
-            await PAGE.clock.runFor(17);
-            await PAGE.waitForTimeout(25);
-        }
-        assert.equal(await opening.count(), 1);
-        assert.equal(await PAGE.locator('#show').isVisible(), false);
-        assert.equal(await PAGE.locator('#push').isVisible(), false);
-        assert.equal(await PAGE.locator('#player-health').textContent(), '100');
-        assert.equal(await PAGE.locator('#opponent-health').textContent(), '100');
-        const [x, y] = await opening.evaluate((el) => [Number(el.dataset.opponentX), Number(el.dataset.opponentY)]);
-        if (MOBILE) await PAGE.touchscreen.tap(x, y);
-        else await PAGE.mouse.click(x, y);
-        await PAGE.clock.resume();
+        // Arm the first normal pointer input before navigation. The first
+        // rendered pose publishes its target coordinates atomically; do not let
+        // several slow automation/layout reads choose a later moving guard.
+        const matchButton = await PAGE.locator('#match-start').boundingBox();
+        await PAGE.exposeFunction('strikeOpening', async (x, y) => {
+            if (MOBILE) await PAGE.touchscreen.tap(x, y);
+            else await PAGE.mouse.click(x, y);
+        });
+        await PAGE.exposeFunction('deliverCombo', async (x, y, hx, hy) => {
+            if (MOBILE) await PAGE.touchscreen.tap(hx, hy);
+            else await PAGE.mouse.click(x, y, { button: 'right' });
+        });
+        await PAGE.evaluate(() => {
+            const canvas = document.querySelector('canvas');
+            const observer = new MutationObserver(() => {
+                const data = canvas.dataset;
+                const x = Number(data.opponentX),
+                    y = Number(data.opponentY);
+                if (
+                    document.body.dataset.screen !== 'match' ||
+                    data.matchPhase !== 'fighting' ||
+                    !Number.isFinite(x) ||
+                    !Number.isFinite(y) ||
+                    data.presentedClock === undefined
+                )
+                    return;
+                observer.disconnect();
+                const heavy = document.querySelector('#attack-heavy').getBoundingClientRect();
+                window.__comboArmed = true;
+                window.__openingReceipt = {
+                    heavyX: heavy.x + heavy.width / 2,
+                    heavyY: heavy.y + heavy.height / 2,
+                    x,
+                    y,
+                    presentedClock: Number(data.presentedClock),
+                    authorityClock: window.__authorityPhase?.clock,
+                    playerHealth: data.playerHealth,
+                    opponentHealth: data.opponentHealth,
+                };
+                window.strikeOpening(x, y).then(
+                    () => {
+                        window.__openingDone = true;
+                    },
+                    (error) => {
+                        window.__openingError = String(error);
+                    },
+                );
+            });
+            observer.observe(canvas, { attributes: true });
+        });
+        await holdPresentation(PAGE);
         try {
-            await PAGE.waitForFunction(() => Number(document.querySelector('#opponent-health').textContent) < 100);
+            const point = { x: matchButton.x + matchButton.width / 2, y: matchButton.y + matchButton.height / 2 };
+            if (MOBILE) await PAGE.touchscreen.tap(point.x, point.y);
+            else await PAGE.mouse.click(point.x, point.y);
+            await PAGE.waitForFunction(() => window.__openingDone || window.__openingError, null, { polling: 20 });
+            assert.equal(await PAGE.evaluate(() => window.__openingError), undefined);
+            await PAGE.waitForFunction(() => window.__comboDone || window.__comboError, null, { polling: 20 });
+            assert.equal(await PAGE.evaluate(() => window.__comboError), undefined);
+            await PAGE.waitForFunction(
+                () => {
+                    const canvas = document.querySelector('canvas').dataset;
+                    return (
+                        canvas.lastId === '2' &&
+                        canvas.lastKind === 'heavy' &&
+                        !document.querySelector('#combo').hidden &&
+                        document.querySelector('#combo').textContent.includes('강')
+                    );
+                },
+                null,
+                { polling: 20 },
+            );
         } catch (error) {
             console.log(
-                'First scoring failure receipt',
+                'opening/combination receipt',
                 JSON.stringify(
                     await PAGE.evaluate(() => ({
+                        opening: window.__openingReceipt,
+                        firstPoise: window.__firstPoise,
                         input: window.__localInputTrace.slice(-3),
-                        pose: { ...document.querySelector('canvas').dataset },
+                        frames: window.__physicalFrames.slice(-6),
                     })),
                 ),
-                'page errors',
-                ERRORS,
             );
             throw error;
+        } finally {
+            await PAGE.evaluate(() => window.resumeRender());
         }
-        const firstPoise = Number(await opening.getAttribute('data-target-poise'));
-        assert.ok(firstPoise > 0 && firstPoise < 32);
-        assert.equal(await opening.getAttribute('data-target-poise-broken'), 'false');
-        // Advance at a controlled frame cadence so slow software rendering
-        // cannot age the click before a Worker request. A distinct click is
-        // made at the end of the first kick, within the combo window.
-        await PAGE.clock.pauseAt(new Date((await PAGE.evaluate(() => Date.now())) + 500));
-        for (let i = 0; i < 80 && Number(await opening.getAttribute('data-phase')) !== 0; i++) {
-            await PAGE.clock.runFor(17);
-            await PAGE.waitForTimeout(40);
-        }
-        assert.equal(Number(await opening.getAttribute('data-phase')), 0);
-        if (MOBILE) await PAGE.locator('#attack-heavy').tap();
-        else await PAGE.mouse.click(x, y, { button: 'right' });
-        for (let i = 0; i < 80 && (await opening.getAttribute('data-last-kind')) !== 'heavy'; i++) {
-            await PAGE.clock.runFor(17);
-            await PAGE.waitForTimeout(40);
-        }
-        assert.equal(await opening.getAttribute('data-last-kind'), 'heavy');
-        await PAGE.clock.resume();
-        assert.equal(await PAGE.locator('#combo').isVisible(), true);
+        const receipt = await PAGE.evaluate(() => window.__openingReceipt);
+        console.log('first presented opening receipt', JSON.stringify(receipt));
+        assert.equal(receipt.playerHealth, '100');
+        assert.equal(receipt.opponentHealth, '100');
+        assert.equal(await PAGE.locator('#show').isVisible(), false);
+        assert.equal(await PAGE.locator('#push').isVisible(), false);
+        const poise = await PAGE.evaluate(() => window.__firstPoise);
+        assert.ok(poise.health < 100, JSON.stringify(poise));
+        assert.ok(Number(poise.value) > 0 && Number(poise.value) < 32, JSON.stringify(poise));
+        assert.equal(poise.broken, 'false');
+        assert.equal(poise.aria, poise.value);
+        assert.equal(poise.diagnostic, poise.value);
+        assert.equal(poise.diagnosticBroken, poise.broken);
         await press('#pause');
         await PAGE.waitForTimeout(100);
         const time = await PAGE.locator('#match-time').textContent();
+        const physicsClock = await PAGE.locator('canvas').getAttribute('data-simulation-clock');
         await PAGE.waitForTimeout(1100);
         assert.equal(await PAGE.locator('#match-time').textContent(), time);
+        assert.equal(
+            await PAGE.locator('canvas').getAttribute('data-simulation-clock'),
+            physicsClock,
+            'paused Worker must not advance physics',
+        );
         await press('#resume');
+        await PAGE.waitForFunction(() => Number.isFinite(window.__resumeWitness?.first), null, { polling: 20 });
+        const resume = await PAGE.evaluate(() => window.__resumeWitness);
+        assert.ok(resume.first - resume.frozen <= 0.11, 'no paused backlog: ' + JSON.stringify(resume));
         await PAGE.waitForSelector('canvas[data-opponent-recovery=""]');
         await press('#reset');
         await PAGE.waitForSelector('canvas[data-player-health="100"][data-opponent-health="100"]');

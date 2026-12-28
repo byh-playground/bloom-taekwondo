@@ -1,5 +1,5 @@
 import { DuelPerspective } from './duel-perspective.js';
-import { DuelMailbox } from './duel-mailbox.js';
+import { DojangInputMailbox } from './input-mailbox.js';
 import { connectOneToOneMatch } from '../../sdk/transport.js';
 import { bindSimulationPacketTransport } from '../../sdk/simulation-host.js';
 
@@ -93,7 +93,7 @@ export class OnlineDuel {
                 lost(new Error('Simulation host unavailable'));
                 return;
             }
-            this.#mailbox = new DuelMailbox((command) =>
+            this.#mailbox = new DojangInputMailbox((command) =>
                 this.#host.send({ type: 'online-input', generation, command }),
             );
             this.#link = bindSimulationPacketTransport({
@@ -150,6 +150,9 @@ export class OnlineDuel {
         this.#confirmed = Math.max(this.#confirmed, frame.net.confirmed);
         if (frame.match.phase === 'result') this.#phase = 'ended';
         this.#receive(DuelPerspective.view(frame, this.guest));
+    }
+    takePresentationYield() {
+        return this.#mailbox?.takePresentationYield() ?? false;
     }
     sendInput(command) {
         if (this.#phase !== 'active') return false;

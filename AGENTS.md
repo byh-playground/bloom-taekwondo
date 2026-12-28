@@ -14,3 +14,5 @@
 - `sdk/`는 외부 고정 배포본이다. `sdk/lock.json`의 원본 체크섬을 변경 없이 검증한다. 학습 모델 생성 절차는 README를 따른다.
 - 변경 파일은 `BASE_SHA=<기준 커밋> npm run check:changed`로 검사한다.
 - `npm test`와 `npm run test:browser`는 기존 학습/물리 및 사용자 흐름 검증이다. 배포는 검증된 main의 산출물만 게시한다.
+
+- Local authority advances on the GameKit deadline clock (60 TPS, two 120 Hz physics substeps); online uses the existing 20 TPS rollback authority (six substeps). Initial local gameplay admission follows the first coherent presented pose; later Window RAF is presentation only.
