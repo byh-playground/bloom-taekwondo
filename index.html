@@ -1063,7 +1063,7 @@
             <div class="menu-bottom">
                 <div class="menu-actions">
                     <button class="primary action-button" id="tour-start" type="button" disabled>
-                        도장깨기 <span id="tour-progress">시작</span>
+                        도장깨기 <span id="tour-progress">관원 1명</span>
                     </button>
                     <button class="secondary action-button" id="match-start" type="button" disabled>빠른 겨루기</button>
                     <button class="secondary action-button" id="online-start" type="button">온라인 1대1</button>
@@ -1083,7 +1083,10 @@
             <div id="tour-card">
                 <div id="tour-art" aria-hidden="true"></div>
                 <section id="tour-text">
-                    <div id="tour-tag"></div>
+                    <div id="tour-heading">
+                        <div id="tour-tag"></div>
+                        <span id="tour-roster"></span>
+                    </div>
                     <h2 id="tour-title"></h2>
                     <div id="tour-lead"></div>
                     <p id="tour-copy"></p>
@@ -1203,6 +1206,7 @@
                 <div id="tour-result" hidden>
                     <div id="tour-seal"></div>
                     <p id="tour-reply"></p>
+                    <div id="tour-recruitment" role="status"></div>
                     <small id="tour-result-warning" role="status"></small>
                 </div>
                 <p class="final-health-heading">남은 체력</p>
