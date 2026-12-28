@@ -19,6 +19,7 @@ export const DURATION = 22;
 
 export class OpeningFilm {
     #set;
+    duration = DURATION;
     constructor(canvas) {
         this.#set = new FilmSet(canvas);
     }
@@ -54,7 +55,7 @@ export class OpeningFilm {
                 blink: pulse(t, 2.88, 0.07) + pulse(t, 5.5, 0.07) + pulse(t, 12.55, 0.07) + pulse(t, 19.78, 0.075),
             },
             red = {};
-        if (t < 4.2) this.#lesson(t, hero, coach, blue, red);
+        if (t < 4.2) openingLesson(s, t, hero, coach, blue, red);
         else if (t < 7.42) this.#bank(t, hero, coach, blue, red);
         else if (t < 14.68) this.#idea(t, hero, coach, blue, red);
         else if (t < 17.25) this.#suit(t, hero, coach, blue);
@@ -62,50 +63,6 @@ export class OpeningFilm {
         s.hero.pose(hero);
         s.coach.pose(coach);
         s.draw(t, blue, red);
-    }
-
-    #lesson(t, h, c, b, r) {
-        const s = this.#set;
-        h.x = 1.47;
-        const raise = ease(t, 0.16, 0.48) - ease(t, 1.16, 1.6);
-        const kick = ease(t, 0.48, 0.63) - ease(t, 1, 1.27);
-        const slump = ease(t, 3.58, 4.09);
-        c.yaw = -0.36;
-        c.lean = -0.36 * kick + 0.28 * slump + 0.12 * pulse(t, 0.12, 0.11);
-        c.nod = 0.05 + 0.31 * slump;
-        c.y = 0.947 - 0.07 * slump - 0.065 * pulse(t, 0.12, 0.12);
-        c.feet = [
-            [0.17 + 0.11 * raise + 0.54 * kick, 0.09 - c.y + raise * 0.88 + kick * 0.29, 0.17],
-            [0, 0.09 - c.y, -0.12],
-        ];
-        c.footPitch = [kick * 1.37, 0];
-        c.hands = [
-            [0.27, 0.34 - 0.46 * slump, 0.24],
-            [0.3, 0.47 - 0.57 * slump, -0.22],
-        ];
-        c.headYaw = -0.55 * slump;
-        r.blink = 0.94 * pulse(t, 0.53, 0.2) + 0.9 * slump;
-        const clapping = ease(t, 1.78, 2.14) - ease(t, 3.14, 3.4);
-        const clap = (1 - cos((t - 2.25) * pi * 6)) * 0.5;
-        h.y = 0.217 + 0.025 * clap * clapping;
-        h.feet = [
-            [0.34, -0.11, -0.14],
-            [0.46, -0.11, 0.17],
-        ];
-        h.knees = [
-            [0.16, 0.1, 0.92],
-            [0.16, 0.1, -0.92],
-        ];
-        h.lean = 0.12;
-        h.hands = pair(0.38, 0.03 + clapping * (0.31 + 0.03 * clap), 0.245 + clapping * (0.16 * clap - 0.158));
-        h.nod = -0.51 + 0.065 * clap * clapping;
-        h.roll = 0.14 * ease(t, 3, 3.35);
-        b.up = 0.55;
-        if (t < 2.48) {
-            const pull = ease(t, 1.02, 2.45);
-            s.frame(mix(-1.14, 0, pull), mix(1.02, 1.11, pull), 0, mix(2.22, 4.61, pull), -0.05, 0.09 + pull * 0.17);
-        } else if (t < 3.43) s.frame(1.35, 0.63, 0, 1.42 - 0.1 * ease(t, 2.48, 3.36), -0.16, 0.19);
-        else s.frame(-1.15, 1.46, 0, 1.08, 0.33, 0.04);
     }
 
     #bank(t, h, c, b, r) {
@@ -299,4 +256,47 @@ export class OpeningFilm {
         else if (t < 2.42) s.frame(2.55, 0.416, 0.17, 1.03, 0.33, 0.102);
         else s.frame(2.42 + 0.4 * settle, 0.94, 0, 2.59, 0.05, 0.14);
     }
+}
+
+export function openingLesson(s, t, h, c, b, r) {
+    h.x = 1.47;
+    const raise = ease(t, 0.16, 0.48) - ease(t, 1.16, 1.6);
+    const kick = ease(t, 0.48, 0.63) - ease(t, 1, 1.27);
+    const slump = ease(t, 3.58, 4.09);
+    c.yaw = -0.36;
+    c.lean = -0.36 * kick + 0.28 * slump + 0.12 * pulse(t, 0.12, 0.11);
+    c.nod = 0.05 + 0.31 * slump;
+    c.y = 0.947 - 0.07 * slump - 0.065 * pulse(t, 0.12, 0.12);
+    c.feet = [
+        [0.17 + 0.11 * raise + 0.54 * kick, 0.09 - c.y + raise * 0.88 + kick * 0.29, 0.17],
+        [0, 0.09 - c.y, -0.12],
+    ];
+    c.footPitch = [kick * 1.37, 0];
+    c.hands = [
+        [0.27, 0.34 - 0.46 * slump, 0.24],
+        [0.3, 0.47 - 0.57 * slump, -0.22],
+    ];
+    c.headYaw = -0.55 * slump;
+    r.blink = 0.94 * pulse(t, 0.53, 0.2) + 0.9 * slump;
+    const clapping = ease(t, 1.78, 2.14) - ease(t, 3.14, 3.4);
+    const clap = (1 - cos((t - 2.25) * pi * 6)) * 0.5;
+    h.y = 0.217 + 0.025 * clap * clapping;
+    h.feet = [
+        [0.34, -0.11, -0.14],
+        [0.46, -0.11, 0.17],
+    ];
+    h.knees = [
+        [0.16, 0.1, 0.92],
+        [0.16, 0.1, -0.92],
+    ];
+    h.lean = 0.12;
+    h.hands = pair(0.38, 0.03 + clapping * (0.31 + 0.03 * clap), 0.245 + clapping * (0.16 * clap - 0.158));
+    h.nod = -0.51 + 0.065 * clap * clapping;
+    h.roll = 0.14 * ease(t, 3, 3.35);
+    b.up = 0.55;
+    if (t < 2.48) {
+        const pull = ease(t, 1.02, 2.45);
+        s.frame(mix(-1.14, 0, pull), mix(1.02, 1.11, pull), 0, mix(2.22, 4.61, pull), -0.05, 0.09 + pull * 0.17);
+    } else if (t < 3.43) s.frame(1.35, 0.63, 0, 1.42 - 0.1 * ease(t, 2.48, 3.36), -0.16, 0.19);
+    else s.frame(-1.15, 1.46, 0, 1.08, 0.33, 0.04);
 }

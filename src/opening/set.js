@@ -21,10 +21,15 @@ function box(parent, color, x, y, z, w, h, d, r = 0.02) {
 }
 
 export class FilmSet {
-    constructor(canvas) {
+    #room = new T.Group();
+    #wardrobe = [];
+    #whiskers = [];
+    #location;
+    constructor(canvas, { tour = false } = {}) {
         Object.assign(this, DojangScene.filmSet(canvas));
         const { world, blue, red } = this;
-        this.tvFeed = new Broadcast(red);
+        if (!tour) this.tvFeed = new Broadcast(red);
+        world.add(this.#room);
         this.coach = new FilmActor(red);
         this.hero = new FilmActor(blue);
         this.#costume();
@@ -42,17 +47,17 @@ export class FilmSet {
         this.spot = put(world, new T.SpotLight(0xffe0aa, 0, 10, 0.36, 0.75, 1.6), 2.8, 4.2, 1);
         world.add(this.spot.target);
         this.spot.target.position.set(1.2, 0.7, 0);
-        this.tv = put(world, FilmProps.television(this.tvFeed.texture), -2.48, 1.015, -1.98);
+        this.tv = put(this.#room, FilmProps.television(this.tvFeed?.texture ?? null), -2.48, 1.015, -1.98);
         this.tv.rotation.y = 0.18;
         this.screen = this.tv.getObjectByName('screen');
-        box(world, 0x6a3427, -2.48, 0.18, -1.98, 1.98, 0.35, 0.86);
-        this.pig = put(world, FilmProps.pig(), 0, 0, 0);
-        this.logo = put(world, FilmProps.badge(), 1.55, 2.24, -3.56);
+        box(this.#room, 0x6a3427, -2.48, 0.18, -1.98, 1.98, 0.35, 0.86);
+        this.pig = put(this.#room, FilmProps.pig(), 0, 0, 0);
+        this.logo = put(this.#room, FilmProps.badge(), 1.55, 2.24, -3.56);
         this.logo.scale.setScalar(2.6);
-        box(world, ink, 1.55, 2.31, -3.69, 1.34, 1.86, 0.055);
-        box(world, 0xe19a3a, 1.55, 1.38, -3.65, 1.36, 0.06, 0.11);
-        box(world, 0xe19a3a, 1.55, 3.25, -3.65, 1.36, 0.06, 0.11);
-        for (const x of [0.97, 2.13]) box(world, 0x663627, x, 3.72, -3.67, 0.033, 0.91, 0.035);
+        box(this.#room, ink, 1.55, 2.31, -3.69, 1.34, 1.86, 0.055);
+        box(this.#room, 0xe19a3a, 1.55, 1.38, -3.65, 1.36, 0.06, 0.11);
+        box(this.#room, 0xe19a3a, 1.55, 3.25, -3.65, 1.36, 0.06, 0.11);
+        for (const x of [0.97, 2.13]) box(this.#room, 0x663627, x, 3.72, -3.67, 0.033, 0.91, 0.035);
         this.ties = [1, -1].map((side) => {
             const pivot = put(blue[2], new T.Group(), -0.18, 0.079, side * 0.043);
             box(pivot, 0x1766cb, -0.139, 0, 0, 0.29, 0.049, 0.036, 0.016);
@@ -67,7 +72,7 @@ export class FilmSet {
             [2.9, -2.4, -0.3],
             [3.66, -1.65, 0.25],
         ]) {
-            const carton = put(world, FilmProps.carton(), x, 0.02, z);
+            const carton = put(this.#room, FilmProps.carton(), x, 0.02, z);
             carton.rotation.y = a;
             if (x > 0) {
                 for (const s of [-1, 1])
@@ -119,12 +124,13 @@ export class FilmSet {
                 clock: { value: 0 },
                 sunrise: { value: 0 },
                 iris: { value: 0 },
+                live: { value: 0 },
                 focus: { value: new T.Vector2() },
             },
             vertexShader: `varying vec2 point;
             void main(){point=uv;gl_Position=vec4(position.xy,0.,1.);}`,
             fragmentShader: `varying vec2 point;
-            uniform float clock, sunrise, iris;
+            uniform float clock, sunrise, iris, live;
             uniform vec2 focus;
             void main(){
                 vec2 xy=(point-focus)*vec2(1.45,1.);
@@ -138,6 +144,14 @@ export class FilmSet {
                 vec3 light=tint+vec3(1.,.61,.17)*warmth/(shade+warmth);
                 float cut=smoothstep(1.18-iris*1.26,1.24-iris*1.26,dist);
                 gl_FragColor=vec4(mix(light,vec3(.012,.018,.038),cut),mix(shade+warmth+.027*(dust-.5),1.,cut));
+                if(live>.5){
+                    vec2 edge=abs(point-.5);
+                    vec2 bars=abs(edge-vec2(.44,.41));
+                    if((bars.x<.002&&edge.y>.315&&edge.y<=.41)||(bars.y<.003&&edge.x>.385&&edge.x<=.441))
+                        gl_FragColor=vec4(.99,.98,.9,.83);
+                    if(length((point-vec2(.11,.83))*vec2(1.777,1.))<.022)
+                        gl_FragColor=vec4(1.,.09,.04,.8+.2*cos(clock*9.));
+                }
             }`,
         });
         const plane = new T.Mesh(new T.PlaneGeometry(2, 2), this.glass);
@@ -171,7 +185,7 @@ export class FilmSet {
     #resize = () => this.setSize();
     dispose() {
         window.removeEventListener('resize', this.#resize);
-        this.tvFeed.dispose();
+        this.tvFeed?.dispose();
         this.renderer.dispose();
         this.renderer.forceContextLoss();
     }
@@ -206,21 +220,39 @@ export class FilmSet {
         this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
         this.renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
     }
+    location(stage) {
+        const home = stage === null;
+        if (this.#location === stage) return;
+        this.#location = stage;
+        this.#room.visible = home;
+        this.appearance.set(stage);
+        for (const [item, original, coach] of this.#wardrobe) item.material = home ? coach : original;
+        for (const part of this.#whiskers) part.visible = home;
+        this.red[1].scale.set(home ? 1.14 : 1, 1, home ? 1.08 : 1);
+        this.red[2].scale.setScalar(home ? 1.07 : 1);
+    }
     #costume() {
         const head = this.red[2];
         const dark = new T.MeshStandardMaterial({ color: 0x303449 });
         for (const part of this.red) {
             for (const child of part.children) {
-                if ([0xdc3929, 0xff7054].includes(child.material?.color.getHex())) child.material = dark;
+                if ([0xdc3929, 0xff7054].includes(child.material?.color.getHex())) {
+                    this.#wardrobe.push([child, child.material, dark]);
+                    child.material = dark;
+                }
             }
         }
-        head.getObjectByName('hair').material = new T.MeshStandardMaterial({ color: 0x676576 });
+        const hair = head.getObjectByName('hair');
+        const grey = new T.MeshStandardMaterial({ color: 0x676576 });
+        this.#wardrobe.push([hair, hair.material, grey]);
+        hair.material = grey;
         for (const side of [-1, 1]) {
             const mustache = shape(head, new T.SphereGeometry(0.058, 16, 10), ink, 0.208, -0.082, side * 0.063);
             mustache.scale.set(0.53, 0.53, 1.31);
             mustache.rotation.x = 0.29 * side;
             const brow = box(head, ink, 0.183, 0.092, 0.083 * side, 0.03, 0.03, 0.129, 0.014);
             brow.rotation.x = side * -0.17;
+            this.#whiskers.push(mustache, brow);
         }
         this.red[1].scale.set(1.14, 1, 1.08);
         this.red[2].scale.setScalar(1.07);

@@ -574,6 +574,8 @@ export class DojangScene {
         for (const part of set.#opponent) part.visible = true;
         return {
             world: set.#scene,
+            bag: set.#bag,
+            appearance: set.#tour,
             camera: set.#camera,
             renderer: set.#renderer,
             blue: set.#parts,

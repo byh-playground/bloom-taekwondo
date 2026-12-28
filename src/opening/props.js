@@ -39,6 +39,28 @@ class Model {
 }
 
 export class FilmProps {
+    static camera() {
+        const m = new Model();
+        const ink = 0x172038,
+            grey = 0x44546a;
+        m.box(ink, 0.47, 0.36, 0.56, 0.045, 0, 0, 0);
+        m.box(grey, 0.5, 0.21, 0.35, 0.032, 0, 0.016, 0.035);
+        m.box(ink, 0.26, 0.11, 0.29, 0.02, 0, 0.232, 0);
+        m.box(0x91d7e6, 0.36, 0.21, 0.025, 0.01, 0, 0, -0.28);
+        m.wheel(ink, 0.18, 0.25, 0, 0, 0.35);
+        m.wheel(grey, 0.195, 0.075, 0, 0, 0.472);
+        m.wheel(ink, 0.167, 0.02, 0, 0, 0.516);
+        m.wheel(0x24618a, 0.124, 0.023, 0, 0, 0.53);
+        m.wheel(0xbcf4ff, 0.038, 0.01, -0.045, 0.046, 0.548);
+        m.box(ink, 0.085, 0.2, 0.085, 0.014, 0, -0.255, 0);
+        for (const a of [0, (2 * Math.PI) / 3, (4 * Math.PI) / 3]) {
+            const leg = new T.CylinderGeometry(0.028, 0.019, 1.18, 8);
+            leg.rotateZ(0.34).rotateY(a);
+            m.add(leg, grey, 0.197 * Math.cos(a), -0.89, -0.197 * Math.sin(a));
+        }
+        m.oval(0xff3023, 0.047, 0.047, 0.047, 0.13, 0.208, 0.199);
+        return m.finish('broadcast-camera');
+    }
     static pig() {
         const m = new Model();
         const rose = 0xf97c86,

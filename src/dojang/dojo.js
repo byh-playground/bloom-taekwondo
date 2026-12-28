@@ -405,10 +405,12 @@ class DojangApplication {
             this.#hud.action('');
             this.#element('cue').hidden = this.#element('aim').hidden = true;
         }
-        if (this.#stage !== undefined && match.phase === 'result' && previousPhase !== 'result')
-            this.#tour.result(this.#stage, match.winner);
+        if (this.#stage !== undefined && match.phase === 'result' && previousPhase !== 'result') {
+            this.#sound.stop();
+            this.#tour.result(this.#stage, match.winner, () => this.#feel.finish(match, this.#stage));
+        }
         this.#hud.match(match, previousPhase);
-        this.#feel.finish(match, this.#stage);
+        if (this.#stage === undefined) this.#feel.finish(match);
         if (match.phase !== previousPhase) {
             this.#updateModal();
         }
@@ -471,7 +473,6 @@ class DojangApplication {
         this.#paintFrame(frame);
         if (first) {
             this.#presentLocal(now);
-            if (this.#stage !== undefined) this.#tour.announce();
             this.#updateModal();
             this.#submitInput();
         }

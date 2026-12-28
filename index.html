@@ -1197,7 +1197,7 @@
             </div>
         </main>
         <dialog id="tour" aria-labelledby="tour-title">
-            <button id="tour-film" type="button" hidden aria-label="오프닝 건너뛰기"></button>
+            <button id="tour-film" type="button" hidden aria-label="장면 건너뛰기"></button>
             <div id="tour-card">
                 <div id="tour-art" aria-hidden="true"></div>
                 <section id="tour-text">
@@ -1206,9 +1206,6 @@
                         <span id="tour-roster"></span>
                     </div>
                     <h2 id="tour-title"></h2>
-                    <div id="tour-lead"></div>
-                    <p id="tour-copy"></p>
-                    <div id="tour-style"></div>
                     <div id="tour-invite">
                         <div id="tour-count"></div>
                         <nav id="tour-stamps" aria-label="도장 선택"></nav>
@@ -1217,13 +1214,13 @@
                     <div id="tour-footer">
                         <button id="tour-recap" type="button">첫 장면</button>
                         <button id="tour-photo" type="button">사진</button>
+                        <button id="tour-replay" type="button" hidden>엔딩 다시 보기</button>
                         <button id="tour-action" type="button" class="primary action-button"></button>
                     </div>
                 </section>
             </div>
             <button id="tour-close" type="button" aria-label="처음으로">×</button>
         </dialog>
-        <div id="tour-call" aria-hidden="true"></div>
         <header>
             <div class="brand">
                 <svg viewBox="0 0 48 48">
@@ -1338,12 +1335,12 @@
             </div>
         </dialog>
         <dialog class="overlay" id="match-result" aria-labelledby="match-result-title" hidden>
+            <button id="result-film" type="button" hidden aria-label="장면 건너뛰기"></button>
             <div class="dialog">
                 <h2 id="match-result-title"></h2>
                 <p id="match-result-reason"></p>
                 <div id="tour-result" hidden>
                     <div id="tour-seal"></div>
-                    <p id="tour-reply"></p>
                     <div id="tour-recruitment" role="status"></div>
                     <small id="tour-result-warning" role="status"></small>
                 </div>
