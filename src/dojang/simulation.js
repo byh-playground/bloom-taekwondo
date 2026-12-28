@@ -25,7 +25,44 @@ const REST = [0.18, -0.89, 0.155, 0.04, 0, 0, 0, 0, 0, 0.6];
 const GRAVITY = 9.81;
 
 // Each athlete owns the same trained movement, strike and recovery controller.
-const MATCH = Object.freeze({ health: 100, duration: 30, firstAttack: 3, attackInterval: 1.25, koSeconds: 1.5 });
+const MATCH = Object.freeze({ health: 100, duration: 30, koSeconds: 1.5 });
+// Rivals only choose movement and kicks. The same two athletes resolve every contact.
+// Each beat names the kick and the time before the next attempt on the match clock.
+const QUICK = {
+    first: 3,
+    approach: 0.55,
+    range: 1.12,
+    beats: [
+        ['light', 1.25],
+        ['light', 1.25],
+        ['heavy', 1.25],
+    ],
+};
+const TOUR_RIVALS = [
+    { first: 3, approach: 0.44, range: 1.12, beats: [['light', 2.05]] },
+    {
+        first: 1.9,
+        approach: 0.78,
+        range: 1.02,
+        beats: [
+            ['light', 0.54],
+            ['light', 1.55],
+        ],
+    },
+    { first: 2.3, approach: 0.8, range: 1.07, retreat: 1.55, beats: [['heavy', 1.95]] },
+    {
+        first: 1.6,
+        approach: 0.75,
+        range: 1.06,
+        beats: [
+            ['light', 0.62],
+            ['heavy', 1.48],
+            ['light', 1.08],
+            ['light', 0.53],
+            ['heavy', 1.32],
+        ],
+    },
+];
 // Motors follow the measured pelvis instead of anchoring to an invisible root.
 // Bounded velocity corrections per tick. Distal joints trail the weight shift.
 const ACTIVE_RIG = Object.freeze({
@@ -849,7 +886,11 @@ export class Dojang {
     #winner;
     #neutral;
     #aiStrike;
-    constructor({ pace, mode = 'practice' } = {}) {
+    #rival;
+    constructor({ pace, mode = 'practice', tourStage } = {}) {
+        if (tourStage !== undefined && (mode !== 'match' || !Number.isInteger(tourStage) || !TOUR_RIVALS[tourStage]))
+            throw new RangeError('Invalid local tour stage');
+        this.#rival = tourStage === undefined ? QUICK : TOUR_RIVALS[tourStage];
         this.#online = mode === 'online';
         this.#duel = this.#online || mode === 'match';
         ({ world: this.#world, floor: this.#floor } = Dojang.#createWorld());
@@ -892,7 +933,7 @@ export class Dojang {
         this.#pendingPush = null;
         this.#remaining = 0;
         this.#elapsed = 0;
-        this.#nextAttack = MATCH.firstAttack;
+        this.#nextAttack = this.#rival.first;
         this.#playerHealth = MATCH.health;
         this.#opponentHealth = MATCH.health;
         this.#phase = 'fighting';
@@ -915,8 +956,10 @@ export class Dojang {
         const difference = new Vector3().copy(this.#fighter.root).sub(this.#opponent.root).setY(0);
         const distance = difference.length();
         const direction = difference.normalize();
-        // The beginner opponent closes the gap before attacking; it cannot score from a distance.
-        const speed = this.#opponent.phase ? 0 : distance > 1.12 ? 0.55 : distance < 0.82 ? -0.5 : 0;
+        const style = this.#rival;
+        let speed = distance > style.range ? style.approach : distance < 0.82 ? -0.5 : 0;
+        if (style.retreat && this.#nextAttack - this.#elapsed > 0.48) speed = distance < style.retreat ? -0.6 : 0;
+        if (this.#opponent.phase) speed = 0;
         const input = { x: direction.x * speed, z: direction.z * speed };
         if (
             this.#elapsed >= this.#nextAttack &&
@@ -925,9 +968,10 @@ export class Dojang {
             !this.#fighter.recovering &&
             distance <= 1.22
         ) {
-            this.#nextAttack = this.#elapsed + MATCH.attackInterval;
+            const [kind, delay] = style.beats[this.#aiStrike++ % style.beats.length];
+            this.#nextAttack = this.#elapsed + delay;
             input.attack = {
-                kind: ++this.#aiStrike % 3 === 0 ? 'heavy' : 'light',
+                kind,
                 target: new Vector3().copy(this.#fighter.target().body.translation()).addScaledVector(direction, -0.14),
             };
         }

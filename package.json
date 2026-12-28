@@ -1,7 +1,7 @@
 {
     "name": "bloom-taekwondo",
     "type": "module",
-    "version": "0.4.10",
+    "version": "0.4.11",
     "private": true,
     "engines": {
         "node": ">=24"
@@ -9,7 +9,7 @@
     "scripts": {
         "train": "node training/all.mjs",
         "build": "node build.mjs",
-        "test": "node tests/eyes.mjs && node tests/dobok.mjs && node tests/combat.mjs && node tests/dojang.mjs && node tests/footwork.bench.mjs && node tests/reaction.bench.mjs && node tests/recovery.bench.mjs && node tests/targets.mjs && node tests/duel-input.mjs && node tests/duel-rollback.mjs && node tests/online-pose.mjs && node tests/online-admission.mjs && node tests/local-authority.mjs",
+        "test": "node tests/eyes.mjs && node tests/rivals.mjs && node tests/dobok.mjs && node tests/combat.mjs && node tests/dojang.mjs && node tests/footwork.bench.mjs && node tests/reaction.bench.mjs && node tests/recovery.bench.mjs && node tests/targets.mjs && node tests/duel-input.mjs && node tests/duel-rollback.mjs && node tests/online-pose.mjs && node tests/online-admission.mjs && node tests/local-authority.mjs",
         "test:browser": "node tests/site.mjs",
         "check:changed": "node tools/check-changed.mjs"
     },
