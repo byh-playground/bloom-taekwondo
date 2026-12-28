@@ -1045,6 +1045,28 @@
             body[data-seat] #reset {
                 display: none;
             }
+            /* On short courts, keep the hit and the player's eyes above the readout. */
+            @media (orientation: landscape) and (max-height: 600px) {
+                body[data-screen='match'] #result,
+                body[data-screen='practice'] #result {
+                    top: auto;
+                    bottom: max(14px, env(safe-area-inset-bottom));
+                    max-width: min(65vw, calc(100vw - 225px));
+                    gap: 5px;
+                    font-size: clamp(12px, 2.3vw, 16px);
+                    padding: 6px 12px;
+                    white-space: normal;
+                    text-align: center;
+                    word-break: keep-all;
+                }
+                #result:not([hidden]) ~ #touch > span,
+                #result:not([hidden]) ~ footer {
+                    visibility: hidden;
+                }
+                #combo {
+                    font-size: 13px;
+                }
+            }
             #strike-fx {
                 position: fixed;
                 inset: 0;
