@@ -1,5 +1,5 @@
 import { reference, LIBRARY } from './reference.mjs';
-import { pose, READY } from '../src/rig.js';
+import { RigPose, READY } from '../src/rig.js';
 import { CLIPS } from '../src/clips.js';
 import { trainMotionController, tuneMotionDrive } from '../sdk/motion-training.js';
 import { createMotionActor } from '../sdk/motion-matching.js';
@@ -15,10 +15,12 @@ const clips = CLIPS.map((c, i) => {
         id: c.id,
         durationMs: c.durationMs,
         goal: [x, y, z],
-        frames: Array.from({ length: 101 }, (_, j) => pose(reference({ ...c, x, y, z }, j / 100), 1).flatMap(flat)),
+        frames: Array.from({ length: 101 }, (_, j) =>
+            RigPose.fromChannels(reference({ ...c, x, y, z }, j / 100), 1).flatMap(flat),
+        ),
     };
 });
-const rig = pose(reference({ ...CLIPS[0], x: 0, y: 0, z: 0 }, 0), 1).map((p, i) => ({
+const rig = RigPose.fromChannels(reference({ ...CLIPS[0], x: 0, y: 0, z: 0 }, 0), 1).map((p, i) => ({
     name: 'body' + i,
     rest: flat(p),
     parent: p.parent,
@@ -34,7 +36,7 @@ let model = trainMotionController(
 const result = tuneMotionDrive(model, { rapier, three, createActor: createMotionActor, clips });
 model = result.model;
 console.log('scores', result.scores, 'drive', model.drive);
-for (let [i, c] of clips.entries()) {
+for (const c of clips) {
     const world = new rapier.World({ x: 0, y: -9.81, z: 0 });
     world.timestep = 1 / 120;
     const a = createMotionActor({ model, rapier, world, three });

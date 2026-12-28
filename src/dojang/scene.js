@@ -1,132 +1,113 @@
-import { software } from './software.js';
+import { CanvasMeshRenderer } from './software.js';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-const V = (...args) => new T.Vector3(...args),
-    TAU = Math.PI * 2;
-function panorama() {
-    const C = document.createElement('canvas');
-    C.width = 2048;
-    C.height = 768;
-    const G = C.getContext('2d');
-    const SKY = G.createLinearGradient(0, 0, 0, 670);
-    SKY.addColorStop(0, '#69c3db');
-    SKY.addColorStop(0.46, '#ffe1ab');
-    SKY.addColorStop(1, '#ff9978');
-    G.fillStyle = SKY;
-    G.fillRect(0, 0, 2048, 768);
-    function ellipse(x, y, w, h, color) {
-        G.fillStyle = color;
-        G.beginPath();
-        G.ellipse(x, y, w, h, 0, 0, TAU);
-        G.fill();
+const TAU = Math.PI * 2;
+class SceneGeometry {
+    #materials = new Map();
+    material(color) {
+        return this.#materials.get(color);
     }
-    ellipse(1190, 355, 104, 104, '#fff3bd55');
-    ellipse(1190, 355, 87, 87, '#fffbd6');
-    for (let i = 0; i < 37; i++) {
-        const X = (i * 397) % 2030,
-            Y = 212 + ((i * 101) % 198);
-        ellipse(X, Y, 26 + (i % 6) * 15, 3 + (i % 4), '#fffce1a8');
-    }
-    for (const [I, COLOR] of ['#d2a6a2', '#a28899', '#686e8b', '#405871'].entries()) {
-        G.fillStyle = COLOR;
-        G.beginPath();
-        G.moveTo(0, 768);
-        for (let x = 0; x <= 2080; x += 14) {
-            const Y =
-                447 +
-                I * 76 +
-                Math.sin(0.014 * x + I * 2) * 59 +
-                Math.cos(0.028 * x + I) * 22 +
-                Math.sin(0.002 * x) * 40;
-            G.lineTo(x, Y + Math.sin(x) * 6);
-        }
-        G.lineTo(2048, 768);
-        G.fill();
-    }
-    for (const X of [610, 1500]) {
-        for (let i = 0; i < 4; i++) {
-            const Y = 560 - i * 37,
-                W = 90 - 11 * i;
-            G.fillStyle = '#505773';
-            G.fillRect(X - W * 0.54, Y, W * 1.08, 47);
+    static panorama() {
+        const C = document.createElement('canvas');
+        C.width = 2048;
+        C.height = 768;
+        const G = C.getContext('2d');
+        const SKY = G.createLinearGradient(0, 0, 0, 670);
+        SKY.addColorStop(0, '#69c3db');
+        SKY.addColorStop(0.46, '#ffe1ab');
+        SKY.addColorStop(1, '#ff9978');
+        G.fillStyle = SKY;
+        G.fillRect(0, 0, 2048, 768);
+        function ellipse(x, y, w, h, color) {
+            G.fillStyle = color;
             G.beginPath();
-            G.moveTo(X - W, Y - 8);
-            G.quadraticCurveTo(X - W * 0.5, Y + 2, X, Y - 39);
-            G.quadraticCurveTo(X + W * 0.5, Y + 2, X + W, Y - 8);
-            G.lineTo(X + W * 0.73, Y + 7);
-            G.lineTo(X - W * 0.73, Y + 7);
+            G.ellipse(x, y, w, h, 0, 0, TAU);
             G.fill();
-            for (let j = -2; j <= 2; j++) {
-                G.fillStyle = '#fece84';
-                G.fillRect(X + j * W * 0.17 - 2, Y + 9, 4, 8);
+        }
+        ellipse(1190, 355, 104, 104, '#fff3bd55');
+        ellipse(1190, 355, 87, 87, '#fffbd6');
+        for (let i = 0; i < 37; i++) {
+            const X = (i * 397) % 2030,
+                Y = 212 + ((i * 101) % 198);
+            ellipse(X, Y, 26 + (i % 6) * 15, 3 + (i % 4), '#fffce1a8');
+        }
+        for (const [I, COLOR] of ['#d2a6a2', '#a28899', '#686e8b', '#405871'].entries()) {
+            G.fillStyle = COLOR;
+            G.beginPath();
+            G.moveTo(0, 768);
+            for (let x = 0; x <= 2080; x += 14) {
+                const Y =
+                    447 +
+                    I * 76 +
+                    Math.sin(0.014 * x + I * 2) * 59 +
+                    Math.cos(0.028 * x + I) * 22 +
+                    Math.sin(0.002 * x) * 40;
+                G.lineTo(x, Y + Math.sin(x) * 6);
             }
+            G.lineTo(2048, 768);
+            G.fill();
         }
-        G.fillStyle = '#505773';
-        G.fillRect(X - 2, 381, 4, 49);
+        for (const X of [610, 1500]) {
+            for (let i = 0; i < 4; i++) {
+                const Y = 560 - i * 37,
+                    W = 90 - 11 * i;
+                G.fillStyle = '#505773';
+                G.fillRect(X - W * 0.54, Y, W * 1.08, 47);
+                G.beginPath();
+                G.moveTo(X - W, Y - 8);
+                G.quadraticCurveTo(X - W * 0.5, Y + 2, X, Y - 39);
+                G.quadraticCurveTo(X + W * 0.5, Y + 2, X + W, Y - 8);
+                G.lineTo(X + W * 0.73, Y + 7);
+                G.lineTo(X - W * 0.73, Y + 7);
+                G.fill();
+                for (let j = -2; j <= 2; j++) {
+                    G.fillStyle = '#fece84';
+                    G.fillRect(X + j * W * 0.17 - 2, Y + 9, 4, 8);
+                }
+            }
+            G.fillStyle = '#505773';
+            G.fillRect(X - 2, 381, 4, 49);
+        }
+        for (let i = 0; i < 9; i++) {
+            const X = 825 + i * 26,
+                Y = 326 + Math.sin(i) * 25 + i * 4;
+            G.strokeStyle = '#715974';
+            G.lineWidth = 2;
+            G.beginPath();
+            G.moveTo(X - 9, Y - 3);
+            G.lineTo(X, Y);
+            G.lineTo(X + 8, Y - 6);
+            G.stroke();
+        }
+        const MAP = new T.CanvasTexture(C);
+        MAP.colorSpace = T.SRGBColorSpace;
+        return MAP;
     }
-    for (let i = 0; i < 9; i++) {
-        const X = 825 + i * 26,
-            Y = 326 + Math.sin(i) * 25 + i * 4;
-        G.strokeStyle = '#715974';
-        G.lineWidth = 2;
-        G.beginPath();
-        G.moveTo(X - 9, Y - 3);
-        G.lineTo(X, Y);
-        G.lineTo(X + 8, Y - 6);
-        G.stroke();
-    }
-    const MAP = new T.CanvasTexture(C);
-    MAP.colorSpace = T.SRGBColorSpace;
-    return MAP;
-}
 
-export function createScene(canvas) {
-    const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
-    canvas.dataset.renderer = context ? 'webgl2' : 'canvas';
-    const R = context ? new T.WebGLRenderer({ canvas, context, antialias: true, alpha: false }) : software(canvas);
-    if (context) {
-        R.shadowMap.enabled = true;
-        R.shadowMap.type = T.PCFShadowMap;
-    }
-    const SCENE = new T.Scene(),
-        CAM = new T.OrthographicCamera(-4, 4, 2, -2, 0.1, 65);
-    SCENE.background = new T.Color(0xffd697);
-    SCENE.add(new T.HemisphereLight(0xfff9e9, 0xcabbb6, 1.95));
-    const LIGHT = new T.DirectionalLight(0xffe7bc, 2.35);
-    LIGHT.position.set(3.5, 7, -3);
-    LIGHT.castShadow = true;
-    Object.assign(LIGHT.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 0.1, far: 18 });
-    LIGHT.shadow.mapSize.set(1024, 1024);
-    LIGHT.shadow.normalBias = 0.012;
-    SCENE.add(LIGHT);
-    const FILL = new T.DirectionalLight(0xd8eeff, 1.2);
-    FILL.position.set(-4, 5, 5);
-    SCENE.add(FILL);
-    const MATERIALS = new Map();
-    function mesh(parent, geo, color, x = 0, y = 0, z = 0, cast = false) {
-        if (typeof color === 'number' && !MATERIALS.has(color)) {
-            MATERIALS.set(color, new T.MeshStandardMaterial({ color, roughness: 0.83 }));
+    mesh(parent, geo, color, x = 0, y = 0, z = 0, cast = false) {
+        if (typeof color === 'number' && !this.#materials.has(color)) {
+            this.#materials.set(color, new T.MeshStandardMaterial({ color, roughness: 0.83 }));
         }
-        const M = new T.Mesh(geo, typeof color === 'number' ? MATERIALS.get(color) : color);
+        const M = new T.Mesh(geo, typeof color === 'number' ? this.#materials.get(color) : color);
         M.position.set(x, y, z);
         M.castShadow = cast;
         M.receiveShadow = true;
         parent.add(M);
         return M;
     }
-    function box(p, w, h, d, c, x = 0, y = 0, z = 0, r = 0) {
-        return mesh(p, r ? new RoundedBoxGeometry(w, h, d, 3, r) : new T.BoxGeometry(w, h, d), c, x, y, z, !!r);
+    box(p, w, h, d, c, x = 0, y = 0, z = 0, r = 0) {
+        return this.mesh(p, r ? new RoundedBoxGeometry(w, h, d, 3, r) : new T.BoxGeometry(w, h, d), c, x, y, z, !!r);
     }
-    function disc(p, a, b, h, n, c, x, y, z) {
-        return mesh(p, new T.CylinderGeometry(a, b, h, n), c, x, y, z);
+    disc(p, a, b, h, n, c, x, y, z) {
+        return this.mesh(p, new T.CylinderGeometry(a, b, h, n), c, x, y, z);
     }
-    function ball(p, r, c, x = 0, y = 0, z = 0) {
-        return mesh(p, new T.SphereGeometry(r, 14, 10), c, x, y, z, true);
+    ball(p, r, c, x = 0, y = 0, z = 0) {
+        return this.mesh(p, new T.SphereGeometry(r, 14, 10), c, x, y, z, true);
     }
     // Stamped plate: a 2D silhouette extruded along +Z, then turned to face
     // front (+X, face = 1) or back (-X, face = -1) of the torso.
-    function plate(p, shape, depth, bevel, c, x, face, y = 0, z = 0) {
-        const M = mesh(
+    plate(p, shape, depth, bevel, c, x, face, y = 0, z = 0) {
+        const M = this.mesh(
             p,
             new T.ExtrudeGeometry(shape, {
                 depth,
@@ -145,113 +126,9 @@ export function createScene(canvas) {
         M.rotation.y = (face * Math.PI) / 2;
         return M;
     }
-    const INK = 0x142443,
-        WHITE = 0xfff6df,
-        BLUE = 0x1461bb,
-        RED = 0xdc3929,
-        GOLD = 0xffca54,
-        SKIN = 0xffbb84,
-        ACCENT = 0x328eed;
-    mesh(SCENE, new T.PlaneGeometry(25.6, 9.6), new T.MeshBasicMaterial({ map: panorama() }), 0, 2.98, -6.8);
-    box(SCENE, 24, 0.16, 16, 0xb56a46, 0, -0.09, 0);
-    for (let i = -17; i <= 17; i++) {
-        box(SCENE, 0.012, 0.005, 13, 0x663733, i * 0.5, -0.007, 0);
-    }
-    for (const X of [-8, -6, -4, -2, 2, 4, 6, 8]) {
-        box(SCENE, 0.21, 6, 0.27, 0x743232, X, 2.3, -4.5);
-        box(SCENE, 0.09, 4, 0.025, 0xbc5c36, X + 0.035, 2, -4.34);
-        box(SCENE, 0.34, 0.64, 0.4, 0x222039, X, 0.3, -4.5);
-        box(SCENE, 0.37, 0.08, 0.41, 0xe6a052, X, 0.63, -4.5);
-        box(SCENE, 0.8, 0.18, 0.55, 0x543235, X, 3.73, -4.5);
-    }
-    for (let i = -38; i <= 38; i++) {
-        box(SCENE, 0.055, 0.71, 0.085, 0x863d35, i * 0.23, 0.34, -4.72);
-    }
-    for (const Y of [0.1, 0.64, 0.76, 3.94, 4.24]) {
-        box(SCENE, 22, Y > 3 ? 0.25 : 0.105, 0.2, 0x662936, 0, Y, -4.65);
-    }
-    box(SCENE, 22, 0.045, 0.19, 0xef9c56, 0, 0.826, -4.65);
-    box(SCENE, 22, 4, 1, 0x252133, 0, 6.29, -4.6);
-    for (const S of [-1, 1]) {
-        for (const X of [2.7, 5.15]) {
-            box(SCENE, 0.018, 1.2, 0.018, INK, X * S, 3.51, -4.12);
-            disc(SCENE, 0.166, 0.166, 0.4, 14, 0xff5927, X * S, 2.88, -4.12);
-            for (const Y of [2.67, 3.09]) {
-                disc(SCENE, 0.135, 0.135, 0.056, 14, 0x352438, X * S, Y, -4.12);
-            }
-            for (let j = 0; j < 5; j++) {
-                disc(SCENE, 0.168, 0.168, 0.012, 14, 0xffb030, X * S, 2.72 + j * 0.077, -4.12);
-            }
-            box(SCENE, 0.04, 0.14, 0.04, GOLD, X * S, 2.56, -4.12);
-        }
-        for (let j = 0; j < 3; j++) {
-            const X = S * (3.45 + j * 1.2);
-            for (let i = 0; i < 25; i++) {
-                const H = 0.16 + (0.5 + 0.5 * Math.sin(i * 48 + j)) * 1.38;
-                mesh(
-                    SCENE,
-                    new T.IcosahedronGeometry(0.45 + (i % 4) * 0.08, 0),
-                    [0x294357, 0x344e52, 0x486b5e, 0x6c8663][i % 4],
-                    X + Math.cos(i * 144) * 0.64,
-                    H,
-                    -5.45 + Math.sin(i) * 0.3,
-                );
-            }
-        }
-    }
-    const MAT = disc(SCENE, 4.62, 4.62, 0.054, 8, 0x164567, 0, -0.024, 0);
-    MAT.rotation.y = Math.PI / 8;
-    for (const [RADIUS, COLOR, Y] of [
-        [4.38, 0xf46947, 0.004],
-        [3.86, WHITE, 0.006],
-        [3.8, 0x318492, 0.008],
-    ]) {
-        disc(SCENE, RADIUS, RADIUS, 0.003, 8, COLOR, 0, Y, 0).rotation.y = Math.PI / 8;
-    }
-    for (let i = -5; i <= 5; i++) {
-        const LEN = Math.min(7, 2 * (4.96 - Math.abs(i) * 0.64));
-        box(SCENE, LEN, 0.001, 0.008, 0x287581, 0, 0.0105, i * 0.64);
-        box(SCENE, 0.008, 0.001, LEN, 0x287581, i * 0.64, 0.0105, 0);
-    }
-    function ring(parent, r, width, color, x, y, z) {
-        const M = mesh(parent, new T.RingGeometry(r - width, r, 96), color, x, y, z);
-        M.rotation.x = -Math.PI / 2;
-        return M;
-    }
-    ring(SCENE, 1.81, 0.025, 0x9dd0bf, 0, 0.013, 0);
-    for (const X of [-1.53, 1.53]) {
-        box(SCENE, 0.055, 0.002, 0.54, WHITE, X, 0.013, 0);
-    }
-    const BAG = new T.Group();
-    SCENE.add(BAG);
-    const SHELL = disc(BAG, 0.26, 0.26, 1.6, 40, RED, 0, 0, 0);
-    SHELL.castShadow = true;
-    for (const S of [-1, 1]) {
-        disc(BAG, 0.267, 0.267, 0.11, 40, INK, 0, 0.75 * S, 0);
-        disc(BAG, 0.268, 0.268, 0.019, 40, GOLD, 0, 0.674 * S, 0);
-    }
-    for (const Y of [-0.46, 0, 0.46]) {
-        disc(BAG, 0.266, 0.266, 0.32, 40, 0xf24c31, 0, Y, 0);
-        for (const X of [0, Math.PI, -Math.PI / 2, Math.PI / 2]) {
-            const BADGE = mesh(
-                BAG,
-                new T.RingGeometry(0.073, 0.095, 28),
-                new T.MeshBasicMaterial({ color: WHITE }),
-                Math.sin(X) * 0.268,
-                Y,
-                Math.cos(X) * 0.268,
-            );
-            BADGE.rotation.y = X;
-        }
-    }
-    disc(BAG, 0.078, 0.078, 0.47, 24, INK, 0, -1, 0);
-    const BAG_BASE = [
-        disc(SCENE, 0.27, 0.39, 0.17, 32, 0x12233a, 0.58, 0.102, 0),
-        disc(SCENE, 0.29, 0.31, 0.035, 32, RED, 0.58, 0.18, 0),
-    ];
     // Hogu shell silhouettes in the YZ plane (z = width, y = height).
     // The top dips into a V notch where the dobok lapels show through.
-    function shellShape() {
+    static shellShape() {
         const S = new T.Shape();
         S.moveTo(-0.092, -0.15);
         S.quadraticCurveTo(-0.176, -0.144, -0.184, -0.06);
@@ -267,7 +144,7 @@ export function createScene(canvas) {
         S.closePath();
         return S;
     }
-    function lapelShape() {
+    static lapelShape() {
         const S = new T.Shape();
         S.moveTo(-0.088, 0.166);
         S.lineTo(0, 0.05);
@@ -275,7 +152,7 @@ export function createScene(canvas) {
         S.closePath();
         return S;
     }
-    function padShape() {
+    static padShape() {
         const S = new T.Shape(),
             W = 0.095,
             TOP = 0.045,
@@ -293,100 +170,17 @@ export function createScene(canvas) {
         S.closePath();
         return S;
     }
-    const PARTS = Array.from({ length: 15 }, (_, i) => {
-        const P = new T.Group();
-        SCENE.add(P);
-        function part(w, h, d, c, x = 0, y = 0, z = 0, r = 0.045) {
-            return box(P, w, h, d, c, x, y, z, r);
-        }
-        if (i === 0) {
-            part(0.255, 0.19, 0.35, WHITE, 0, 0, 0, 0.07);
-            part(0.294, 0.072, 0.37, INK, 0, 0.036, 0, 0.032);
-            for (const S of [-1, 1]) ball(P, 0.09, WHITE, 0, 0, 0.1 * S);
-            // Black belt knot on the right-front corner (+Z when facing +X) with
-            // two hanging tails that present their wide faces to the side camera.
-            part(0.072, 0.086, 0.08, INK, 0.132, 0.032, 0.152, 0.03).rotation.set(0, 0.62, 0.15);
-            part(0.064, 0.205, 0.022, INK, 0.1, -0.072, 0.18, 0.011).rotation.set(0.1, 0.55, -0.14);
-            part(0.058, 0.175, 0.02, INK, 0.16, -0.055, 0.16, 0.01).rotation.set(-0.1, 0.72, 0.16);
-        } else if (i === 1) {
-            part(0.28, 0.46, 0.38, WHITE, 0, 0, 0, 0.07);
-            part(0.308, 0.332, 0.4, BLUE, 0, 0.004, 0, 0.065);
-            const PLATE = shellShape();
-            plate(P, PLATE, 0.032, 0.012, BLUE, 0.142, 1);
-            plate(P, PLATE, 0.032, 0.012, BLUE, -0.142, -1);
-            // Dobok V-neck bib tucked into each shell notch, with INK piping.
-            const BIB = lapelShape();
-            plate(P, BIB, 0.02, 0.006, WHITE, 0.158, 1);
-            plate(P, BIB, 0.02, 0.006, WHITE, -0.158, -1);
-            plate(P, padShape(), 0.012, 0.008, ACCENT, 0.176, 1);
-            for (const Z of [-0.048, 0, 0.048]) {
-                part(0.014, 0.07, 0.024, WHITE, 0.196, -0.038, Z, 0.007);
-            }
-            for (const S of [-1, 1]) {
-                part(0.14, 0.13, 0.03, ACCENT, 0, 0.03, 0.19 * S, 0.02);
-                for (let j = -1; j <= 1; j++) {
-                    part(0.022, 0.064, 0.012, WHITE, 0.042 * j, 0.03, 0.204 * S, 0.008);
-                }
-                ball(P, 0.086, WHITE, 0, 0.19, 0.19 * S);
-            }
-            ball(P, 0.1, SKIN, 0, 0.24, 0);
-            for (const F of [-1, 1]) {
-                for (const S of [-1, 1]) {
-                    part(0.014, 0.112, 0.02, INK, 0.182 * F, 0.1035, 0.029 * S, 0.007).rotation.x = 0.61 * S;
-                }
-            }
-        } else if (i === 2) {
-            part(0.26, 0.276, 0.255, SKIN, 0.02, 0, 0, 0.075);
-            part(0.29, 0.155, 0.3, 0x182039, -0.008, 0.115, 0, 0.06);
-            part(0.16, 0.19, 0.28, 0x182039, -0.065, 0.024, 0, 0.06);
-            part(0.105, 0.07, 0.275, 0x182039, 0.07, 0.148, 0, 0.032);
-            part(0.294, 0.046, 0.31, BLUE, 0, 0.076, 0, 0.022);
-            for (const S of [-1, 1]) {
-                part(0.034, 0.048, 0.033, 0x231a28, 0.14, 0.009, 0.073 * S, 0.015);
-                part(0.072, 0.02, 0.035, 0x231a28, 0.124, 0.046, 0.078 * S, 0.009).rotation.z = -0.19;
-                part(0.063, 0.071, 0.04, 0xfd9768, 0.016, -0.016, 0.128 * S, 0.019);
-            }
-        } else if (i === 5 || i === 8) {
-            part(0.118, 0.243, 0.143, INK, 0, 0, 0, 0.052);
-            part(0.122, 0.15, 0.149, BLUE, 0, 0.032, 0, 0.05);
-            part(0.122, 0.042, 0.152, WHITE, 0, -0.036, 0, 0.021);
-        } else if (i === 11 || i === 14) {
-            part(0.152, 0.167, 0.152, BLUE, 0, 0, 0, 0.062);
-            part(0.158, 0.05, 0.158, INK, 0, 0.05, 0, 0.023);
-        } else {
-            const LEG = i < 9,
-                UPPER = LEG ? i === 3 || i === 6 : i === 9 || i === 12,
-                W = LEG ? (UPPER ? 0.187 : 0.155) : 0.136;
-            part(W, LEG ? 0.489 : UPPER ? 0.303 : 0.266, W, WHITE, 0, 0, 0, LEG ? (UPPER ? 0.074 : 0.066) : 0.062);
-            if ([4, 7, 10, 13].includes(i)) {
-                part(W + 0.01, 0.05, W + 0.01, BLUE, 0, LEG ? -0.19 : -0.102, 0, 0.024);
-            }
-            // Rounded ball joints at pivots so the doll stays connected when limbs fold.
-            if (i === 3 || i === 6) ball(P, 0.084, WHITE, 0, 0.235, 0);
-            if (i === 4 || i === 7) ball(P, 0.067, WHITE, 0, 0.235, 0);
-            if (i === 9 || i === 12) ball(P, 0.072, WHITE, 0, 0.145, 0);
-            if (i === 10 || i === 13) ball(P, 0.065, BLUE, 0, 0.13, 0);
-        }
-        return P;
-    });
-    // Same geometry and part index schema for both athletes; only team materials differ.
-    const RED_ACCENT = new T.MeshStandardMaterial({ color: 0xff7054, roughness: 0.83 });
-    const OPPONENT = PARTS.map((part) => {
-        const copy = part.clone();
-        for (const child of copy.children) {
-            if (child.material === MATERIALS.get(BLUE)) child.material = MATERIALS.get(RED);
-            if (child.material === MATERIALS.get(ACCENT)) child.material = RED_ACCENT;
-        }
-        copy.visible = false;
-        SCENE.add(copy);
-        return copy;
-    });
-    function marker(color) {
-        const circle = ring(SCENE, 0.46, 0.027, new T.MeshBasicMaterial({ color }), 0, 0.022, 0);
-        const shadow = mesh(
-            SCENE,
+    ring(parent, r, width, color, x, y, z) {
+        const M = this.mesh(parent, new T.RingGeometry(r - width, r, 96), color, x, y, z);
+        M.rotation.x = -Math.PI / 2;
+        return M;
+    }
+    marker(scene, color) {
+        const circle = this.ring(scene, 0.46, 0.027, new T.MeshBasicMaterial({ color }), 0, 0.022, 0);
+        const shadow = this.mesh(
+            scene,
             new T.CircleGeometry(0.41, 32),
-            new T.MeshBasicMaterial({ color: INK, transparent: true, opacity: 0.28 }),
+            new T.MeshBasicMaterial({ color: 0x142443, transparent: true, opacity: 0.28 }),
             0,
             0.018,
             0,
@@ -394,9 +188,312 @@ export function createScene(canvas) {
         shadow.rotation.x = -Math.PI / 2;
         return { circle, shadow };
     }
-    const PLAYER_MARKER = marker(0x87fff0),
-        OPPONENT_MARKER = marker(0xffb4a1);
-    function moveMarker({ circle, shadow }, root, visible = true) {
+}
+class ImpactBurst {
+    #sparks;
+    #point = new T.Vector3();
+    #impact = -10;
+    #seen = 0;
+    constructor(builder, scene, color) {
+        const geometry = new T.OctahedronGeometry(0.042),
+            material = new T.MeshBasicMaterial({ color });
+        this.#sparks = Array.from({ length: 14 }, () => builder.mesh(scene, geometry, material));
+    }
+    note(fighter, clock) {
+        if (fighter?.hits > this.#seen && fighter.last?.impact) {
+            this.#impact = clock;
+            this.#point.copy(fighter.last.impact);
+            this.#seen = fighter.hits;
+        }
+    }
+    reset() {
+        this.#impact = -10;
+        this.#seen = 0;
+    }
+    paint(fighter, clock) {
+        this.note(fighter, clock);
+        const age = Math.max(0, clock - this.#impact);
+        this.#sparks.forEach((m, i) => {
+            m.visible = age < 0.28;
+            if (m.visible) {
+                const a = (i * TAU) / this.#sparks.length,
+                    distance = 0.08 + age * 1.65;
+                m.position.set(
+                    this.#point.x + Math.cos(a) * distance,
+                    this.#point.y + Math.sin(a) * distance,
+                    this.#point.z + 0.38 * distance,
+                );
+                m.scale.set(3, 1, 1).multiplyScalar(1 - age / 0.28);
+                m.rotation.z = a;
+            }
+        });
+    }
+}
+
+export class DojangScene {
+    #renderer;
+    #scene;
+    #camera;
+    #bag;
+    #bagBase;
+    #parts;
+    #opponent;
+    #playerMarker;
+    #opponentMarker;
+    #playerBurst;
+    #opponentBurst;
+    #ray;
+    #focus;
+    #cameraOffset;
+    #aspect = 1;
+    #cameraHeight = 0;
+    constructor(canvas) {
+        const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
+        canvas.dataset.renderer = context ? 'webgl2' : 'canvas';
+        const R = context
+            ? new T.WebGLRenderer({ canvas, context, antialias: true, alpha: false })
+            : new CanvasMeshRenderer(canvas);
+        if (context) {
+            R.shadowMap.enabled = true;
+            R.shadowMap.type = T.PCFShadowMap;
+        }
+        const SCENE = new T.Scene(),
+            CAM = new T.OrthographicCamera(-4, 4, 2, -2, 0.1, 65);
+        SCENE.background = new T.Color(0xffd697);
+        SCENE.add(new T.HemisphereLight(0xfff9e9, 0xcabbb6, 1.95));
+        const LIGHT = new T.DirectionalLight(0xffe7bc, 2.35);
+        LIGHT.position.set(3.5, 7, -3);
+        LIGHT.castShadow = true;
+        Object.assign(LIGHT.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 0.1, far: 18 });
+        LIGHT.shadow.mapSize.set(1024, 1024);
+        LIGHT.shadow.normalBias = 0.012;
+        SCENE.add(LIGHT);
+        const FILL = new T.DirectionalLight(0xd8eeff, 1.2);
+        FILL.position.set(-4, 5, 5);
+        SCENE.add(FILL);
+
+        const builder = new SceneGeometry();
+        const INK = 0x142443,
+            WHITE = 0xfff6df,
+            BLUE = 0x1461bb,
+            RED = 0xdc3929,
+            GOLD = 0xffca54,
+            SKIN = 0xffbb84,
+            ACCENT = 0x328eed;
+        builder.mesh(
+            SCENE,
+            new T.PlaneGeometry(25.6, 9.6),
+            new T.MeshBasicMaterial({ map: SceneGeometry.panorama() }),
+            0,
+            2.98,
+            -6.8,
+        );
+        builder.box(SCENE, 24, 0.16, 16, 0xb56a46, 0, -0.09, 0);
+        for (let i = -17; i <= 17; i++) {
+            builder.box(SCENE, 0.012, 0.005, 13, 0x663733, i * 0.5, -0.007, 0);
+        }
+        for (const X of [-8, -6, -4, -2, 2, 4, 6, 8]) {
+            builder.box(SCENE, 0.21, 6, 0.27, 0x743232, X, 2.3, -4.5);
+            builder.box(SCENE, 0.09, 4, 0.025, 0xbc5c36, X + 0.035, 2, -4.34);
+            builder.box(SCENE, 0.34, 0.64, 0.4, 0x222039, X, 0.3, -4.5);
+            builder.box(SCENE, 0.37, 0.08, 0.41, 0xe6a052, X, 0.63, -4.5);
+            builder.box(SCENE, 0.8, 0.18, 0.55, 0x543235, X, 3.73, -4.5);
+        }
+        for (let i = -38; i <= 38; i++) {
+            builder.box(SCENE, 0.055, 0.71, 0.085, 0x863d35, i * 0.23, 0.34, -4.72);
+        }
+        for (const Y of [0.1, 0.64, 0.76, 3.94, 4.24]) {
+            builder.box(SCENE, 22, Y > 3 ? 0.25 : 0.105, 0.2, 0x662936, 0, Y, -4.65);
+        }
+        builder.box(SCENE, 22, 0.045, 0.19, 0xef9c56, 0, 0.826, -4.65);
+        builder.box(SCENE, 22, 4, 1, 0x252133, 0, 6.29, -4.6);
+        for (const S of [-1, 1]) {
+            for (const X of [2.7, 5.15]) {
+                builder.box(SCENE, 0.018, 1.2, 0.018, INK, X * S, 3.51, -4.12);
+                builder.disc(SCENE, 0.166, 0.166, 0.4, 14, 0xff5927, X * S, 2.88, -4.12);
+                for (const Y of [2.67, 3.09]) {
+                    builder.disc(SCENE, 0.135, 0.135, 0.056, 14, 0x352438, X * S, Y, -4.12);
+                }
+                for (let j = 0; j < 5; j++) {
+                    builder.disc(SCENE, 0.168, 0.168, 0.012, 14, 0xffb030, X * S, 2.72 + j * 0.077, -4.12);
+                }
+                builder.box(SCENE, 0.04, 0.14, 0.04, GOLD, X * S, 2.56, -4.12);
+            }
+            for (let j = 0; j < 3; j++) {
+                const X = S * (3.45 + j * 1.2);
+                for (let i = 0; i < 25; i++) {
+                    const H = 0.16 + (0.5 + 0.5 * Math.sin(i * 48 + j)) * 1.38;
+                    builder.mesh(
+                        SCENE,
+                        new T.IcosahedronGeometry(0.45 + (i % 4) * 0.08, 0),
+                        [0x294357, 0x344e52, 0x486b5e, 0x6c8663][i % 4],
+                        X + Math.cos(i * 144) * 0.64,
+                        H,
+                        -5.45 + Math.sin(i) * 0.3,
+                    );
+                }
+            }
+        }
+        const MAT = builder.disc(SCENE, 4.62, 4.62, 0.054, 8, 0x164567, 0, -0.024, 0);
+        MAT.rotation.y = Math.PI / 8;
+        for (const [RADIUS, COLOR, Y] of [
+            [4.38, 0xf46947, 0.004],
+            [3.86, WHITE, 0.006],
+            [3.8, 0x318492, 0.008],
+        ]) {
+            builder.disc(SCENE, RADIUS, RADIUS, 0.003, 8, COLOR, 0, Y, 0).rotation.y = Math.PI / 8;
+        }
+        for (let i = -5; i <= 5; i++) {
+            const LEN = Math.min(7, 2 * (4.96 - Math.abs(i) * 0.64));
+            builder.box(SCENE, LEN, 0.001, 0.008, 0x287581, 0, 0.0105, i * 0.64);
+            builder.box(SCENE, 0.008, 0.001, LEN, 0x287581, i * 0.64, 0.0105, 0);
+        }
+        builder.ring(SCENE, 1.81, 0.025, 0x9dd0bf, 0, 0.013, 0);
+        for (const X of [-1.53, 1.53]) {
+            builder.box(SCENE, 0.055, 0.002, 0.54, WHITE, X, 0.013, 0);
+        }
+        const BAG = new T.Group();
+        SCENE.add(BAG);
+        const SHELL = builder.disc(BAG, 0.26, 0.26, 1.6, 40, RED, 0, 0, 0);
+        SHELL.castShadow = true;
+        for (const S of [-1, 1]) {
+            builder.disc(BAG, 0.267, 0.267, 0.11, 40, INK, 0, 0.75 * S, 0);
+            builder.disc(BAG, 0.268, 0.268, 0.019, 40, GOLD, 0, 0.674 * S, 0);
+        }
+        for (const Y of [-0.46, 0, 0.46]) {
+            builder.disc(BAG, 0.266, 0.266, 0.32, 40, 0xf24c31, 0, Y, 0);
+            for (const X of [0, Math.PI, -Math.PI / 2, Math.PI / 2]) {
+                const BADGE = builder.mesh(
+                    BAG,
+                    new T.RingGeometry(0.073, 0.095, 28),
+                    new T.MeshBasicMaterial({ color: WHITE }),
+                    Math.sin(X) * 0.268,
+                    Y,
+                    Math.cos(X) * 0.268,
+                );
+                BADGE.rotation.y = X;
+            }
+        }
+        builder.disc(BAG, 0.078, 0.078, 0.47, 24, INK, 0, -1, 0);
+        const BAG_BASE = [
+            builder.disc(SCENE, 0.27, 0.39, 0.17, 32, 0x12233a, 0.58, 0.102, 0),
+            builder.disc(SCENE, 0.29, 0.31, 0.035, 32, RED, 0.58, 0.18, 0),
+        ];
+        const PARTS = Array.from({ length: 15 }, (_, i) => {
+            const P = new T.Group();
+            SCENE.add(P);
+            function part(w, h, d, c, x = 0, y = 0, z = 0, r = 0.045) {
+                return builder.box(P, w, h, d, c, x, y, z, r);
+            }
+            if (i === 0) {
+                part(0.255, 0.19, 0.35, WHITE, 0, 0, 0, 0.07);
+                part(0.294, 0.072, 0.37, INK, 0, 0.036, 0, 0.032);
+                for (const S of [-1, 1]) builder.ball(P, 0.09, WHITE, 0, 0, 0.1 * S);
+                // Black belt knot on the right-front corner (+Z when facing +X) with
+                // two hanging tails that present their wide faces to the side camera.
+                part(0.072, 0.086, 0.08, INK, 0.132, 0.032, 0.152, 0.03).rotation.set(0, 0.62, 0.15);
+                part(0.064, 0.205, 0.022, INK, 0.1, -0.072, 0.18, 0.011).rotation.set(0.1, 0.55, -0.14);
+                part(0.058, 0.175, 0.02, INK, 0.16, -0.055, 0.16, 0.01).rotation.set(-0.1, 0.72, 0.16);
+            } else if (i === 1) {
+                part(0.28, 0.46, 0.38, WHITE, 0, 0, 0, 0.07);
+                part(0.308, 0.332, 0.4, BLUE, 0, 0.004, 0, 0.065);
+                const PLATE = SceneGeometry.shellShape();
+                builder.plate(P, PLATE, 0.032, 0.012, BLUE, 0.142, 1);
+                builder.plate(P, PLATE, 0.032, 0.012, BLUE, -0.142, -1);
+                // Dobok V-neck bib tucked into each shell notch, with INK piping.
+                const BIB = SceneGeometry.lapelShape();
+                builder.plate(P, BIB, 0.02, 0.006, WHITE, 0.158, 1);
+                builder.plate(P, BIB, 0.02, 0.006, WHITE, -0.158, -1);
+                builder.plate(P, SceneGeometry.padShape(), 0.012, 0.008, ACCENT, 0.176, 1);
+                for (const Z of [-0.048, 0, 0.048]) {
+                    part(0.014, 0.07, 0.024, WHITE, 0.196, -0.038, Z, 0.007);
+                }
+                for (const S of [-1, 1]) {
+                    part(0.14, 0.13, 0.03, ACCENT, 0, 0.03, 0.19 * S, 0.02);
+                    for (let j = -1; j <= 1; j++) {
+                        part(0.022, 0.064, 0.012, WHITE, 0.042 * j, 0.03, 0.204 * S, 0.008);
+                    }
+                    builder.ball(P, 0.086, WHITE, 0, 0.19, 0.19 * S);
+                }
+                builder.ball(P, 0.1, SKIN, 0, 0.24, 0);
+                for (const F of [-1, 1]) {
+                    for (const S of [-1, 1]) {
+                        part(0.014, 0.112, 0.02, INK, 0.182 * F, 0.1035, 0.029 * S, 0.007).rotation.x = 0.61 * S;
+                    }
+                }
+            } else if (i === 2) {
+                part(0.26, 0.276, 0.255, SKIN, 0.02, 0, 0, 0.075);
+                part(0.29, 0.155, 0.3, 0x182039, -0.008, 0.115, 0, 0.06);
+                part(0.16, 0.19, 0.28, 0x182039, -0.065, 0.024, 0, 0.06);
+                part(0.105, 0.07, 0.275, 0x182039, 0.07, 0.148, 0, 0.032);
+                part(0.294, 0.046, 0.31, BLUE, 0, 0.076, 0, 0.022);
+                for (const S of [-1, 1]) {
+                    part(0.034, 0.048, 0.033, 0x231a28, 0.14, 0.009, 0.073 * S, 0.015);
+                    part(0.072, 0.02, 0.035, 0x231a28, 0.124, 0.046, 0.078 * S, 0.009).rotation.z = -0.19;
+                    part(0.063, 0.071, 0.04, 0xfd9768, 0.016, -0.016, 0.128 * S, 0.019);
+                }
+            } else if (i === 5 || i === 8) {
+                part(0.118, 0.243, 0.143, INK, 0, 0, 0, 0.052);
+                part(0.122, 0.15, 0.149, BLUE, 0, 0.032, 0, 0.05);
+                part(0.122, 0.042, 0.152, WHITE, 0, -0.036, 0, 0.021);
+            } else if (i === 11 || i === 14) {
+                part(0.152, 0.167, 0.152, BLUE, 0, 0, 0, 0.062);
+                part(0.158, 0.05, 0.158, INK, 0, 0.05, 0, 0.023);
+            } else {
+                const LEG = i < 9,
+                    UPPER = LEG ? i === 3 || i === 6 : i === 9 || i === 12,
+                    W = LEG ? (UPPER ? 0.187 : 0.155) : 0.136;
+                part(W, LEG ? 0.489 : UPPER ? 0.303 : 0.266, W, WHITE, 0, 0, 0, LEG ? (UPPER ? 0.074 : 0.066) : 0.062);
+                if ([4, 7, 10, 13].includes(i)) {
+                    part(W + 0.01, 0.05, W + 0.01, BLUE, 0, LEG ? -0.19 : -0.102, 0, 0.024);
+                }
+                // Rounded ball joints at pivots so the doll stays connected when limbs fold.
+                if (i === 3 || i === 6) builder.ball(P, 0.084, WHITE, 0, 0.235, 0);
+                if (i === 4 || i === 7) builder.ball(P, 0.067, WHITE, 0, 0.235, 0);
+                if (i === 9 || i === 12) builder.ball(P, 0.072, WHITE, 0, 0.145, 0);
+                if (i === 10 || i === 13) builder.ball(P, 0.065, BLUE, 0, 0.13, 0);
+            }
+            return P;
+        });
+        // Same geometry and part index schema for both athletes; only team materials differ.
+        const RED_ACCENT = new T.MeshStandardMaterial({ color: 0xff7054, roughness: 0.83 });
+        const OPPONENT = PARTS.map((part) => {
+            const copy = part.clone();
+            for (const child of copy.children) {
+                if (child.material === builder.material(BLUE)) child.material = builder.material(RED);
+                if (child.material === builder.material(ACCENT)) child.material = RED_ACCENT;
+            }
+            copy.visible = false;
+            SCENE.add(copy);
+            return copy;
+        });
+        const PLAYER_MARKER = builder.marker(SCENE, 0x87fff0),
+            OPPONENT_MARKER = builder.marker(SCENE, 0xffb4a1);
+        this.#moveMarker(OPPONENT_MARKER, null, false);
+        const PLAYER_BURST = new ImpactBurst(builder, SCENE, GOLD),
+            OPPONENT_BURST = new ImpactBurst(builder, SCENE, 0xff805c);
+        const RAY = new T.Raycaster(),
+            FOCUS = new T.Vector3(),
+            CAMERA_OFFSET = new T.Vector3(0, 3.3, 10);
+        this.#renderer = R;
+        this.#scene = SCENE;
+        this.#camera = CAM;
+        this.#bag = BAG;
+        this.#bagBase = BAG_BASE;
+        this.#parts = PARTS;
+        this.#opponent = OPPONENT;
+        this.#playerMarker = PLAYER_MARKER;
+        this.#opponentMarker = OPPONENT_MARKER;
+        this.#playerBurst = PLAYER_BURST;
+        this.#opponentBurst = OPPONENT_BURST;
+        this.#ray = RAY;
+        this.#focus = FOCUS;
+        this.#cameraOffset = CAMERA_OFFSET;
+        this.#resize();
+        // One scene per document lifetime; app never recreates this renderer.
+        window.addEventListener('resize', () => this.#resize());
+    }
+    #moveMarker({ circle, shadow }, root, visible = true) {
         circle.visible = shadow.visible = visible;
         if (!visible) return;
         const [x, y, z] = root;
@@ -404,116 +501,66 @@ export function createScene(canvas) {
         shadow.position.set(x, 0.018, z);
         shadow.material.opacity = 0.29 - y * 0.2;
     }
-    moveMarker(OPPONENT_MARKER, null, false);
-    class ImpactBurst {
-        #sparks;
-        #point = V();
-        #impact = -10;
-        #seen = 0;
-        constructor(color) {
-            const geometry = new T.OctahedronGeometry(0.042),
-                material = new T.MeshBasicMaterial({ color });
-            this.#sparks = Array.from({ length: 14 }, () => mesh(SCENE, geometry, material));
-        }
-        note(fighter, clock) {
-            if (fighter?.hits > this.#seen && fighter.last?.impact) {
-                this.#impact = clock;
-                this.#point.copy(fighter.last.impact);
-                this.#seen = fighter.hits;
-            }
-        }
-        reset() {
-            this.#impact = -10;
-            this.#seen = 0;
-        }
-        paint(fighter, clock) {
-            this.note(fighter, clock);
-            const age = Math.max(0, clock - this.#impact);
-            this.#sparks.forEach((m, i) => {
-                m.visible = age < 0.28;
-                if (m.visible) {
-                    const a = (i * TAU) / this.#sparks.length,
-                        distance = 0.08 + age * 1.65;
-                    m.position.set(
-                        this.#point.x + Math.cos(a) * distance,
-                        this.#point.y + Math.sin(a) * distance,
-                        this.#point.z + 0.38 * distance,
-                    );
-                    m.scale.set(3, 1, 1).multiplyScalar(1 - age / 0.28);
-                    m.rotation.z = a;
-                }
-            });
-        }
+    #frame(height) {
+        if (height === this.#cameraHeight) return;
+        this.#cameraHeight = height;
+        this.#camera.top = height / 2;
+        this.#camera.bottom = -height / 2;
+        this.#camera.right = (height * this.#aspect) / 2;
+        this.#camera.left = -this.#camera.right;
+        this.#camera.updateProjectionMatrix();
     }
-    const PLAYER_BURST = new ImpactBurst(GOLD),
-        OPPONENT_BURST = new ImpactBurst(0xff805c);
-    const RAY = new T.Raycaster(),
-        FOCUS = V(),
-        CAMERA_OFFSET = V(0, 3.3, 10);
-    let aspect = 1,
-        cameraHeight = 0;
-    function frame(height) {
-        if (height === cameraHeight) return;
-        cameraHeight = height;
-        CAM.top = height / 2;
-        CAM.bottom = -height / 2;
-        CAM.right = (height * aspect) / 2;
-        CAM.left = -CAM.right;
-        CAM.updateProjectionMatrix();
+    #resize() {
+        this.#aspect = innerWidth / innerHeight;
+        this.#cameraHeight = 0;
+        this.#frame(Math.max(4.28, 3.94 / this.#aspect));
+        this.#renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
+        this.#renderer.setSize(innerWidth, innerHeight, false);
     }
-    function resize() {
-        aspect = innerWidth / innerHeight;
-        cameraHeight = 0;
-        frame(Math.max(4.28, 3.94 / aspect));
-        R.setPixelRatio(Math.min(devicePixelRatio, 1.6));
-        R.setSize(innerWidth, innerHeight, false);
-    }
-    resize();
-    window.addEventListener('resize', resize);
-    function paint(f) {
+    paint(f) {
         const [X, Y, Z] = f.root;
         const opponent = f.match && f.opponent;
         if (opponent) {
             const [ox, oy, oz] = opponent.root;
-            FOCUS.set((X + ox) * 0.5, 1.14 + (Y + oy) * 0.215, (Z + oz) * 0.5);
+            this.#focus.set((X + ox) * 0.5, 1.14 + (Y + oy) * 0.215, (Z + oz) * 0.5);
             const spanX = Math.abs(X - ox) + 2.0;
             const spanY = 4.28 + Math.abs(Y - oy) + Math.abs(Z - oz) * 0.32;
-            frame(Math.max(spanY, Math.max(3.94, spanX) / aspect));
+            this.#frame(Math.max(spanY, Math.max(3.94, spanX) / this.#aspect));
         } else {
-            FOCUS.set((X + 0.55) * 0.66, 1.14 + Y * 0.43, Z * 0.77);
-            frame(Math.max(4.28, 3.94 / aspect));
+            this.#focus.set((X + 0.55) * 0.66, 1.14 + Y * 0.43, Z * 0.77);
+            this.#frame(Math.max(4.28, 3.94 / this.#aspect));
         }
         const blue = f.redSeat ? opponent : f;
         const red = f.redSeat ? f : opponent;
-        PLAYER_BURST.paint(blue, f.clock);
-        OPPONENT_BURST.paint(red, f.clock);
-        CAM.position.copy(FOCUS).add(CAMERA_OFFSET);
-        CAM.lookAt(FOCUS);
-        CAM.updateMatrixWorld();
-        moveMarker(PLAYER_MARKER, blue.root);
-        moveMarker(OPPONENT_MARKER, red?.root, !!red);
-        BAG.visible = !opponent;
-        BAG_BASE.forEach((m) => (m.visible = !opponent));
-        BAG.position.copy(f.bag);
-        PARTS.forEach((p, i) => {
+        this.#playerBurst.paint(blue, f.clock);
+        this.#opponentBurst.paint(red, f.clock);
+        this.#camera.position.copy(this.#focus).add(this.#cameraOffset);
+        this.#camera.lookAt(this.#focus);
+        this.#camera.updateMatrixWorld();
+        this.#moveMarker(this.#playerMarker, blue.root);
+        this.#moveMarker(this.#opponentMarker, red?.root, !!red);
+        this.#bag.visible = !opponent;
+        this.#bagBase.forEach((m) => (m.visible = !opponent));
+        this.#bag.position.copy(f.bag);
+        this.#parts.forEach((p, i) => {
             p.position.copy(blue.parts[i][0]);
             p.quaternion.copy(blue.parts[i][1]);
         });
-        OPPONENT.forEach((p, i) => {
+        this.#opponent.forEach((p, i) => {
             p.visible = !!opponent;
             if (opponent) {
                 p.position.copy(red.parts[i][0]);
                 p.quaternion.copy(red.parts[i][1]);
             }
         });
-        R.render(SCENE, CAM);
+        this.#renderer.render(this.#scene, this.#camera);
     }
-    function project(p) {
-        const N = V().copy(p).project(CAM);
+    project(p) {
+        const N = new T.Vector3().copy(p).project(this.#camera);
         return [((N.x + 1) * innerWidth) / 2, ((1 - N.y) * innerHeight) / 2];
     }
-    function target(x, y, f) {
-        RAY.setFromCamera(new T.Vector2((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight), CAM);
+    target(x, y, f) {
+        this.#ray.setFromCamera(new T.Vector2((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight), this.#camera);
         if (f.match && f.opponent) {
             // Aim at the actual torso or head position, on the side facing the player.
             // The generous click area is only input assistance, not a hit/score condition.
@@ -522,33 +569,32 @@ export function createScene(canvas) {
                 [1, 0.28, 0.24, 0.145],
             ]) {
                 const body = f.opponent.parts[index][0];
-                const hit = RAY.ray.intersectPlane(new T.Plane(V(0, 0, 1), -body.z), V());
+                const hit = this.#ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 0, 1), -body.z), new T.Vector3());
                 if (Math.abs(hit.x - body.x) < width && Math.abs(hit.y - body.y) < height) {
-                    const toward = V(f.root[0] - body.x, 0, f.root[2] - body.z).normalize();
+                    const toward = new T.Vector3(f.root[0] - body.x, 0, f.root[2] - body.z).normalize();
                     const aimY = Math.max(body.y - height * 0.5, Math.min(body.y + height * 0.5, hit.y));
-                    return V(body.x, aimY, body.z).addScaledVector(toward, radius);
+                    return new T.Vector3(body.x, aimY, body.z).addScaledVector(toward, radius);
                 }
             }
-            return RAY.ray.intersectPlane(new T.Plane(V(0, 0, 1), -f.root[2]), V());
+            return this.#ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 0, 1), -f.root[2]), new T.Vector3());
         }
-        const BAG_POINT = RAY.ray.intersectPlane(new T.Plane(V(0, 0, 1), -(f.bag.z + 0.26)), V());
+        const BAG_POINT = this.#ray.ray.intersectPlane(
+            new T.Plane(new T.Vector3(0, 0, 1), -(f.bag.z + 0.26)),
+            new T.Vector3(),
+        );
         if (Math.abs(BAG_POINT.x - f.bag.x) < 0.32 && Math.abs(BAG_POINT.y - f.bag.y) < 0.87) {
-            const TOWARD = V(f.root[0] - f.bag.x, 0, f.root[2] - f.bag.z).normalize();
-            return V(f.bag.x, BAG_POINT.y, f.bag.z).addScaledVector(TOWARD, 0.252);
+            const TOWARD = new T.Vector3(f.root[0] - f.bag.x, 0, f.root[2] - f.bag.z).normalize();
+            return new T.Vector3(f.bag.x, BAG_POINT.y, f.bag.z).addScaledVector(TOWARD, 0.252);
         }
-        return RAY.ray.intersectPlane(new T.Plane(V(0, 0, 1), -f.root[2]), V());
+        return this.#ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 0, 1), -f.root[2]), new T.Vector3());
     }
-    return {
-        paint,
-        project,
-        target,
-        confirmedImpact(stable, clock, away) {
-            PLAYER_BURST.note(away ? stable.opponent : stable, clock);
-            OPPONENT_BURST.note(away ? stable : stable.opponent, clock);
-        },
-        resetImpact() {
-            PLAYER_BURST.reset();
-            OPPONENT_BURST.reset();
-        },
-    };
+
+    confirmedImpact(stable, clock, away) {
+        this.#playerBurst.note(away ? stable.opponent : stable, clock);
+        this.#opponentBurst.note(away ? stable : stable.opponent, clock);
+    }
+    resetImpact() {
+        this.#playerBurst.reset();
+        this.#opponentBurst.reset();
+    }
 }

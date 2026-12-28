@@ -5,7 +5,7 @@ import { LocalDojang } from './local-dojang.js';
 import { PeerPoseView } from './online-pose.js';
 import { OnlineDuel } from './online-room.js';
 import { DojangInput } from './dojang-input.js';
-import { createScene } from './scene.js';
+import { DojangScene } from './scene.js';
 import { createNavigation } from '../../sdk/navigation.js';
 import { FramePacer } from '../../sdk/simloop.js';
 
@@ -45,7 +45,7 @@ class DojangApplication {
         this.#element = (id) => document.getElementById(id);
         this.#canvas = document.querySelector('canvas');
         this.#hud = new DojangHud(this.#canvas, this.#element);
-        this.#scene = createScene(this.#canvas);
+        this.#scene = new DojangScene(this.#canvas);
         this.#spatialHud = new SpatialHud(this.#scene, this.#canvas, this.#element);
         this.#host = new DojangHost({ receive: this.#receiveFrame, event: this.#receiveEvent, error: this.#fail });
         this.#local = new LocalDojang(this.#host, this.#receiveLocal, this.#applyLocalConfirmed, this.#fail);
@@ -138,14 +138,14 @@ class DojangApplication {
                 if (this.#online.active) {
                     if (this.#result()) {
                         this.#navigation.navigate({ screen: 'main' });
-                        this.#online.join(this.#version ?? '0.4.5');
+                        this.#online.join(this.#version ?? '0.4.6');
                     }
                     return;
                 }
                 if (this.#inGame() && !this.#ending()) this.#activate(this.#screen());
             };
         }
-        this.#element('online-start').onclick = () => this.#online.join(this.#version ?? '0.4.5');
+        this.#element('online-start').onclick = () => this.#online.join(this.#version ?? '0.4.6');
         this.#element('online-cancel').onclick = () => this.#online.leave();
         this.#element('match-start').onclick = () => {
             this.#online.leave();

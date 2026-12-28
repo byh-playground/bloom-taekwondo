@@ -1,4 +1,4 @@
-import { engine } from '../src/taekwondo.js';
+import { StrikeEngine } from '../src/taekwondo.js';
 import { READY } from '../src/rig.js';
 import { readFile, writeFile } from 'node:fs/promises';
 
@@ -8,14 +8,14 @@ const WEIGHTS = MODEL.policy.weights[0];
 function cost(position, velocity) {
     WEIGHTS[0] = position;
     WEIGHTS[1] = velocity;
-    const RUN = engine(MODEL);
+    const RUN = new StrikeEngine(MODEL);
     let sum = 0;
     for (const [X, Y, Z] of [
         [0.56, 0.23, 0.08],
         [0.76, 0.38, -0.14],
     ]) {
         for (const IMPULSE of [0, 32, -32, 64, -64]) {
-            const RESULT = RUN({ x: X, y: Y, z: Z }, 0.5, '', { impulse: IMPULSE, tick: 12 });
+            const RESULT = RUN.attempt({ x: X, y: Y, z: Z }, 0.5, '', { impulse: IMPULSE, tick: 12 });
             for (const F of RESULT.frames.slice(12, 36)) {
                 sum += F.errorZ ** 2 + 0.0000004 * F.residual ** 2;
             }

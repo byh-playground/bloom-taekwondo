@@ -1,20 +1,13 @@
 import assert from 'node:assert/strict';
-import {
-    ATTACKS,
-    ATTACK_BUFFER_SECONDS,
-    AttackBuffer,
-    createPoise,
-    damageFor,
-    POISE_MAX,
-} from '../src/dojang/combat.js';
+import { ATTACKS, ATTACK_BUFFER_SECONDS, AttackBuffer, Poise, CombatRules, POISE_MAX } from '../src/dojang/combat.js';
 import { READY } from '../src/rig.js';
 import { InputTiming } from '../src/dojang/input-timing.js';
-import { createDojang } from '../src/dojang/simulation.js';
+import { Dojang } from '../src/dojang/simulation.js';
 await READY;
-const light = damageFor('light', 5),
-    heavy = damageFor('heavy', 5);
+const light = CombatRules.damageFor('light', 5),
+    heavy = CombatRules.damageFor('heavy', 5);
 assert.ok(light < heavy && ATTACKS.light.rate > ATTACKS.heavy.rate);
-const meter = createPoise();
+const meter = new Poise();
 assert.equal(meter.hit(light), false);
 assert.equal(meter.hit(heavy), light + heavy >= POISE_MAX);
 if (!meter.snapshot().broken) assert.equal(meter.hit(light), true);
@@ -50,7 +43,7 @@ assert.equal(slot.peek(3), null);
 
 // Repeated clicks early in the first kick cannot survive until recovery.
 for (const mode of ['practice', 'match']) {
-    const game = createDojang({ mode });
+    const game = new Dojang({ mode });
     try {
         let f = step(game, command());
         for (let i = 0; i < 12; i++) f = step(game, command(i % 2 ? 'heavy' : 'light'));
@@ -67,7 +60,7 @@ for (const mode of ['practice', 'match']) {
 // Explicitly deliver several commands without advancing physics. The latest
 // one wins, and no additional command remains after it starts.
 {
-    const game = createDojang();
+    const game = new Dojang();
     try {
         const target = { x: 0.328, y: 1.29, z: 0 };
         for (const kind of ['light', 'heavy', 'light', 'heavy']) {
@@ -85,7 +78,7 @@ for (const mode of ['practice', 'match']) {
 // An expired intent is discarded despite physics catch-up capping.
 // Explicit cancellation covers pause, blur and reset coordination.
 for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0 } }]) {
-    const game = createDojang();
+    const game = new Dojang();
     try {
         step(game, command());
         const pending = step(game, command('heavy'));
@@ -100,7 +93,7 @@ for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0
     }
 }
 {
-    const game = createDojang();
+    const game = new Dojang();
     try {
         const f = step(game, { ...command(), age: 0.16 });
         assert.equal(f.last, null);
@@ -132,7 +125,7 @@ for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0
 // A valid late follow-up that spent 90ms in transport must not expire
 // again on the next 95ms send-to-send frame, received only 5ms later.
 {
-    const game = createDojang();
+    const game = new Dojang();
     const timing = new InputTiming(0);
     try {
         let f = step(game, command());
@@ -154,7 +147,7 @@ for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0
 // Conversely, a delayed non-attack frame must age the previous command by
 // the actual worker interval, even if its physics/send interval was short.
 {
-    const game = createDojang();
+    const game = new Dojang();
     const timing = new InputTiming(0);
     try {
         step(game, command());
@@ -174,7 +167,7 @@ for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0
 // Ordinary sparring contact clears the buffered follow-up even when the
 // posture meter has not broken and the active kick is still completing.
 {
-    const game = createDojang({ mode: 'match' });
+    const game = new Dojang({ mode: 'match' });
     try {
         let f,
             hit = false;
@@ -201,7 +194,7 @@ for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0
 }
 const sequences = ['평강', '평강강', '평평강', '평평강강', '평평평강강', '강평강평', '강강', '평평평평'];
 for (const chain of sequences) {
-    const game = createDojang();
+    const game = new Dojang();
     try {
         const seen = [];
         let f,
@@ -230,7 +223,7 @@ for (const chain of sequences) {
 }
 const single = {};
 for (const kind of ['light', 'heavy']) {
-    const game = createDojang();
+    const game = new Dojang();
     try {
         let f, hitTick;
         for (let i = 0; i < 150; i++) {

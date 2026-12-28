@@ -1,40 +1,43 @@
 import { createLatentMatcher, createMotionNetwork } from '../sdk/motion-matching.js';
 import { CLIPS } from './clips.js';
-import { HZ, simulate } from './rig.js';
+import { HZ, RigTrial } from './rig.js';
 
-export function condition(i, phase, x, y, z) {
-    return [
-        ...CLIPS.map((_, j) => Number(i === j)),
-        phase,
-        Math.sin(phase * Math.PI * 2),
-        Math.cos(phase * Math.PI * 2),
-        Math.sin(phase * Math.PI * 4),
-        Math.cos(phase * Math.PI * 4),
-        x,
-        y,
-        z,
-    ];
-}
-export function engine(model) {
-    if (
-        model.poseSize !== 10 ||
-        model.querySize !== 15 ||
-        model.conditionSize !== 12 ||
-        model.latentSize !== 8
-    ) {
-        throw new Error('모델 규격 오류');
+export class StrikeEngine {
+    #matcher;
+    #impact;
+    #policy;
+    static condition(i, phase, x, y, z) {
+        return [
+            ...CLIPS.map((_, j) => Number(i === j)),
+            phase,
+            Math.sin(phase * Math.PI * 2),
+            Math.cos(phase * Math.PI * 2),
+            Math.sin(phase * Math.PI * 4),
+            Math.cos(phase * Math.PI * 4),
+            x,
+            y,
+            z,
+        ];
     }
-    const LMM = createLatentMatcher(model);
-    const IMPACT = model.impact ? createMotionNetwork(model.impact, 7, 1) : null;
-    const POLICY = createMotionNetwork(model.policy, 2, 1);
-    function attempt(target, load = 0.5, forced = '', options = {}) {
+    constructor(model) {
+        if (model.poseSize !== 10 || model.querySize !== 15 || model.conditionSize !== 12 || model.latentSize !== 8) {
+            throw new Error('모델 규격 오류');
+        }
+        this.#matcher = createLatentMatcher(model);
+        this.#impact = model.impact ? createMotionNetwork(model.impact, 7, 1) : null;
+        this.#policy = createMotionNetwork(model.policy, 2, 1);
+    }
+    attempt(target, load = 0.5, forced = '', options = {}) {
         const { speed: SPEED = 0, feedback: FEEDBACK = false, control: CONTROL = true } = options;
+        const LMM = this.#matcher,
+            IMPACT = this.#impact,
+            POLICY = this.#policy;
         function search(phase, error, velocity, lock, elapsed = 0) {
             const RANKED = [];
             for (const SIDE of lock ? [lock] : options.side ? [options.side] : [1, -1]) {
                 for (const [I, C] of CLIPS.entries()) {
                     const Z = target.z + SPEED * (elapsed + ((C.contact - phase) * C.durationMs) / 1000);
-                    const Q = condition(I, phase, target.x, target.y, Z * SIDE);
+                    const Q = StrikeEngine.condition(I, phase, target.x, target.y, Z * SIDE);
                     const MATCH = LMM.project([...Q, SIDE === 1 ? 1 - load : load, error * SIDE, velocity * SIDE]);
                     if (options.power && IMPACT) {
                         MATCH.score += options.power * IMPACT([...Q.slice(0, 4), ...Q.slice(-3)])[0];
@@ -71,7 +74,7 @@ export function engine(model) {
                 residual: CONTROL ? Math.max(-16, Math.min(16, POLICY([errorZ, velocityZ])[0])) : 0,
             };
             phase = Math.min(1, phase + 1000 / (HZ * clip.durationMs));
-            state = LMM.advance(state, condition(choice.index, phase, target.x, target.y, Z * SIDE));
+            state = LMM.advance(state, StrikeEngine.condition(choice.index, phase, target.x, target.y, Z * SIDE));
             time++;
             return SAMPLE;
         }
@@ -82,7 +85,7 @@ export function engine(model) {
             }
             yield next;
         }
-        const FRAMES = simulate(stream(), SIDE, target, options);
+        const FRAMES = RigTrial.run(stream(), SIDE, target, options);
         const BEST = FRAMES.reduce((a, b) => (a.error <= b.error ? a : b));
         const HIT = FRAMES.find((f) => f.hit);
         return {
@@ -98,5 +101,4 @@ export function engine(model) {
             first: HIT?.phase,
         };
     }
-    return attempt;
 }

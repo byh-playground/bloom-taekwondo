@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
-import { READY, pose, limitNeck } from '../src/rig.js';
-import { createDojang } from '../src/dojang/simulation.js';
+import { READY, RigPose, NeckPoseProjection } from '../src/rig.js';
+import { Dojang } from '../src/dojang/simulation.js';
 await READY;
 
 // Published neck poses stay inside the ball-joint cone and keep the torso joint pivot.
 {
+    const neck = new NeckPoseProjection();
     const raw = (q) => ({ x: q.x, y: q.y, z: q.z, w: q.w });
     const torsoQ = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.3),
         torso = [{ x: 0.1, y: 1.2, z: -0.05 }, raw(torsoQ)],
@@ -21,7 +22,7 @@ await READY;
             raw(torsoQ.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 2.2))),
         ],
     ];
-    limitNeck(bent);
+    neck.project(bent);
     const headQ = new Quaternion().copy(bent[2][1]),
         rel = torsoQ.clone().invert().multiply(headQ);
     assert.ok(Math.abs(rel.w - Math.cos(0.35)) < 1e-9 && Math.abs(rel.x - Math.sin(0.35)) < 1e-9);
@@ -38,16 +39,16 @@ await READY;
             raw(torsoQ.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 2))),
         ],
     ];
-    limitNeck(turned);
+    neck.project(turned);
     const twist = torsoQ.clone().invert().multiply(new Quaternion().copy(turned[2][1]));
     assert.ok(Math.abs(twist.y - Math.sin(0.5)) < 1e-9 && Math.abs(twist.w - Math.cos(0.5)) < 1e-9);
     const free = [{ x: 0.2, y: 1.2, z: 0 }, raw(torsoQ)],
         idle = [rest, torso, free];
-    limitNeck(idle);
+    neck.project(idle);
     assert.equal(idle[2], free);
 }
 function strike(steps, y, jump = false, strafe = false) {
-    const GAME = createDojang();
+    const GAME = new Dojang();
     try {
         let frame;
         for (let i = 0; i < Math.abs(steps); i++) {
@@ -92,7 +93,7 @@ const AIR = strike(0, 1.75, true);
 assert.ok(AIR.air && AIR.hit);
 
 // Relative hand motion must survive even when the pelvis is stationary.
-const STANCE = createDojang({ mode: 'match' });
+const STANCE = new Dojang({ mode: 'match' });
 try {
     const reach = [];
     for (let i = 0; i < 300; i++) {
@@ -108,7 +109,7 @@ try {
 }
 
 // A fixed sparring playthrough: the same control path is used by both athletes.
-const DUEL = createDojang({ mode: 'match' });
+const DUEL = new Dojang({ mode: 'match' });
 try {
     let f = DUEL.advance({ dt: 1 / 120, x: 0, z: 0 });
     let next = 0,
@@ -177,7 +178,7 @@ try {
 // Use independent worlds and a repeatable sequence short enough to avoid AI attacks.
 {
     // A bounding sphere for each capsule certifies that the two fighters did not touch.
-    const bounds = pose([0.18, -0.89, 0.155, 0.04, 0, 0, 0, 0, 0, 0.6], 1).map(
+    const bounds = RigPose.fromChannels([0.18, -0.89, 0.155, 0.04, 0, 0, 0, 0, 0, 0.6], 1).map(
         (p) => Math.max(0.001, p.length / 2 - p.radius * 0.55) + p.radius,
     );
     const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -195,8 +196,8 @@ try {
         { name: 'jump kick miss', frames: 225, retreat: 100, jump: 116, kick: 128 },
     ];
     for (const scenario of scenarios) {
-        const practice = createDojang();
-        const match = createDojang({ mode: 'match' });
+        const practice = new Dojang();
+        const match = new Dojang({ mode: 'match' });
         try {
             const initial = practice.advance({ dt: 0, x: 0, z: 0 });
             const opponentInitial = match.advance({ dt: 0, x: 0, z: 0 });

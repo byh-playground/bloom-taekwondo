@@ -1,5 +1,5 @@
 import { READY } from '../src/rig.js';
-import { createDojang } from '../src/dojang/simulation.js';
+import { Dojang } from '../src/dojang/simulation.js';
 import assert from 'node:assert/strict';
 
 await READY;
@@ -13,7 +13,7 @@ const SLIDE = [],
     COST = [],
     STABLE = [];
 for (let a = 0; a < 8; a++) {
-    const GAME = createDojang();
+    const GAME = new Dojang();
     const ANGLE = ((a + 0.5) * Math.PI) / 4;
     let previous;
     for (let i = 0; i < 124; i++) {
@@ -32,7 +32,7 @@ for (let a = 0; a < 8; a++) {
     GAME.free();
 }
 for (let j = 0; j < 12; j++) {
-    const GAME = createDojang();
+    const GAME = new Dojang();
     let previous,
         landing = 0,
         top = 0,

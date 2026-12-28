@@ -3,7 +3,7 @@ import { AttackBuffer, ATTACK_BUFFER_SECONDS } from './combat.js';
 import { Dojang } from './simulation.js';
 import { InputTiming } from './input-timing.js';
 import { LobbyScenario } from './lobby-scenario.js';
-import { demonstration } from './showcase.js';
+import { Demonstration } from './showcase.js';
 
 const STEP = 1 / 60;
 // Worker-owned nominal 60Hz local clock, each step is the existing two 120Hz
@@ -129,7 +129,7 @@ export class LocalAuthority {
             this.#demo.dispose();
             this.#demo = null;
         }
-        if (input.show && this.#mode === 'practice') this.#demo = demonstration(this.#nextDemo());
+        if (input.show && this.#mode === 'practice') this.#demo = new Demonstration(this.#nextDemo());
         if (!this.#demo) return this.#game.advance(input);
         const frame = this.#game.advance({
             dt: 0,

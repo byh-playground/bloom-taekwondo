@@ -20,5 +20,7 @@ jobs:
       - run: node tests/duel-input.mjs
       - run: node tests/authority-math.mjs
       - if: contains(github.event.pull_request.body, '[preserve-gameplay]')
-        run: node tests/duel-parity.mjs "${{ github.event.pull_request.base.sha }}"
+        run: |
+          node tests/duel-parity.mjs "${{ github.event.pull_request.base.sha }}"
+          node tests/duel-parity.mjs "${{ github.event.pull_request.base.sha }}" --online
 
