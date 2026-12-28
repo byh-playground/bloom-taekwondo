@@ -110,20 +110,35 @@ class SceneGeometry {
         return this.mesh(parent, new T.LatheGeometry(points, 16), color, 0, 0, 0, true);
     }
     head(parent, skin, team) {
-        const hair = 0x192039;
         parent.name = 'head';
-        this.ball(parent, 0.164, skin, 0.014, 0, 0).scale.set(1, 1.04, 0.98);
-        this.ball(parent, 0.18, hair, -0.027, 0.078, 0).scale.set(0.99, 0.83, 1);
+        this.ball(parent, 0.192, skin, 0.012, 0.009, 0).scale.set(1, 0.92, 1);
+        // A single rounded cap, with the team band following the crown.
+        this.profile(parent, 0x192039, [
+            [-0.036, 0.145],
+            [-0.012, 0.195],
+            [0.03, 0.211],
+            [0.085, 0.213],
+            [0.126, 0.201],
+            [0.169, 0.177],
+            [0.205, 0.137],
+            [0.231, 0.085],
+            [0.243, 0.038],
+            [0.246, 0],
+        ]).position.x = -0.012;
         this.profile(parent, team, [
-            [0.055, 0.152],
-            [0.061, 0.19],
-            [0.105, 0.19],
-            [0.111, 0.161],
-        ]).position.x = -0.022;
+            [0.057, 0.209],
+            [0.064, 0.222],
+            [0.078, 0.225],
+            [0.109, 0.218],
+            [0.12, 0.207],
+            [0.121, 0.199],
+        ]).position.x = -0.012;
         for (const side of [-1, 1]) {
-            this.ball(parent, 0.04, 0xf19868, -0.024, -0.015, side * 0.149).scale.set(0.87, 1.12, 0.6);
-            this.ball(parent, 0.072, 0xffffff, 0.145, 0.01, side * 0.096);
-            this.ball(parent, 0.033, 0x10152a, 0.19, 0.019, side * 0.137);
+            this.ball(parent, 0.049, skin, -0.027, -0.029, side * 0.18).scale.set(1, 1.05, 0.72);
+            this.ball(parent, 0.083, 0xfffaf1, 0.177, 0.007, side * 0.081).scale.y = 1.06;
+            const pupil = this.ball(parent, 0.023, 0x11182e);
+            pupil.scale.y = 1.1;
+            pupil.userData.eyeSide = side;
         }
     }
     // Stamped plate: a 2D silhouette extruded along +Z, then turned to face
@@ -268,6 +283,21 @@ export class DojangScene {
     #ray;
     #focus;
     #cameraOffset;
+    #gaze = new T.Vector3();
+    #inverseHead = new T.Quaternion();
+    #look(head) {
+        // Keep both pupils parallel, biased slightly toward the side camera for readability.
+        const gaze = this.#gaze
+            .copy(this.#cameraOffset)
+            .normalize()
+            .applyQuaternion(this.#inverseHead.copy(head.quaternion).invert())
+            .multiplyScalar(0.68);
+        gaze.x += 1;
+        gaze.setLength(0.077);
+        for (const { position, userData } of head.children) {
+            if (userData.eyeSide) position.set(0.177 + gaze.x, 0.007 + gaze.y, 0.081 * userData.eyeSide + gaze.z);
+        }
+    }
     #aspect = 1;
     #cameraHeight = 0;
     constructor(canvas) {
@@ -559,6 +589,8 @@ export class DojangScene {
                 p.quaternion.copy(red.parts[i][1]);
             }
         });
+        this.#look(this.#parts[2]);
+        if (opponent) this.#look(this.#opponent[2]);
         this.#uniforms[0].geometry.pose(this.#parts);
         this.#uniforms[1].visible = !!opponent;
         if (opponent) this.#uniforms[1].geometry.pose(this.#opponent);
