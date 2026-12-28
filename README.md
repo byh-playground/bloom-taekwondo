@@ -12,7 +12,9 @@
 
 ## 실행과 배포
 
-Node 24에서 npm ci 후 npm run build를 실행한다. portable.html은 파일로 직접 열 수 있다. 루트 index.html은 빌드 입력이다. Pages는 GameKit 공통 빌드와 로더를 거쳐 site에 생성된 파일만 검증 후 게시한다. npm test는 물리 회귀를 검사한다. npx playwright install chromium 후 npm run test:browser로 site의 로딩 실패, 재시도, 데스크톱 및 터치 조작을 검사한다.
+[게임 페이지](https://byh-playground.github.io/bloom-taekwondo/)에서 설치를 지원하는 브라우저는 첫 화면에 **게임 설치** 버튼을 표시한다. iPhone에서는 Safari 공유 메뉴에서 **홈 화면에 추가**를 선택한다. 처음에는 인터넷에 연결한 채 게임을 열어 로딩을 마친다. 오프라인에서는 자유 연습과 AI 겨루기를 할 수 있고 온라인 1대1은 다시 연결하면 사용할 수 있다.
+
+Node 24에서 npm ci 후 npm run build를 실행한다. 앱 아이콘과 공유 썸네일은 assets의 PNG 원본에서 GameKit으로 생성한다. 빌드에는 Chrome 또는 Playwright Chromium이 필요하다. Chrome이 없으면 npx playwright install chromium을 먼저 실행한다. 브라우저 경로를 직접 지정하려면 CHROMIUM_EXECUTABLE_PATH를 설정한다. portable.html은 파일로 직접 열 수 있다. 루트 index.html은 빌드 입력이다. Pages는 GameKit 공통 빌드와 로더를 거쳐 site에 생성된 파일만 검증 후 게시한다. npm test는 물리 회귀를 검사한다. npx playwright install chromium 후 npm run test:browser로 site의 로딩 실패, 재시도, 데스크톱 및 터치 조작을 검사한다.
 
 ## 모델 재생성
 

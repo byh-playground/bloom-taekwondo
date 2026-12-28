@@ -19,7 +19,9 @@
         "simulation-host.js": "3612e936976a9e49d3efefca4659e1fb22c4c558e23b6ccc4004c59f67b23f1b",
         "simulation-host-worker.js": "3c02962c933f83d21c74cb93a35757b6e3c1b9f2da65604569458e2ce60668d3",
         "input.js": "bed90f7e7a38e9bbdfcfad8f51fa78bac36a517b3ccbf36c206713265b4cc7c2",
-        "simloop.js": "23cfcb095301015c6237a753bedebb24fbba159dcda258b11ec3f0b88258e285"
+        "simloop.js": "23cfcb095301015c6237a753bedebb24fbba159dcda258b11ec3f0b88258e285",
+        "pwa.js": "02a6dfc400fcdae847b6e5dfc0ec19ecbe8144ecf77ecfe15f20981310693022",
+        "pwa-build.mjs": "d9d8ac0cf89eb8d977e74eb105af270b814b1e9f204c6a90d8d52eb7b99917ff"
     },
     "trainerSource": "8c3f14210b0dc86134c4af61e304f4a4800a7421",
     "tag": "v0.82.0"

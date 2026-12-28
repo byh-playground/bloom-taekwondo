@@ -451,6 +451,35 @@
                 color: #fff8df;
                 border: 1px solid #fff3;
             }
+            #install-game {
+                position: absolute;
+                top: max(12px, env(safe-area-inset-top));
+                right: max(12px, env(safe-area-inset-right));
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                width: auto;
+                height: 44px;
+                padding: 0 13px;
+                border-radius: 14px;
+                background: #16253ae6;
+                border: 1px solid #ffffff40;
+                font-size: 14px;
+            }
+            #install-game svg {
+                width: 18px;
+                height: 18px;
+                color: #ffca58;
+            }
+            @media (max-width: 400px) {
+                #install-game {
+                    width: 44px;
+                    padding: 0;
+                }
+                #install-game span {
+                    display: none;
+                }
+            }
             #version {
                 color: #c9d5e5;
                 font-size: 11px;
@@ -958,6 +987,10 @@
     <body data-screen="main">
         <canvas aria-label="태권도 도장" tabindex="-1"></canvas>
         <main id="main-menu">
+            <button id="install-game" type="button" hidden aria-label="게임 설치" title="게임 설치">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg>
+                <span>게임 설치</span>
+            </button>
             <div class="title-art">
                 <div class="title-wordmark">BLOOM</div>
                 <h1>태권도</h1>

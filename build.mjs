@@ -1,3 +1,6 @@
+import { buildPwa } from './sdk/pwa-build.mjs';
+import { chromium } from 'playwright';
+import { existsSync } from 'node:fs';
 import { build } from 'esbuild';
 import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -54,7 +57,57 @@ const outDir = 'site';
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir);
 await writeFile('site/entry.js', main);
-await writeFile('site/index.html', html.replace('./src/dojang/dojo.js', './entry.js'));
+// GameKit's browser loader owns hashed script URLs. Generate only the PWA
+// shell here, then restore the module entry for stageBrowserRelease.
+const shell = html
+    .replace('<head>', '<head>\n<!-- bloom-pwa:start -->\n<!-- bloom-pwa:end -->')
+    .replace(/<script type="module".*?<\/script>/s, '<!-- game-entry -->');
+await writeFile('site/index.html', shell);
+async function artwork(name, width, height) {
+    const png = await readFile('assets/' + name + '.png', 'base64');
+    const file = 'site/' + name + '.svg';
+    await writeFile(
+        file,
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"><image width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" href="data:image/png;base64,${png}"/></svg>`,
+    );
+    return file;
+}
+const icon = await artwork('icon', 512, 512);
+const share = await artwork('share', 1200, 630);
+const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH;
+await buildPwa({
+    chromium: {
+        launch: () =>
+            chromium.launch(
+                executablePath
+                    ? { executablePath }
+                    : existsSync(chromium.executablePath())
+                      ? {}
+                      : { channel: 'chrome' },
+            ),
+    },
+    name: 'BLOOM 태권도',
+    shortName: '태권도',
+    lang: 'ko',
+    description: '청과 홍의 3D 태권도 겨루기. 샌드백으로 발차기를 익히고 AI 또는 온라인 상대와 대결하세요.',
+    icon,
+    maskableIcon: icon,
+    share,
+    themeColor: '#16253a',
+    backgroundColor: '#16253a',
+    siteUrl: 'https://byh-playground.github.io/bloom-taekwondo/',
+    scope: './',
+    startUrl: './',
+    html: 'site/index.html',
+    out: outDir,
+    check: false,
+});
+await Promise.all([rm(icon), rm(share)]);
+const page = await readFile('site/index.html', 'utf8');
+await writeFile(
+    'site/index.html',
+    page.replace('<!-- game-entry -->', '<script type="module" src="./entry.js"></script>'),
+);
 await stageBrowserRelease({ outDir });
 await rm('site/entry.js');
 await verifyBrowserRelease({ outDir });

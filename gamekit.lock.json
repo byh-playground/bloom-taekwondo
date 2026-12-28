@@ -16,6 +16,8 @@
         "simulation-host": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/simulation-host.js",
         "simulation-host-worker": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/simulation-host-worker.js",
         "input": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/input.js",
-        "simloop": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/simloop.js"
+        "simloop": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/simloop.js",
+        "pwa": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/pwa.js",
+        "pwa-build": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/pwa-build.mjs"
     }
 }
