@@ -1,3 +1,4 @@
+import { TourOpening } from '../opening/playback.js';
 import { createSave, localStorageAdapter } from '../../sdk/save.js';
 
 // Enrollment is derived from the existing cleared-stage record.
@@ -63,9 +64,14 @@ export class DojangTour {
     #page;
     #buttons;
     #generation = 0;
+    #opening;
+    #seen = false;
+    #hasWebGL;
     constructor(id, start, home) {
         this.#id = id;
         this.#panel = id('tour');
+        this.#opening = new TourOpening(id('tour-film'));
+        this.#hasWebGL = document.querySelector('canvas').dataset.renderer === 'webgl2';
         id('tour-close').onclick = home;
         this.#panel.oncancel = (e) => {
             e.preventDefault();
@@ -80,12 +86,11 @@ export class DojangTour {
             return button;
         });
         id('tour-action').onclick = () => {
-            if (this.#page === 'opening') this.#visit(Math.min(3, this.#cleared));
-            else if (this.#page === 'ending') this.#visit(0);
+            if (this.#page === 'ending') this.#visit(0);
             else if (this.#page === 'visit') start(this.#selected);
         };
-        id('tour-recap').onclick = () => this.#story('opening');
-        id('tour-photo').onclick = () => this.#story('ending');
+        id('tour-recap').onclick = () => this.#playOpening(this.#selected);
+        id('tour-photo').onclick = () => this.#ending();
         this.#ready = this.#load();
     }
     async #load() {
@@ -102,6 +107,7 @@ export class DojangTour {
             });
             await this.#save.load();
             this.#cleared = this.#save.data.cleared;
+            this.#seen = this.#save.data.openingSeen === true || this.#cleared > 0;
         } catch {
             this.#unavailable();
         }
@@ -126,9 +132,12 @@ export class DojangTour {
         await this.#ready;
         if (generation !== this.#generation) return;
         if (this.unlocked(next)) this.#visit(next);
-        else if (this.#cleared === 4) this.#story('ending');
+        else if (this.#cleared === 4) this.#ending();
         else if (this.#cleared) this.#visit(this.#cleared);
-        else this.#story('opening');
+        else if (!this.#seen && this.#hasWebGL && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            this.#playOpening(0);
+            return;
+        } else this.#visit(0);
         this.#panel.showModal();
         this.#id('tour-action').focus({ preventScroll: true });
     }
@@ -136,34 +145,40 @@ export class DojangTour {
         this.#page = page;
         this.#panel.dataset.page = page;
         this.#id('tour-tag').textContent = tag;
-        this.#id('tour-roster').textContent = '관원 ' + (page === 'opening' ? STARTING_MEMBERS : this.members) + '명';
+        this.#id('tour-roster').textContent = '관원 ' + this.members + '명';
         this.#id('tour-title').textContent = title;
         this.#id('tour-copy').textContent = copy;
         this.#id('tour-action').textContent = action;
-        this.#id('tour-recap').hidden = page !== 'visit';
+        this.#id('tour-recap').hidden = page !== 'visit' || !this.#hasWebGL;
         this.#id('tour-photo').hidden = page !== 'visit' || this.#cleared < 4;
         this.#id('tour-card').scrollTop = 0;
         if (this.#panel.open && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
             this.#id('tour-art').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 270 });
         }
     }
-    #story(page) {
-        if (page === 'opening')
-            this.#show(
-                page,
-                '도장깨기   /   블룸태권도',
-                '우리 도장 망하게 생겼다',
-                '폐업 직전인 블룸태권도. 남은 관원은 나 하나. 관장님이 짐을 싸다 말고 도전장을 내밀었다.\n\n“세 군데 깨면 천하태권도랑 생방송이야. 이기면 우리 도장 이름 좀 말해.”\n“지면요?”\n“딴 데 다닌다고 해.”',
-                this.#cleared ? '도전장 보기' : '해뜰관으로',
-            );
-        else
-            this.#show(
-                page,
-                '생방송 다음 날',
-                '신발장이 모자란다',
-                '“블룸태권도입니다!”\n30초 중에 딱 2초 썼다.\n\n“관장님, 이제 도장 안 접어요?”\n“어. 저기 의자 좀 접어 봐. 애들 발 찰 자리가 없어.”',
-                '다시 겨루기',
-            );
+    #playOpening(index) {
+        this.#page = 'opening';
+        this.#panel.dataset.page = 'opening';
+        this.#id('tour-title').textContent = '도장깨기 오프닝';
+        if (!this.#panel.open) this.#panel.showModal();
+        this.#opening.play((watched) => {
+            if (!watched) this.#hasWebGL = false;
+            if (watched && !this.#seen) {
+                this.#seen = true;
+                this.#persist(this.#cleared);
+            }
+            this.#visit(index);
+            this.#id('tour-action').focus({ preventScroll: true });
+        });
+    }
+    #ending() {
+        this.#show(
+            'ending',
+            '생방송 다음 날',
+            '신발장이 모자란다',
+            '“블룸태권도입니다!”\n30초 중에 딱 2초 썼다.\n\n“관장님, 이제 도장 안 접어요?”\n“어. 저기 의자 좀 접어 봐. 애들 발 찰 자리가 없어.”',
+            '다시 겨루기',
+        );
     }
     #visit(index) {
         if (!this.unlocked(index)) return;
@@ -192,6 +207,7 @@ export class DojangTour {
     }
     enter(stage) {
         this.#generation++;
+        this.#opening.stop();
         this.#panel.close();
         const rival = RIVALS[stage];
         this.#id('tour-result').hidden = true;
@@ -234,6 +250,7 @@ export class DojangTour {
         const recruitment = this.#id('tour-recruitment');
         recruitment.textContent = '';
         if (won && this.#cleared === stage) {
+            this.#seen = true;
             recruitment.textContent = '블룸태권도   ·   관원 ' + this.members + '명 → ' + rival.members + '명';
             this.#cleared = stage + 1;
             this.#menu();
@@ -244,6 +261,7 @@ export class DojangTour {
         if (!this.#save) return;
         const advance = (draft) => {
             draft.cleared = Math.max(draft.cleared, cleared);
+            draft.openingSeen = true;
         };
         try {
             try {

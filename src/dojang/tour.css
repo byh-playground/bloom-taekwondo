@@ -48,7 +48,7 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: center / cover no-repeat url('../../assets/tour/opening.png');
+    background: center / cover no-repeat;
 }
 #tour[data-page='ending'] #tour-art {
     background-image: url('../../assets/tour/ending.png');
@@ -532,8 +532,34 @@
 #tour-recruitment:empty {
     display: none;
 }
-#tour[data-page='opening'] #tour-title {
-    font-size: clamp(24px, 3.1vw, 36px);
+#tour[data-page='opening'] {
+    width: 100vw;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    background: #080d17;
+}
+#tour[data-page='opening'] :is(#tour-card, #tour-close) {
+    display: none;
+}
+#tour-film {
+    display: grid;
+    place-items: center;
+    background: #080d17;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    box-shadow: none;
+    border-radius: 0;
+}
+#tour-film:focus-visible {
+    outline: none;
+}
+#tour-film canvas {
+    width: min(100vw, 177.77778dvh);
+    height: auto;
+    aspect-ratio: 16/9;
+    pointer-events: none;
 }
 @media (max-width: 640px) {
     #tour-progress {

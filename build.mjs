@@ -54,7 +54,7 @@ async function tourStyles() {
     const browser = await launchBrowser();
     try {
         const page = await browser.newPage();
-        for (const name of ['opening', 'rivals', 'ending']) {
+        for (const name of ['rivals', 'ending']) {
             const png = await readFile('assets/tour/' + name + '.png', 'base64');
             const webp = await page.evaluate(async (source) => {
                 const image = new globalThis.Image();

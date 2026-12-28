@@ -1,0 +1,35 @@
+import { openingTimeline } from './playback.js';
+import { OpeningFilm } from './film.js';
+
+const canvas = document.querySelector('canvas');
+const film = new OpeningFilm(canvas);
+const scenario = openingTimeline(film, { loop: true });
+film.warm();
+const params = new URLSearchParams(location.search);
+if (params.has('frame')) {
+    window.drawOpening = (seconds) => {
+        film.paint(seconds);
+        return film.statistics;
+    };
+    film.paint(Number(params.get('frame')));
+} else {
+    const start = () => {
+        scenario.restart();
+    };
+    scenario.play();
+    document.addEventListener('pointerdown', start);
+    document.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+            e.preventDefault();
+            if (scenario.state === 'playing') scenario.pause();
+            else scenario.play();
+        } else if (e.code === 'Enter') start();
+    });
+    let resumeOnShow = false;
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            resumeOnShow = scenario.state === 'playing';
+            if (resumeOnShow) scenario.pause();
+        } else if (resumeOnShow && scenario.state === 'paused') scenario.play();
+    });
+}

@@ -12,8 +12,8 @@ try {
     const url = process.env.SITE || pathToFileURL('portable.html').href;
     await page.goto(url);
     await page.tap('#tour-start');
-    await page.waitForSelector('#tour[open][data-page="opening"]');
-    await page.tap('#tour-action');
+    await page.waitForSelector('#tour[open][data-page="visit"]');
+    assert.equal(await page.locator('#tour-film').isVisible(), false);
     assert.equal(await page.innerText('#tour-title'), '민재');
     assert.equal(await page.innerText('#tour-roster'), '관원 1명');
     assert.equal(await page.locator('#tour-stamps button:disabled').count(), 3);
@@ -60,4 +60,45 @@ try {
     console.log('Tour invitation, locked stages, restart, quick match isolation and saved final passed.');
 } finally {
     await browser.close();
+}
+
+// A real WebGL film uses its own canvas. A skip must not leak into a live attack.
+const filmBrowser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
+    args: ['--enable-unsafe-swiftshader'],
+});
+try {
+    const page = await filmBrowser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(process.env.SITE || pathToFileURL('portable.html').href);
+    const visit = '#tour[open][data-page="visit"]';
+    const film = '#tour-film canvas[data-renderer="webgl2"]';
+    await page.tap('#tour-start');
+    await page.waitForSelector(film);
+    assert.equal(await page.locator('body > canvas').getAttribute('data-player-health'), null);
+    const frame = await page.locator(film).boundingBox();
+    assert.ok(Math.abs(frame.width / frame.height - 16 / 9) < 0.01);
+    await page.tap('#tour-film');
+    await page.waitForSelector(visit);
+    assert.equal(await page.locator('canvas').count(), 1);
+    assert.equal(await page.innerText('#tour-title'), '민재');
+    await page.reload();
+    await page.waitForSelector(visit);
+    await page.tap('#tour-recap');
+    await page.waitForSelector(film);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(visit);
+    await page.tap('#tour-action');
+    await page.waitForSelector('canvas[data-player-health="100"][data-last-id="0"]');
+    assert.deepEqual(errors, []);
+    await page.close();
+    const reduced = await filmBrowser.newPage({ reducedMotion: 'reduce' });
+    await reduced.goto(process.env.SITE || pathToFileURL('portable.html').href);
+    await reduced.click('#tour-start');
+    await reduced.waitForSelector(visit);
+    assert.equal(await reduced.locator('#tour-film canvas').count(), 0);
+    console.log('WebGL opening, skip, first-visit persistence, recap and reduced motion passed.');
+} finally {
+    await filmBrowser.close();
 }
