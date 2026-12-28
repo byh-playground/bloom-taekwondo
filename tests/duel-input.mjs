@@ -13,20 +13,134 @@ const captured = [],
     box = new DuelMailbox((v) => captured.push(v));
 box.accept({ x: 1, z: 0 }, 10);
 for (let i = 0; i < 100; i++) box.accept({ x: 1, z: 0 }, 10 + i);
-box.accept({ x: 0, z: 0, attack: edge('heavy', 0) }, 120);
-box.accept({ x: -1, z: 0, attack: edge('light', 0) }, 130);
 assert.equal(captured.length, 1);
-box.ack(150);
+assert.equal(captured[0].lane, 'state');
+// Worker can have consumed held movement while its main-thread ACK is delayed.
+// Discrete input must reach that available Worker immediately, not at t=150.
+box.accept({ x: 0, z: 0, attack: edge('heavy', 0) }, 120);
 assert.equal(captured.length, 2);
-assert.equal(captured[1].attack.kind, 'light');
-assert.equal(captured[1].x, -1);
+assert.equal(captured[1].lane, 'edge');
+assert.ok(captured[1].attack.age < 0.001);
+box.accept({ x: -1, z: 0, attack: edge('light', 0) }, 130);
+assert.equal(captured.length, 2, 'only one edge may be in flight');
+box.ack('state', 150);
+assert.equal(captured[2].lane, 'state');
+assert.equal(captured[2].x, -1);
+box.ack('edge', 150);
+assert.equal(captured[3].lane, 'edge');
+assert.equal(captured[3].attack.kind, 'light');
+assert.equal(captured[3].x, -1);
+assert.ok(Math.abs(captured[3].attack.age - 0.02) < 1e-9);
 box.accept({ x: 0, z: 0, jump: true, attack: edge('heavy', 0) }, 155);
-box.ack(380);
-assert.equal(captured[2].attack, null);
-assert.equal(captured[2].jump, false);
-box.ack(390);
-assert.equal(captured.length, 3);
+box.ack('state', 380);
+assert.equal(captured[4].lane, 'state');
+assert.equal(captured[4].attack, null);
+assert.equal(captured[4].jump, false);
+box.ack('edge', 390);
+box.ack('state', 390);
+assert.equal(captured.length, 5, 'expired edge/jump may not reappear on either acknowledgement');
+
+const clearing = [],
+    clearBox = new DuelMailbox((c) => clearing.push(c));
+clearBox.accept({ x: 0, z: 0, attack: edge('heavy', 0) }, 0);
+clearBox.accept({ x: 0, z: 0, attack: edge('light', 0) }, 1);
+clearBox.accept({ x: 0, z: 0, clearAttack: true }, 2);
+clearBox.ack('edge', 3);
+assert.equal(clearing[1].clearAttack, true);
+assert.equal(clearing[1].attack, null);
+clearBox.accept({ x: 0, z: 0, jump: true, attack: edge('heavy', 0) }, 4);
+clearBox.ack('edge', 5);
+assert.equal(clearing[2].attack.kind, 'heavy');
+assert.equal(clearing[2].clearAttack, false);
+assert.equal(clearing[2].jump, true);
+assert.ok(Math.abs(clearing[2].jumpAge - 0.001) < 1e-9);
+clearBox.ack('edge', 5);
+assert.equal(clearing.length, 3);
 await READY;
+// A movement message was processed immediately by the Worker, but its ACK
+// reaches Main 170ms later. The attack itself is fresh at t+10ms. Exercise
+// the real two-player rollback/physical game for both canonical roles.
+for (const local of [0, 1]) {
+    let clock = 0;
+    const queue = [],
+        receivers = [];
+    const pair = [0, 1].map(
+        (i) =>
+            new PhysicalDuelSession({
+                id: 'delayed-state-ack-' + local,
+                seat: i ? 'b' : 'a',
+                clock: () => clock,
+                transport: {
+                    send(bytes) {
+                        queue.push([1 - i, bytes.slice()]);
+                        return true;
+                    },
+                    subscribe(f) {
+                        receivers[i] = f;
+                        return () => {};
+                    },
+                },
+            }),
+    );
+    function deliver() {
+        while (queue.length) {
+            const [i, bytes] = queue.shift();
+            receivers[i]?.(bytes);
+        }
+        for (const p of pair) p.poll();
+    }
+    function advance() {
+        deliver();
+        for (const p of pair) p.advance(clock);
+        deliver();
+        clock += 50;
+    }
+    try {
+        for (let i = 0; i < 5; i++) advance();
+        assert.ok(pair.every((p) => p.session.ready));
+        const start = clock,
+            sent = [],
+            mailbox = new DuelMailbox((c) => {
+                sent.push(c);
+                // Actual input stage consumes the posted message at once.
+                pair[local].input(c, clock);
+            }),
+            view = DuelPerspective.view(pair[local].adapter.frame, local === 1),
+            target = view.opponent.parts[1][0];
+        mailbox.accept({ x: 0.18, z: 0 }, clock);
+        assert.equal(sent[0].lane, 'state');
+        clock += 10;
+        mailbox.accept(
+            DuelPerspective.command({ x: 0, z: 0, attack: { kind: 'light', target, age: 0 } }, local === 1),
+            clock,
+        );
+        assert.equal(sent[1].lane, 'edge');
+        assert.ok(sent[1].attack.age < 0.001);
+        mailbox.ack('edge', clock);
+        clock = start + 50;
+        advance();
+        const own = (frame) => (local ? frame.opponent : frame);
+        assert.ok(
+            pair.every((p) => own(p.adapter.frame).last?.id === 1),
+            'fresh edge starts real kick before movement ACK',
+        );
+        while (clock < start + 170) advance();
+        mailbox.ack('state', clock);
+        for (let i = 0; i < 20; i++) advance();
+        assert.ok(
+            pair.every((p) => own(p.adapter.frame).last?.id === 1),
+            'no stale or extra kick after ACK',
+        );
+        assert.deepEqual(pair[0].adapter.frame, pair[1].adapter.frame);
+        assert.equal(pair[0].session.getStateHash(), pair[1].session.getStateHash());
+        const health = local ? pair[0].adapter.frame.match.playerHealth : pair[0].adapter.frame.match.opponentHealth;
+        assert.ok(health < 100, 'actual opponent damage in both canonical roles');
+        console.log('Delayed movement ACK physical witness', { local, health, sent: sent.map((c) => c.lane) });
+    } finally {
+        pair.forEach((p) => p.close());
+    }
+}
+
 let now = 0;
 const pending = [],
     listeners = [];

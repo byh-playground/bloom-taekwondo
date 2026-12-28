@@ -4,6 +4,19 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 const site = 'https://byh-playground.github.io/bloom-taekwondo/';
 const quick = process.env.QUICK === '1';
+const androidRole = process.env.DUEL_ANDROID_ROLE;
+const firstFrameOnly = process.env.DUEL_FIRST_FRAME === '1';
+const ackWitness = process.env.DUEL_STATE_ACK_WITNESS === '1';
+const ackKind = process.env.DUEL_ACK_KIND ?? 'light';
+assert.ok(['light', 'heavy'].includes(ackKind));
+assert.ok(
+    !ackWitness || (androidRole && !firstFrameOnly),
+    'DUEL_STATE_ACK_WITNESS requires DUEL_ANDROID_ROLE and no first-frame hold',
+);
+assert.ok(!firstFrameOnly || androidRole, 'DUEL_FIRST_FRAME requires DUEL_ANDROID_ROLE');
+assert.ok(!androidRole || ['host', 'guest'].includes(androidRole), 'DUEL_ANDROID_ROLE must be host or guest');
+const androidViewport =
+    process.env.DUEL_ANDROID_LANDSCAPE === '1' ? { width: 915, height: 412 } : { width: 412, height: 915 };
 const browser = await chromium.launch({
     channel: process.env.CHROMIUM_EXECUTABLE_PATH ? undefined : 'chrome',
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
@@ -15,14 +28,27 @@ const browser = await chromium.launch({
         '--disable-backgrounding-occluded-windows',
     ],
 });
-const deadline = quick ? setTimeout(() => browser.close().catch(() => {}), 37000) : null;
-try {
+const deadline = quick ? setTimeout(() => browser.close().catch(() => {}), androidRole ? 55000 : 37000) : null;
+async function run() {
     const errors = [];
+    const assigned = new Map();
     const pages = await Promise.all(
         [false, true].map(async (mobile) => {
             const c = await browser.newContext({
                 hasTouch: mobile,
-                viewport: mobile ? { width: 390, height: 844 } : { width: 1000, height: 700 },
+                ...(mobile && androidRole
+                    ? {
+                          isMobile: true,
+                          deviceScaleFactor: 2.625,
+                          userAgent:
+                              'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+                      }
+                    : {}),
+                viewport: mobile
+                    ? androidRole
+                        ? androidViewport
+                        : { width: 390, height: 844 }
+                    : { width: 1000, height: 700 },
             });
             if (process.env.CANDIDATE)
                 await c.route(site + '**', async (r) => {
@@ -37,7 +63,67 @@ try {
                     });
                 });
             await c.addInitScript(
-                ({ delay }) => {
+                ({ delay, holdFirst, observeAck }) => {
+                    if (observeAck) {
+                        // Hold only the delivery of an already-received movement
+                        // ACK to Main. The real Worker remains available for the
+                        // user's next actual touch and all physics/RTC traffic.
+                        const NativeWorker = window.Worker;
+                        const record = (event) => window.__duelAckTrace.push({ ...event, at: performance.now() });
+                        window.__duelAckTrace = [];
+                        let armed = false;
+                        window.__armDuelAck = () => {
+                            window.__duelAckTrace.length = 0;
+                            armed = true;
+                        };
+                        window.Worker = class extends NativeWorker {
+                            #commands = [];
+                            postMessage(data, ...rest) {
+                                if (data.command) {
+                                    const c = data.command;
+                                    const lane = c.lane ?? (c.attack || c.clearAttack || c.jump ? 'edge' : 'state');
+                                    this.#commands.push(lane);
+                                    record({ type: 'post', lane, kind: c.attack?.kind, age: c.attack?.age });
+                                }
+                                return super.postMessage(data, ...rest);
+                            }
+                            set onmessage(handler) {
+                                super.onmessage = (event) => {
+                                    if (event.data.inputAck) {
+                                        const lane = this.#commands.shift();
+                                        if (lane === 'state' && armed) {
+                                            armed = false;
+                                            record({ type: 'worker-ack-held', lane });
+                                            setTimeout(() => {
+                                                record({ type: 'main-ack-delivered', lane });
+                                                handler.call(this, event);
+                                            }, 240);
+                                            return;
+                                        }
+                                        record({ type: 'worker-ack', lane });
+                                    }
+                                    handler.call(this, event);
+                                };
+                            }
+                            get onmessage() {
+                                return super.onmessage;
+                            }
+                        };
+                    }
+                    if (holdFirst) {
+                        const nativeRaf = window.requestAnimationFrame.bind(window);
+                        let held = true;
+                        const callbacks = [];
+                        window.requestAnimationFrame = (callback) =>
+                            nativeRaf((now) => {
+                                if (held && document.body?.dataset.seat) callbacks.push(callback);
+                                else callback(now);
+                            });
+                        window.__releaseFirstDuelFrame = () => {
+                            held = false;
+                            for (const callback of callbacks.splice(0)) nativeRaf(callback);
+                        };
+                    }
                     if (delay > 0) {
                         const send = RTCDataChannel.prototype.send;
                         RTCDataChannel.prototype.send = function (data) {
@@ -61,9 +147,25 @@ try {
                         }
                     };
                 },
-                { delay: Number(process.env.DUEL_ONEWAY_MS ?? 0) },
+                {
+                    delay: Number(process.env.DUEL_ONEWAY_MS ?? 0),
+                    holdFirst: mobile && firstFrameOnly,
+                    observeAck: mobile && ackWitness,
+                },
             );
             const p = await c.newPage();
+            p.on('websocket', (ws) => {
+                if (!ws.url().includes('bloom-matchmaking.byh-playground.workers.dev/matchmaking')) return;
+                ws.on('framereceived', ({ payload }) => {
+                    if (typeof payload !== 'string') return;
+                    try {
+                        const event = JSON.parse(payload);
+                        if (event.type === 'matched') assigned.set(p, event.matchId);
+                    } catch {
+                        /* not a matchmaking assignment */
+                    }
+                });
+            });
             p.on('pageerror', (e) => {
                 errors.push(e.message);
                 console.log('page-error', e.message);
@@ -81,7 +183,14 @@ try {
     await desktop.waitForFunction(() => !document.querySelector('#online-cancel').hidden);
     await desktop.locator('#online-cancel').click();
     assert.equal(await desktop.locator('#online-start').isEnabled(), true);
-    await Promise.all([desktop.locator('#online-start').click(), touch.locator('#online-start').tap()]);
+    if (androidRole) {
+        const first = androidRole === 'host' ? touch : desktop;
+        const second = androidRole === 'host' ? desktop : touch;
+        assigned.clear();
+        await first.locator('#online-start')[first === touch ? 'tap' : 'click']();
+        await first.waitForFunction(() => document.querySelector('#online-status').textContent.includes('기다리는'));
+        await second.locator('#online-start')[second === touch ? 'tap' : 'click']();
+    } else await Promise.all([desktop.locator('#online-start').click(), touch.locator('#online-start').tap()]);
     try {
         await Promise.all(
             pages.map((p) =>
@@ -98,8 +207,130 @@ try {
     const snap = (p) => p.locator('canvas').evaluate((c) => ({ ...c.dataset }));
     const seats = await Promise.all(pages.map((p) => p.locator('body').getAttribute('data-seat')));
     assert.deepEqual([...seats].sort(), ['blue', 'red']);
+    if (androidRole) {
+        assert.equal(seats[1], androidRole === 'host' ? 'blue' : 'red');
+        assert.ok(
+            assigned.get(desktop) && assigned.get(desktop) === assigned.get(touch),
+            'only the two test participants are matched',
+        );
+    }
+    if (firstFrameOnly) {
+        const before = await snap(touch);
+        const button = await touch.locator('#attack-heavy').boundingBox();
+        assert.ok(button);
+        await touch.touchscreen.tap(button.x + button.width / 2, button.y + button.height / 2);
+        let started = false;
+        try {
+            await touch.waitForFunction(
+                (id) => +document.querySelector('canvas').dataset.lastId === id + 1,
+                +(before.lastId || 0),
+                { timeout: 2500, polling: 25 },
+            );
+            started = true;
+        } catch {
+            /* reported as an explicit acceptance failure below */
+        }
+        const after = await snap(touch);
+        console.log('First presented-frame touch before next RAF', {
+            seat: seats[1],
+            before: before.presentedClock,
+            lastId: after.lastId,
+            phase: after.phase,
+            started,
+        });
+        await touch.evaluate(() => window.__releaseFirstDuelFrame());
+        assert.ok(
+            before.presentedClock !== undefined && started,
+            'first visible fighting screen must accept one genuine touch without waiting for RAF',
+        );
+        assert.equal(after.lastKind, 'heavy');
+        assert.deepEqual(errors, []);
+        return;
+    }
     await Promise.all(pages.map((p) => p.waitForSelector('canvas[data-player-screen-x][data-presented-clock]')));
     const starts = await Promise.all(pages.map(snap));
+    if (ackWitness) {
+        const pad = await touch.locator('#stick').boundingBox();
+        assert.ok(pad);
+        const cdp = await touch.context().newCDPSession(touch);
+        const stick = { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2, id: 1 };
+        await touch.evaluate(() => window.__armDuelAck());
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick] });
+        stick.x += pad.width * 0.08;
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [stick] });
+        await touch.waitForFunction(() => window.__duelAckTrace.some((e) => e.type === 'worker-ack-held'), null, {
+            polling: 10,
+        });
+        const before = await snap(touch);
+        const heavyButton = await touch.locator('#attack-heavy').boundingBox();
+        assert.ok(heavyButton);
+        const target =
+            ackKind === 'heavy'
+                ? { x: heavyButton.x + heavyButton.width / 2, y: heavyButton.y + heavyButton.height / 2, id: 2 }
+                : { x: +before.opponentX, y: +before.opponentY, id: 2 };
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick, target] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        let started = false;
+        try {
+            await touch.waitForFunction(
+                (id) => +document.querySelector('canvas').dataset.lastId === id + 1,
+                +(before.lastId || 0),
+                { timeout: 2500, polling: 25 },
+            );
+            started = true;
+        } catch {
+            /* explicit assertion below */
+        }
+        const trace = await touch.evaluate(() => window.__duelAckTrace);
+        const hold = trace.find((e) => e.type === 'worker-ack-held');
+        const delivered = trace.find((e) => e.type === 'main-ack-delivered');
+        const edge = trace.find((e) => e.type === 'post' && e.kind === ackKind);
+        console.log('Movement ACK scheduling witness', {
+            seat: seats[1],
+            kind: ackKind,
+            started,
+            hold,
+            edge,
+            delivered,
+            trace: trace.slice(0, 16),
+        });
+        assert.ok(
+            started && edge && edge.at < hold.at + 150,
+            'fresh touch reaches available Worker independently of held movement ACK',
+        );
+        await touch.waitForFunction(() => window.__duelAckTrace.some((e) => e.type === 'main-ack-delivered'), null, {
+            polling: 10,
+        });
+        assert.ok(
+            edge.at <
+                (await touch.evaluate(() => window.__duelAckTrace.find((e) => e.type === 'main-ack-delivered').at)),
+            'edge precedes unrelated acknowledgement callback',
+        );
+        assert.equal((await snap(touch)).lastKind, ackKind);
+        await touch.waitForFunction(
+            (hp) => +document.querySelector('canvas').dataset.opponentHealth < hp,
+            +before.opponentHealth,
+            { timeout: 2500, polling: 25 },
+        );
+        const scored = await snap(touch);
+        await desktop.waitForFunction(
+            (hp) => +document.querySelector('canvas').dataset.playerHealth === hp,
+            +scored.opponentHealth,
+            { timeout: 2500, polling: 25 },
+        );
+        const remote = await snap(desktop);
+        console.log('Real confirmed contact', {
+            kind: ackKind,
+            phase: scored.phase,
+            local: [scored.playerHealth, scored.opponentHealth],
+            remote: [remote.playerHealth, remote.opponentHealth],
+            ticks: [scored.netTick, scored.netConfirmed, remote.netTick, remote.netConfirmed],
+        });
+        await touch.waitForTimeout(850);
+        assert.equal(+(await snap(touch)).lastId, +before.lastId + 1, 'input release does not replay the edge');
+        assert.deepEqual(errors, []);
+        return;
+    }
     for (const start of starts) {
         assert.ok(+start.playerScreenX < +start.opponentX, 'own fighter begins on the left in both seats');
         assert.ok(+start.x < 0 && +start.opponentRootX > 0, 'local display coordinates use the same orientation');
@@ -154,7 +385,7 @@ try {
             : null;
     });
     console.log('ICE', metrics);
-    const scored = await Promise.all(pages.map(snap));
+    let scored = await Promise.all(pages.map(snap));
     console.log(
         'paired seats and score',
         seats,
@@ -214,12 +445,50 @@ try {
     const x = pad.x + pad.width / 2,
         y = pad.y + pad.height / 2;
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + pad.height * 0.3 }] });
+    await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x, y: y + pad.height * 0.3 }],
+    });
     await touch.waitForTimeout(350);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await touch.waitForFunction((z) => +document.querySelector('canvas').dataset.z > z + 0.04, z0);
     await desktop.waitForFunction((z) => +document.querySelector('canvas').dataset.opponentRootZ < z - 0.04, remoteZ0);
     console.log('desktop movement / touch stick seen by opponent');
+    if (androidRole) {
+        // A real non-primary touch while the joystick owns a primary pointer
+        // must be accepted on either canonical seat, not only a lone tap.
+        await touch.waitForFunction(() => {
+            const d = document.querySelector('canvas').dataset;
+            return d.phase === '0' && !d.recovery && d.matchPhase === 'fighting';
+        });
+        const heavyBefore = await snap(touch);
+        await touch.locator('#attack-heavy').tap();
+        await touch.waitForFunction(
+            (id) => +document.querySelector('canvas').dataset.lastId === id + 1,
+            +heavyBefore.lastId,
+        );
+        assert.equal((await snap(touch)).lastKind, 'heavy');
+        await touch.waitForFunction(() => {
+            const d = document.querySelector('canvas').dataset;
+            return d.phase === '0' && !d.recovery && d.matchPhase === 'fighting';
+        });
+        const before = await snap(touch);
+        const a = { x: +before.opponentX, y: +before.opponentY, id: 2 };
+        const stick = { x, y, id: 1 };
+        assert.equal(await touch.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, a), 'CANVAS');
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick, a] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await touch.waitForFunction(
+            (id) => +document.querySelector('canvas').dataset.lastId === id + 1,
+            +before.lastId,
+        );
+        assert.equal((await snap(touch)).lastKind, 'light');
+        await touch.waitForTimeout(850);
+        assert.equal(+(await snap(touch)).lastId, +before.lastId + 1, 'released touches cannot start extra attacks');
+        scored = await Promise.all(pages.map(snap));
+        console.log('Android emulation role/light/heavy/non-primary touch verified', seats[1], androidViewport);
+    }
     if (!quick) {
         await Promise.all(pages.map((p) => p.waitForSelector('canvas[data-match-phase="result"]', { timeout: 65000 })));
         const results = await Promise.all(pages.map(snap));
@@ -246,6 +515,9 @@ try {
     console.log(
         quick ? 'Paired perspective, confirmed score, desktop/touch motion passed' : 'cancel/rematch/disconnect passed',
     );
+}
+try {
+    await run();
 } finally {
     if (deadline) clearTimeout(deadline);
     await browser.close();

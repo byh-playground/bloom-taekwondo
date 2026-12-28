@@ -67,11 +67,16 @@ const online = new OnlineDuel(
         ID('mode-title').textContent = online.guest ? '온라인 · 홍' : '온라인 · 청';
     },
     (frame) => {
-        onlinePose.capture(frame, performance.now());
+        const now = performance.now();
+        const first = !onlinePose.presented;
+        onlinePose.capture(frame, now);
         CANVAS.dataset.netTick = frame.net.tick;
         CANVAS.dataset.netConfirmed = frame.net.confirmed;
         CANVAS.dataset.netRollbacks = frame.net.rollbacks;
         paintFrame(frame);
+        // Navigation, authority and the first aimable pose become available
+        // in the same task. A touch never waits for the next display callback.
+        if (first) presentOnline(now);
     },
 );
 const inGame = () => screen() !== 'main';
@@ -296,14 +301,14 @@ for (const id of ['reset', 'pause-restart', 'restart-match']) {
         if (online.active) {
             if (result()) {
                 navigation.navigate({ screen: 'main' });
-                online.join(version ?? '0.4.1');
+                online.join(version ?? '0.4.2');
             }
             return;
         }
         if (inGame() && !ending()) activate(screen());
     };
 }
-ID('online-start').onclick = () => online.join(version ?? '0.4.1');
+ID('online-start').onclick = () => online.join(version ?? '0.4.2');
 ID('online-cancel').onclick = () => online.leave();
 ID('match-start').onclick = () => {
     online.leave();
@@ -657,15 +662,16 @@ function submitFrame() {
         clearAttack = false;
     }
 }
+function presentOnline(now) {
+    const pose = onlinePose?.sample(now);
+    if (pose) {
+        SCENE.paint(pose);
+        spatialHud.present(pose, inPractice(), mark);
+    }
+}
 function loop() {
     requestAnimationFrame(loop);
     submitFrame();
-    if (online.active) {
-        const pose = onlinePose?.sample(performance.now());
-        if (pose) {
-            SCENE.paint(pose);
-            spatialHud.present(pose, inPractice(), mark);
-        }
-    }
+    if (online.active) presentOnline(performance.now());
 }
 requestAnimationFrame(loop);
