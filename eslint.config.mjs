@@ -14,10 +14,6 @@ export default [
         plugins: { html },
     },
     {
-        files: ['src/dojang/worker.js'],
-        languageOptions: { globals: globals.worker },
-    },
-    {
         files: ['*.mjs', 'tests/**/*.mjs', 'tools/**/*.mjs', 'training/**/*.mjs'],
         rules: js.configs.recommended.rules,
         languageOptions: { globals: globals.node },

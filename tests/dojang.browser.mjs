@@ -14,15 +14,17 @@ try {
         await TRANSPORT.addInitScript(() => {
             const send = Worker.prototype.postMessage;
             Worker.prototype.postMessage = function (message, ...args) {
-                if (window.delayNextAttack && message.attack && Number.isFinite(message.sentAtMs)) {
+                const input =
+                    message.kind === 'command' && message.command?.type === 'local-frame' && message.command.command;
+                if (window.delayNextAttack && input?.attack && Number.isFinite(input.sentAtMs)) {
                     window.delayNextAttack = false;
-                    this.addEventListener(
-                        'message',
-                        ({ data }) => {
-                            window.delayedReply = { id: data.last?.id ?? 0, queued: data.queued, hits: data.hits };
-                        },
-                        { once: true },
-                    );
+                    const reply = ({ data }) => {
+                        if (data.kind !== 'event' || data.event?.type !== 'pose-published') return;
+                        this.removeEventListener('message', reply);
+                        const f = data.event.metadata;
+                        window.delayedReply = { id: f.last?.id ?? 0, queued: f.queued, hits: f.hits };
+                    };
+                    this.addEventListener('message', reply);
                     setTimeout(() => send.call(this, message, ...args), 225);
                 } else send.call(this, message, ...args);
             };
@@ -52,9 +54,13 @@ try {
         await PAGE.addInitScript(() => {
             const send = Worker.prototype.postMessage;
             Worker.prototype.postMessage = function (message, ...args) {
-                if (Number.isFinite(message.sentAtMs)) {
-                    message = {
-                        ...message,
+                if (
+                    message.kind === 'command' &&
+                    message.command?.type === 'local-frame' &&
+                    Number.isFinite(message.command.command.sentAtMs)
+                ) {
+                    message.command.command = {
+                        ...message.command.command,
                         sentAtMs: Date.prototype.constructor.now(),
                     };
                 }

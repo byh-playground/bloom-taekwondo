@@ -77,20 +77,18 @@ async function run() {
                             armed = true;
                         };
                         window.Worker = class extends NativeWorker {
-                            #commands = [];
                             postMessage(data, ...rest) {
-                                if (data.command) {
-                                    const c = data.command;
-                                    const lane = c.lane ?? (c.attack || c.clearAttack || c.jump ? 'edge' : 'state');
-                                    this.#commands.push(lane);
+                                if (data.kind === 'command' && data.command?.type === 'online-input') {
+                                    const c = data.command.command;
+                                    const lane = c.lane;
                                     record({ type: 'post', lane, kind: c.attack?.kind, age: c.attack?.age });
                                 }
                                 return super.postMessage(data, ...rest);
                             }
                             set onmessage(handler) {
                                 super.onmessage = (event) => {
-                                    if (event.data.inputAck) {
-                                        const lane = this.#commands.shift();
+                                    if (event.data.kind === 'event' && event.data.event?.type === 'input-ack') {
+                                        const lane = event.data.event.lane;
                                         if (lane === 'state' && armed) {
                                             armed = false;
                                             record({ type: 'worker-ack-held', lane });

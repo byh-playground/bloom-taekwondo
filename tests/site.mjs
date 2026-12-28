@@ -3,7 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 const server = createServer(async (req, res) => {
-    const file = req.url === '/' ? 'index.html' : req.url.slice(1);
+    const url = new URL(req.url, 'http://localhost');
+    const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+    if (url.searchParams.get('isolation') === 'shared') {
+        res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+        res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+    }
     try {
         if (!/^(index\.html|gamekit-app\/[\w.-]+\.js)$/.test(file)) throw Error();
         const body = await readFile('site/' + file);
@@ -17,7 +22,7 @@ const server = createServer(async (req, res) => {
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 try {
-    for (const suite of ['canvas', 'dojang.browser']) {
+    for (const suite of ['canvas', 'host.browser', 'dojang.browser']) {
         const child = spawn(process.execPath, ['tests/' + suite + '.mjs'], {
             stdio: 'inherit',
             env: { ...process.env, SITE: 'http://127.0.0.1:' + server.address().port + '/' },

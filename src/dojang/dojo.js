@@ -1,4 +1,5 @@
 import { SpatialHud } from './spatial-hud.js';
+import { DojangHost } from './dojang-host.js';
 import { PeerPoseView } from './online-pose.js';
 import { OnlineDuel } from './online-room.js';
 import { AttackBuffer } from './combat.js';
@@ -12,10 +13,7 @@ const HUD = ID('result');
 const ACTION_LABEL = ID('action-label');
 const SCENE = createScene(CANVAS);
 const spatialHud = new SpatialHud(SCENE, CANVAS, ID);
-const SOURCE = globalThis.__motionLabSource;
-const WORKER_URL = SOURCE ? URL.createObjectURL(new Blob([SOURCE], { type: 'text/javascript' })) : './worker.js';
-const SIM = new Worker(WORKER_URL, { type: SOURCE ? 'classic' : 'module' });
-if (SOURCE) URL.revokeObjectURL(WORKER_URL);
+const host = new DojangHost({ receive: receiveFrame, event: (event) => online.event(event), error: fail });
 
 const navigation = createNavigation({
     normalize: ({ screen }) => ({ screen: ['main', 'practice', 'match'].includes(screen) ? screen : 'main' }),
@@ -53,6 +51,15 @@ const online = new OnlineDuel(
             disconnected: '상대와 연결이 끊겼습니다.',
             failed: '연결하지 못했습니다. 다시 시도해 주세요.',
         };
+        if (status === 'pair') {
+            preview.stop();
+            pending = null;
+        } else if (status === 'failed' || status === 'disconnected' || status === 'idle') {
+            if (screen() === 'main') {
+                reset = true;
+                startPreview();
+            }
+        }
         ID('online-status').textContent = labels[status] ?? '';
         ID('online-cancel').hidden = !['search', 'waiting', 'pair'].includes(status);
         if (status === 'disconnected' && screen() !== 'main') navigation.navigate({ screen: 'main' });
@@ -78,6 +85,9 @@ const online = new OnlineDuel(
         // in the same task. A touch never waits for the next display callback.
         if (first) presentOnline(now);
     },
+    host,
+    undefined,
+    applyOnlineConfirmed,
 );
 const inGame = () => screen() !== 'main';
 // 경기 종료 연출(ending) 중에도 Worker는 계속 물리를 진행한다.
@@ -140,14 +150,20 @@ function pause(on) {
     (on ? ID('resume') : CANVAS).focus({ preventScroll: true });
 }
 function requestFrame(command) {
-    if (pending || failed) return false;
-    // 이전 경기에서 아직 이동 중인 응답은 새 경기의 상태가 아니다.
+    if (pending || failed || online.pairing || online.active) return false;
+    if (
+        !host.send({
+            type: 'local-frame',
+            epoch,
+            command: {
+                mode: screen() === 'match' ? 'match' : 'practice',
+                ...command,
+                reset,
+            },
+        })
+    )
+        return false;
     pending = { epoch };
-    SIM.postMessage({
-        mode: screen() === 'match' ? (online.active ? 'online' : 'match') : 'practice',
-        ...command,
-        reset,
-    });
     reset = false;
     return true;
 }
@@ -199,7 +215,7 @@ const preview = createScenario({
     },
 });
 function startPreview() {
-    if (screen() !== 'main' || document.hidden || failed) return;
+    if (screen() !== 'main' || document.hidden || failed || online.pairing || online.active || !host.mode) return;
     if (reducedMotion.matches) {
         preview.stop();
         if (!state && !pending) requestFrame({ mode: 'match', x: 0, z: 0, dt: 1 / 60 });
@@ -301,14 +317,14 @@ for (const id of ['reset', 'pause-restart', 'restart-match']) {
         if (online.active) {
             if (result()) {
                 navigation.navigate({ screen: 'main' });
-                online.join(version ?? '0.4.2');
+                online.join(version ?? '0.4.3');
             }
             return;
         }
         if (inGame() && !ending()) activate(screen());
     };
 }
-ID('online-start').onclick = () => online.join(version ?? '0.4.2');
+ID('online-start').onclick = () => online.join(version ?? '0.4.3');
 ID('online-cancel').onclick = () => online.leave();
 ID('match-start').onclick = () => {
     online.leave();
@@ -451,7 +467,6 @@ function fail(error) {
     if (inGame()) displayAction('실행 오류 · 새로고침해 주세요');
     else ID('menu-error').hidden = false;
 }
-SIM.onerror = fail;
 function displayHealth(side, health, maxHealth) {
     const meter = ID(side + '-health-meter');
     const fill = ID(side + '-health-fill');
@@ -538,20 +553,37 @@ function displayMatch(match, previousPhase) {
     updateModal();
     if (match.phase === 'result') ID('restart-match').focus({ preventScroll: true });
 }
-SIM.onmessage = ({ data: f }) => {
-    const request = pending;
-    pending = null;
-    if (request?.epoch !== epoch) {
+function applyOnlineConfirmed(stable, confirmed) {
+    if (!state || !online.active) return;
+    const previous = state.match?.phase;
+    const { opponent, match, ...own } = stable;
+    if (state.match && match.playerHealth < state.match.playerHealth) attacks.clear();
+    state = {
+        ...state,
+        ...own,
+        opponent: { ...state.opponent, ...opponent },
+        targetPoise: opponent.poise,
+        match,
+        net: { ...state.net, confirmed },
+    };
+    CANVAS.dataset.netConfirmed = confirmed;
+    displayMatch(match, previous);
+    displayPoise('player', state.poise);
+    displayPoise('target', state.targetPoise);
+}
+function receiveFrame(f, context) {
+    if (context.type === 'online') {
+        online.frame(f, context.generation);
+        return;
+    }
+    if (pending?.epoch === context.epoch) pending = null;
+    if (context.epoch !== epoch) {
         startPreview();
         return;
     }
-    if (f.error) {
-        fail(f.error);
-        return;
-    }
-    if (online.active) return;
+    if (online.active || online.pairing) return;
     paintFrame(f);
-};
+}
 function paintFrame(f) {
     const previousMatchPhase = state?.match?.phase;
     // Clear click intent that arrived while the Worker was resolving a hit.
@@ -675,3 +707,17 @@ function loop() {
     if (online.active) presentOnline(performance.now());
 }
 requestAnimationFrame(loop);
+
+host.start()
+    .then(() => {
+        CANVAS.dataset.simulationMode = host.mode;
+        startPreview();
+    })
+    .catch(fail);
+
+window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) {
+        online.leave();
+        void host.close();
+    }
+});

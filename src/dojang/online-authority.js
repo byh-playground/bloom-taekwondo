@@ -1,0 +1,122 @@
+import { createSimulationPacketTransport } from '../../sdk/simulation-host.js';
+import { PhysicalDuelSession } from './duel-rollback.js';
+
+export class OnlineAuthority {
+    #duel;
+    #peer;
+    #publish;
+    #event;
+    #next;
+    #last = -1;
+    #critical = null;
+    #timer;
+    #ended = false;
+    #closed = false;
+    constructor({ id, seat, connectionId, publish, event }) {
+        this.#event = event;
+        this.#publish = publish;
+        this.#peer = createSimulationPacketTransport({ id: connectionId, post: event });
+        this.#duel = new PhysicalDuelSession({
+            id,
+            seat,
+            clock: () => performance.now(),
+            transport: this.#peer,
+            onEvent: (e) => {
+                if (e.type === 'desync' || e.type === 'history-exhausted') this.fail(new Error(e.type));
+            },
+        });
+        this.#next = performance.now();
+        this.#timer = setInterval(() => {
+            try {
+                this.tick();
+            } catch (error) {
+                this.fail(error);
+            }
+        }, 8);
+    }
+    receive(message) {
+        return this.#peer.receive(message);
+    }
+    input(command) {
+        if (this.#closed) return;
+        const now = performance.now();
+        const transportAge = Math.max(0, performance.timeOrigin + now - command.sentAtMs) / 1000;
+        if (command.attack) command.attack.age += transportAge;
+        if (command.jump) command.jumpAge = (command.jumpAge ?? 0) + transportAge;
+        this.#duel.input(command, now);
+        this.#event({ type: 'input-ack', lane: command.lane });
+    }
+    fail(error) {
+        if (this.#closed) return;
+        this.#event({ type: 'duel-error', error });
+        this.close();
+    }
+    static #decorate(body, hud) {
+        return { ...body, last: hud.last, hits: hud.hits, poise: hud.poise };
+    }
+    tick() {
+        if (this.#closed) return;
+        const d = this.#duel,
+            s = d.session,
+            now = performance.now();
+        d.poll();
+        if (s.failure || ['failed', 'disconnected', 'interrupted'].includes(s.status)) {
+            this.fail(new Error(s.status));
+            return;
+        }
+        if (!s.ready) {
+            this.#next = now;
+            return;
+        }
+        if (!this.#ended && this.#next <= now) {
+            this.#next = Math.max(now - 50, this.#next) + 50;
+            d.advance(now);
+        }
+        const f = d.adapter.frame,
+            done = d.resultConfirmed;
+        if (this.#ended || (s.tick === this.#last && !done) || (f.match.phase === 'result' && !done)) return;
+        const stable = d.adapter.confirmedView(s.confirmedBoundary);
+        if (!stable) return;
+        this.#confirmed(stable, s.confirmedBoundary);
+        const frame = {
+            ...OnlineAuthority.#decorate(f, stable),
+            opponent: OnlineAuthority.#decorate(f.opponent, stable.opponent),
+            match: stable.match,
+            targetPoise: stable.opponent.poise,
+            net: { tick: s.tick, confirmed: s.confirmedBoundary, rollbacks: s.metrics.rollbacks },
+        };
+        if (this.#publish(frame)) {
+            this.#last = s.tick;
+            this.#ended = done;
+        }
+    }
+    #confirmed(stable, confirmed) {
+        const { match, last, hits, poise, opponent } = stable;
+        // Health, contact and terminal transitions use the reliable event lane.
+        // They cannot disappear merely because all display slots are occupied.
+        const key = JSON.stringify([
+            match.phase,
+            match.playerHealth,
+            match.opponentHealth,
+            match.winner,
+            last?.id,
+            last?.hit,
+            hits,
+            poise.broken,
+            opponent.last?.id,
+            opponent.last?.hit,
+            opponent.hits,
+            opponent.poise.broken,
+        ]);
+        if (key === this.#critical) return;
+        this.#critical = key;
+        this.#event({ type: 'duel-confirmed', confirmed, stable });
+    }
+    close() {
+        if (this.#closed) return;
+        this.#closed = true;
+        clearInterval(this.#timer);
+        this.#duel.close();
+        this.#peer.close();
+    }
+}
