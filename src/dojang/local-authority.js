@@ -19,6 +19,7 @@ export class LocalAuthority {
     #scheduler;
     #frame;
     #published = false;
+    #admitted;
     #paused;
     #closed = false;
     #time = 0;
@@ -33,6 +34,7 @@ export class LocalAuthority {
     constructor({ mode, paused, publish, event, nextDemo }) {
         this.#nextDemo = nextDemo;
         this.#mode = mode;
+        this.#admitted = mode === 'preview';
         this.#paused = paused;
         this.#publish = publish;
         this.#event = event;
@@ -56,10 +58,10 @@ export class LocalAuthority {
             },
         });
         this.#sendPose();
-        if (!this.#paused || !this.#published) this.#scheduler.start();
+        this.#refreshClock();
     }
     input(command) {
-        if (this.#closed || this.#paused || this.#mode === 'preview') return;
+        if (this.#closed || this.#paused || !this.#admitted || this.#mode === 'preview') return;
         const now = performance.now();
         command = InputTiming.arrive(command, performance.timeOrigin + now);
         this.#held = { x: command.x, z: command.z };
@@ -85,9 +87,23 @@ export class LocalAuthority {
         this.#push = null;
         this.#show = false;
         this.#timing.reset();
-        if (paused && this.#published) this.#scheduler.stop();
+        this.#refreshClock(true);
+    }
+    // Only local gameplay admission is tied to one coherent visible pose.
+    // It is never paced by subsequent rendering or pose acknowledgements.
+    admit() {
+        if (this.#closed || this.#admitted) return;
+        this.#admitted = true;
+        this.#timing.reset();
+        this.#refreshClock(true);
+    }
+    #canAdvance() {
+        return this.#admitted && !this.#paused && (this.#lobby || this.#frame.match?.phase !== 'result');
+    }
+    #refreshClock(rebase = false) {
+        if (this.#published && !this.#canAdvance()) this.#scheduler.stop();
         else if (!this.#scheduler.running) this.#scheduler.start();
-        else this.#scheduler.rebase();
+        else if (rebase) this.#scheduler.rebase();
     }
     #input(now, elapsed) {
         const input = {
@@ -127,7 +143,7 @@ export class LocalAuthority {
     }
     #tick(now, due) {
         if (this.#closed) return;
-        if (!this.#paused && (this.#lobby || this.#frame.match?.phase !== 'result')) {
+        if (this.#canAdvance()) {
             const elapsed = this.#timing.elapsed(now);
             for (let i = 0; i < Math.max(1, due); i++) {
                 this.#frame = this.#lobby ? this.#lobby.step() : this.#advance(this.#input(now, i === 0 ? elapsed : 0));
@@ -138,9 +154,7 @@ export class LocalAuthority {
             this.#published = false;
         }
         if (!this.#published) this.#sendPose();
-        if (this.#published && (this.#paused || this.#frame.match?.phase === 'result') && this.#mode !== 'preview')
-            this.#scheduler.stop();
-        if (this.#published && this.#paused) this.#scheduler.stop();
+        if (this.#published && !this.#canAdvance()) this.#scheduler.stop();
     }
     #confirmed() {
         if (this.#lobby) return;

@@ -15,11 +15,14 @@ box.accept({ x: 1, z: 0 }, 10);
 for (let i = 0; i < 100; i++) box.accept({ x: 1, z: 0 }, 10 + i);
 assert.equal(captured.length, 1);
 assert.equal(captured[0].lane, 'state');
+assert.equal(box.takePresentationYield(), false, 'held movement does not request presentation skip');
 // Worker can have consumed held movement while its main-thread ACK is delayed.
 // Discrete input must reach that available Worker immediately, not at t=150.
 box.accept({ x: 0, z: 0, attack: edge('heavy', 0) }, 120);
 assert.equal(captured.length, 2);
 assert.equal(captured[1].lane, 'edge');
+assert.equal(box.takePresentationYield(), true);
+assert.equal(box.takePresentationYield(), false, 'missing ACK never persistently stops presentation');
 assert.ok(captured[1].attack.age < 0.001);
 box.accept({ x: -1, z: 0, attack: edge('light', 0) }, 130);
 assert.equal(captured.length, 2, 'only one edge may be in flight');
@@ -28,6 +31,8 @@ assert.equal(captured[2].lane, 'state');
 assert.equal(captured[2].x, -1);
 box.ack('edge', 150);
 assert.equal(captured[3].lane, 'edge');
+assert.equal(box.takePresentationYield(), true, 'newest actual edge gets one bounded yield');
+assert.equal(box.takePresentationYield(), false);
 assert.equal(captured[3].attack.kind, 'light');
 assert.equal(captured[3].x, -1);
 assert.ok(Math.abs(captured[3].attack.age - 0.02) < 1e-9);

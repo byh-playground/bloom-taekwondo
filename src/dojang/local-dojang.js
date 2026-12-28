@@ -55,6 +55,7 @@ export class LocalDojang {
     }
     frame(frame, context) {
         if (context.epoch !== this.#epoch || context.generation !== this.#generation || this.#phase === 'idle') return;
+        const first = !this.#presented;
         this.#presented = true;
         if (this.#phase === 'loading') this.#phase = 'active';
         if (frame.match?.phase === 'result' && frame.poseGeneration === undefined) this.#phase = 'ended';
@@ -63,6 +64,17 @@ export class LocalDojang {
             frame = { ...frame, ...stable, ...(opponent ? { opponent: { ...frame.opponent, ...opponent } } : {}) };
         }
         this.#receive(frame);
+        // receive synchronously presents the first coherent pose. The same
+        // ordered host port admits before any subsequent genuine user edge.
+        if (
+            first &&
+            context.epoch === this.#epoch &&
+            context.generation === this.#generation &&
+            this.#phase !== 'idle'
+        ) {
+            if (!this.#host.send({ type: 'local-admit', epoch: context.epoch, generation: context.generation }))
+                this.#error(new Error('Local simulation admission failed'));
+        }
     }
     event(event) {
         if (event.epoch !== this.#epoch || event.generation !== this.#generation || this.#phase === 'idle')
@@ -76,6 +88,9 @@ export class LocalDojang {
         } else if (event.type === 'local-error') this.#error(event.error);
         else return false;
         return true;
+    }
+    takePresentationYield() {
+        return this.#mailbox?.takePresentationYield() ?? false;
     }
     sendInput(command) {
         if (!this.active) return false;

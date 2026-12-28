@@ -36,6 +36,9 @@ async function until(predicate, timeout = 2000) {
 function start(mode, epoch) {
     runtime.command({ type: 'local-start', mode, epoch, revision: epoch, paused: false });
 }
+function admit(epoch) {
+    runtime.command({ type: 'local-admit', epoch, generation: epoch });
+}
 function show(epoch) {
     runtime.command({
         type: 'local-input',
@@ -57,9 +60,19 @@ try {
     await wait(100);
     assert.equal(frames.length, menuEnd, 'closed menu has no running authority');
     start('practice', 2);
+    const opening = frames.at(-1);
+    const openingCount = frames.length;
+    runtime.command({ type: 'local-admit', epoch: 2, generation: 1 });
+    await wait(250);
+    assert.equal(frames.length, openingCount, 'unpresented first pose cannot advance');
+    assert.equal(frames.at(-1).clock, opening.clock);
+    console.log('Unpresented local initial pose freezes actual clock; stale generation admission ignored.');
+    admit(2);
     show(2);
     await until(() => frames.find((f) => f.epoch === 2 && f.demo === '앞차기'));
+    admit(2); // duplicate does not create a second clock or reset the demo
     start('practice', 3);
+    admit(3);
     const reset = frames.length;
     show(3);
     await until(() => frames.find((f) => f.epoch === 3 && f.demo === '돌려차기'));
@@ -69,11 +82,13 @@ try {
     );
     start('preview', 4);
     start('practice', 5);
+    admit(5);
     show(5);
     await until(() => frames.find((f) => f.epoch === 5 && f.demo === '옆차기'));
     // Generate real old pose and confirmed impact from the actual physics,
     // then deliver the older visual sample after the reliable contact.
     start('practice', 6);
+    admit(6);
     const old = frames.find((f) => f.epoch === 6);
     runtime.command({
         type: 'local-input',

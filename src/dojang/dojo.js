@@ -466,6 +466,14 @@ class DojangApplication {
     #loop = (now) => {
         requestAnimationFrame(this.#loop);
         if (!this.#pacer.accept(now)) return;
+        // Cooperative fallback only: do not start another expensive draw
+        // ahead of a fresh edge on the same Main-thread host. At most one
+        // frame is skipped per submitted edge, even if its ACK is delayed.
+        if (
+            this.#host.mode === 'inline' &&
+            (this.#online.active ? this.#online.takePresentationYield() : this.#local.takePresentationYield())
+        )
+            return;
         if (this.#online.active) this.#presentOnline(now);
         else this.#presentLocal(now);
     };

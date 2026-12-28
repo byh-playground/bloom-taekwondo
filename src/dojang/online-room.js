@@ -151,6 +151,9 @@ export class OnlineDuel {
         if (frame.match.phase === 'result') this.#phase = 'ended';
         this.#receive(DuelPerspective.view(frame, this.guest));
     }
+    takePresentationYield() {
+        return this.#mailbox?.takePresentationYield() ?? false;
+    }
     sendInput(command) {
         if (this.#phase !== 'active') return false;
         this.#mailbox.accept(DuelPerspective.command(command, this.guest), performance.now());

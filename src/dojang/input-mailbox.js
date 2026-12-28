@@ -7,6 +7,7 @@ export class DojangInputMailbox {
     #post;
     #stateBusy = false;
     #edgeBusy = false;
+    #presentationYield = false;
     #stateChanged = false;
     #x = null;
     #z = null;
@@ -35,6 +36,13 @@ export class DojangInputMailbox {
         if (c.show) this.#show = true;
         this.#flush(now);
     }
+    // Inline fallback shares Main's renderer. One fresh discrete edge may
+    // request a single presentation skip, never a recurring ACK wait.
+    takePresentationYield() {
+        if (!this.#edgeBusy || !this.#presentationYield) return false;
+        this.#presentationYield = false;
+        return true;
+    }
     ack(lane, now) {
         if (lane === 'state') this.#stateBusy = false;
         else if (lane === 'edge') this.#edgeBusy = false;
@@ -55,6 +63,7 @@ export class DojangInputMailbox {
             this.#show = false;
             if (attack || jump || clearAttack || push || show) {
                 this.#edgeBusy = true;
+                this.#presentationYield = true;
                 this.#send('edge', now, { attack, jump, jumpAge, clearAttack, push, show });
             }
         }

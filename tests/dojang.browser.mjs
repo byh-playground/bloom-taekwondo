@@ -1,32 +1,11 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
+import { holdPresentation } from './presentation-fixture.mjs';
 const BROWSER = await chromium.launch({
     args: ['--enable-unsafe-swiftshader'],
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
 });
-async function holdPresentation(page) {
-    await page.evaluate(() => {
-        const schedule = window.requestAnimationFrame.bind(window);
-        const held = [];
-        let blocked = true;
-        window.__frameHeld = false;
-        window.requestAnimationFrame = (callback) =>
-            schedule((time) => {
-                if (blocked) {
-                    held.push(callback);
-                    window.__frameHeld = true;
-                } else callback(time);
-            });
-        window.resumeRender = () => {
-            blocked = false;
-            window.requestAnimationFrame = schedule;
-            for (const callback of held) schedule(callback);
-            delete window.resumeRender;
-        };
-    });
-    await page.waitForFunction(() => window.__frameHeld, null, { polling: 20 });
-}
 async function pushAndRecover(page, fire) {
     await holdPresentation(page);
     const begin = await page.evaluate(() => window.__physicalSerial);

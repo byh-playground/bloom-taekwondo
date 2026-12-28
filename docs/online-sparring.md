@@ -25,4 +25,4 @@
 
 ## Local and online authority boundary
 
-Practice, AI sparring and lobby scenarios share the GameKit SimulationHost runtime with online sparring. Local physics advances at a worker-owned fixed 60 TPS (two 120 Hz substeps), online at 20 TPS (six substeps). Window rendering interpolates physical samples and does not pace authority. Both routes share the bounded latest-state/edge input mailbox, original input timestamps, 150 ms attack lifetime, and generation-scoped pause/clear/close semantics.
+Practice, AI sparring and lobby scenarios share the GameKit SimulationHost runtime with online sparring. Local physics advances at a worker-owned fixed 60 TPS (two 120 Hz substeps), online at 20 TPS (six substeps). Local gameplay admits once after its first coherent physical pose is actually presented; subsequent Window rendering interpolates samples and never paces authority. Both routes share the bounded latest-state/edge input mailbox, original input timestamps, 150 ms attack lifetime, and generation-scoped pause/clear/close semantics.

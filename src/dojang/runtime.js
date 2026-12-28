@@ -68,6 +68,7 @@ class DojangRuntime {
             this.#enterLocal(message);
         } else if (current.kind === 'local' && message.epoch === current.epoch) {
             if (message.type === 'local-close') this.#disposeAuthority();
+            else if (message.type === 'local-admit' && message.generation === current.generation) current.owner.admit();
             else if (message.type === 'local-pause' && message.revision > current.revision) {
                 current.revision = message.revision;
                 current.owner.pause(message.paused);
