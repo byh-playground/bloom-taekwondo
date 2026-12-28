@@ -57,10 +57,10 @@ async function tourStyles() {
         for (const name of ['opening', 'rivals', 'ending']) {
             const png = await readFile('assets/tour/' + name + '.png', 'base64');
             const webp = await page.evaluate(async (source) => {
-                const image = new Image();
+                const image = new globalThis.Image();
                 image.src = 'data:image/png;base64,' + source;
                 await image.decode();
-                const canvas = document.createElement('canvas');
+                const canvas = globalThis.document.createElement('canvas');
                 canvas.width = image.naturalWidth;
                 canvas.height = image.naturalHeight;
                 canvas.getContext('2d').drawImage(image, 0, 0);
