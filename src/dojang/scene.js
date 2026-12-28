@@ -375,7 +375,7 @@ export class DojangScene {
     #tour;
     #aspect = 1;
     #cameraHeight = 0;
-    constructor(canvas) {
+    constructor(canvas, { film = false } = {}) {
         const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
         canvas.dataset.renderer = context ? 'webgl2' : 'canvas';
         const R = context
@@ -600,13 +600,15 @@ export class DojangScene {
         this.#ray = RAY;
         this.#focus = FOCUS;
         this.#cameraOffset = CAMERA_OFFSET;
-        this.#resize();
-        // One scene per document lifetime; app never recreates this renderer.
-        window.addEventListener('resize', () => this.#resize());
+        // The cinematic sizes its own letterboxed canvas and owns its resize listener.
+        if (!film) {
+            this.#resize();
+            window.addEventListener('resize', () => this.#resize());
+        }
     }
     // A standalone cinematic owns a fresh scene. No match state or live renderer is borrowed.
     static filmSet(canvas) {
-        const set = new DojangScene(canvas);
+        const set = new DojangScene(canvas, { film: true });
         if (!set.#renderer.isWebGLRenderer) throw Error('WebGL 2 required for the film preview');
         set.#bag.visible = false;
         for (const item of set.#bagBase) item.visible = false;

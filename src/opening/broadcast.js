@@ -98,6 +98,11 @@ export class Broadcast {
         }
     }
 
+    dispose() {
+        this.#target.dispose();
+        this.#studio.dispose();
+        this.#school.dispose();
+    }
     get texture() {
         return this.#target.texture;
     }

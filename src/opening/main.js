@@ -1,18 +1,9 @@
-import { createScenario } from '../../sdk/scenario.js';
-import { OpeningFilm, DURATION } from './film.js';
+import { openingTimeline } from './playback.js';
+import { OpeningFilm } from './film.js';
 
 const canvas = document.querySelector('canvas');
 const film = new OpeningFilm(canvas);
-const tickRate = 60;
-const scenario = createScenario({
-    definition: { seed: 1, tickRate, endTick: DURATION * tickRate, timeline: [], loop: true },
-    canAdvance: () => !document.hidden,
-    createRun: () => ({
-        step() {},
-        render: ({ timeMs }) => film.paint(timeMs / 1000),
-        dispose() {},
-    }),
-});
+const scenario = openingTimeline(film, { loop: true });
 film.warm();
 const params = new URLSearchParams(location.search);
 if (params.has('frame')) {

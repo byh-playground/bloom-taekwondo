@@ -25,6 +25,9 @@ export class OpeningFilm {
     get statistics() {
         return this.#set.statistics;
     }
+    dispose() {
+        this.#set.dispose();
+    }
     warm() {
         for (const t of [11.3, 10.4, 9.29, 6.43, 19, 16.6, 0]) this.paint(t);
     }

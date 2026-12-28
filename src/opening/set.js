@@ -166,7 +166,14 @@ export class FilmSet {
         this.key.target.position.set(-1.25, 1, 0);
         this.horizon = world.children.find((o) => o.material?.map && o.position.z === -6.8);
         this.setSize();
-        window.addEventListener('resize', () => this.setSize());
+        window.addEventListener('resize', this.#resize);
+    }
+    #resize = () => this.setSize();
+    dispose() {
+        window.removeEventListener('resize', this.#resize);
+        this.tvFeed.dispose();
+        this.renderer.dispose();
+        this.renderer.forceContextLoss();
     }
     bindBand(t, pull) {
         this.ties.forEach((tie, i) => {
