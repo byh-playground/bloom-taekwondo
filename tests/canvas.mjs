@@ -11,11 +11,11 @@ try {
     await p.goto(process.env.SITE || pathToFileURL('portable.html').href);
     await p.locator('#practice-start').click();
     await p.waitForSelector('canvas[data-renderer="canvas"][data-x]');
-    const first = await p.locator('canvas').screenshot();
+    const first = await p.locator('#arena').screenshot();
     if (process.env.CAPTURE) await p.screenshot({ path: process.env.CAPTURE });
     await p.mouse.click(561, 291);
     await p.waitForFunction(() => document.querySelector('#hits').textContent === '01');
-    assert.notDeepEqual(await p.locator('canvas').screenshot(), first);
+    assert.notDeepEqual(await p.locator('#arena').screenshot(), first);
     console.log('No-WebGL hit passed');
 } finally {
     await browser.close();

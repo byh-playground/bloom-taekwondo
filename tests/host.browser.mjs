@@ -201,7 +201,7 @@ try {
             await page.goto(url);
             await page.locator('#practice-start')[mobile ? 'tap' : 'click']();
             await page.waitForSelector('canvas[data-simulation-mode][data-last-id="0"]');
-            const mode = await page.locator('canvas').getAttribute('data-simulation-mode');
+            const mode = await page.locator('#arena').getAttribute('data-simulation-mode');
             if (label === 'portable') {
                 assert.ok(['transfer', 'inline'].includes(mode));
             } else assert.equal(mode, label);

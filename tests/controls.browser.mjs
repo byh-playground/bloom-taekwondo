@@ -81,7 +81,7 @@ try {
     }
     const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
     const target = { x: 250, y: 416, id: 2 };
-    const canvas = page.locator('canvas');
+    const canvas = page.locator('#arena');
     assert.equal(await page.locator('#attack-heavy').count(), 0);
     assert.equal(await canvas.getAttribute('data-last-id'), '0', 'stick motion must not start an attack');
     // Full deflection during the travel test moves the fighter away from the

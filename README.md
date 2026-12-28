@@ -24,6 +24,12 @@
 
 GameKit [input](https://github.com/byh-playground/bloom-gamekit/tree/main/modules/input)의 `VirtualStick`과 `createDOMInput`이 이동과 탭·길게 누르기를 처리한다. 태권도는 스틱 최대 반경을 지름의 29%로 정하고 길게 누르기를 220ms로 설정한다. [hud](https://github.com/byh-playground/bloom-gamekit/tree/main/modules/hud)의 `resolveLabelInto`는 실제 안내 문구 크기와 조작부 위치를 비교해 위·오른쪽·왼쪽·아래 순으로 배치한다. 빈 공간이 없으면 안내만 숨긴다.
 
+## 효과음과 타격 연출
+
+첫 화면의 스피커나 M 키로 소리를 켜고 끈다. 일시 정지 화면에서 효과음 크기를 조절할 수 있다. 온라인 대전은 경기 중에도 상단 스피커를 사용할 수 있다. 설정은 같은 브라우저에 저장한다. 첫 화면 시연과 도장깨기 오프닝은 무음이다.
+
+발을 뻗는 소리와 실제로 맞는 소리를 구분한다. 접근 속도와 공격 종류에 맞춰 잔상과 충격파가 달라지고 균형 붕괴와 KO는 금색으로 표시한다. 동작 줄이기를 켜면 카메라 반동, 잔상, 불꽃, 바닥 먼지, 호구의 반짝임을 생략한다.
+
 ## 실행과 배포
 
 [게임 페이지](https://byh-playground.github.io/bloom-taekwondo/)에서 설치를 지원하는 브라우저는 첫 화면에 **게임 설치** 버튼을 표시한다. iPhone에서는 Safari 공유 메뉴에서 **홈 화면에 추가**를 선택한다. 처음에는 인터넷에 연결한 채 게임을 열어 로딩을 마친다. 오프라인에서는 도장깨기, 자유 연습과 AI 겨루기를 할 수 있고 온라인 1대1은 다시 연결하면 사용할 수 있다.

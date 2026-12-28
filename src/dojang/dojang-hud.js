@@ -24,9 +24,12 @@ export class DojangHud {
     health(side, health, maxHealth) {
         const meter = this.#id(side + '-health-meter');
         const fill = this.#id(side + '-health-fill');
+        const echo = fill.previousElementSibling;
         if (health === null) {
             this.#id(side + '-health').textContent = '—';
             delete meter.dataset.health;
+            echo.style.transition = 'none';
+            echo.style.transform = 'scaleX(0)';
             delete meter.dataset.maxHealth;
             for (const attribute of ['aria-valuemin', 'aria-valuemax', 'aria-valuenow'])
                 meter.removeAttribute(attribute);
@@ -35,12 +38,15 @@ export class DojangHud {
         }
         if (meter.dataset.health === String(health) && meter.dataset.maxHealth === String(maxHealth)) return;
         this.#id(side + '-health').textContent = String(Math.ceil(health));
+        echo.style.transition =
+            meter.dataset.health !== undefined && health < Number(meter.dataset.health) ? '' : 'none';
         meter.dataset.health = String(health);
         meter.dataset.maxHealth = String(maxHealth);
         meter.setAttribute('aria-valuemin', '0');
         meter.setAttribute('aria-valuemax', String(maxHealth));
         meter.setAttribute('aria-valuenow', String(health));
         fill.style.transform = 'scaleX(' + Math.max(0, Math.min(1, health / maxHealth)) + ')';
+        echo.style.transform = fill.style.transform;
     }
     poise(side, poise, practice) {
         const meter = this.#id(side + '-poise-meter');
