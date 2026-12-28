@@ -194,7 +194,7 @@ export class DojangHud {
         this.#id('match-hud').hidden = mode === 'main';
         this.#id('finish-call').hidden = true;
         this.#id('menu-error').hidden = true;
-        // A loading this.#result is not an authoritative reset acknowledgement.
+        // Loading is not an authoritative reset acknowledgement.
         this.#id('hits').textContent = '—';
         this.health('player', null, null);
         this.health('opponent', null, null);
@@ -202,15 +202,53 @@ export class DojangHud {
         this.poise('target', null, mode === 'practice');
         this.#id('match-time').textContent = '—';
         this.#id('cue').hidden = true;
+        this.#id('cue').firstElementChild.textContent = mode === 'practice' ? '샌드백을 눌러요' : '상대를 눌러요';
         this.#id('aim').hidden = true;
         this.#id('icon').setAttribute('d', 'M8 5v14M16 5v14');
         this.#id('pause').setAttribute('aria-label', '일시 정지');
         this.action(mode === 'main' ? '' : '도장 준비 중…');
     }
+    charge(point, duration) {
+        const ring = this.#id('charge');
+        ring.hidden = !point;
+        if (!point) return;
+        ring.style.translate = point.x + 'px ' + point.y + 'px';
+        if (duration) ring.style.setProperty('--hold', duration + 'ms');
+    }
+    matchmaking(status) {
+        const labels = {
+            search: '매칭 중…',
+            waiting: '상대를 기다리는 중…',
+            pair: '도장 연결 중…',
+            disconnected: '상대와 연결이 끊겼습니다.',
+            failed: '연결하지 못했습니다. 다시 시도해 주세요.',
+        };
+        const start = this.#id('online-start'),
+            cancel = this.#id('online-cancel');
+        const waiting = ['search', 'waiting', 'pair'].includes(status);
+        const restore = document.activeElement === cancel;
+        start.hidden = waiting;
+        cancel.hidden = !waiting;
+        this.#id('online-status').textContent = labels[status] ?? '';
+        if (status === 'search') cancel.focus({ preventScroll: true });
+        else if (!waiting && restore) start.focus({ preventScroll: true });
+    }
+    #dialog(id, open) {
+        const panel = this.#id(id);
+        if (panel.open === open) return;
+        if (open) {
+            panel.hidden = false;
+            panel.showModal();
+        } else {
+            panel.close();
+            panel.hidden = true;
+        }
+    }
     modal({ inGame, paused, closing, ended, loading }) {
         const blocked = paused || closing || ended || (inGame && loading);
-        this.#id('pause-panel').hidden = !paused || !inGame || closing || ended;
-        this.#id('match-result').hidden = !ended;
+        const wasBlocked = this.#canvas.inert;
+        this.#dialog('pause-panel', paused && inGame && !closing && !ended);
+        this.#dialog('match-result', ended);
         for (const node of [
             this.#canvas,
             document.querySelector('header'),
@@ -223,6 +261,7 @@ export class DojangHud {
             node.inert = blocked;
         }
         this.#canvas.tabIndex = inGame && !blocked ? 0 : -1;
+        if (inGame && wasBlocked && !blocked) this.#canvas.focus({ preventScroll: true });
     }
     frame(f, practice, mark) {
         this.poise('player', f.poise, practice);
@@ -240,7 +279,6 @@ export class DojangHud {
             f.match?.phase === 'result' ||
             f.clock > 5 ||
             !!mark;
-        this.#id('cue').firstElementChild.textContent = '대상을 눌러 평타!';
         this.#id('aim').hidden =
             !mark || mark.end <= f.clock || f.match?.phase === 'ending' || f.match?.phase === 'result';
         this.#canvas.dataset.x = f.root[0].toFixed(3);

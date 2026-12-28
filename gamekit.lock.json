@@ -18,6 +18,7 @@
         "input": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/input.js",
         "simloop": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/simloop.js",
         "pwa": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/pwa.js",
-        "pwa-build": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/pwa-build.mjs"
+        "pwa-build": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/pwa-build.mjs",
+        "hud": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.82.0/hud.js"
     }
 }

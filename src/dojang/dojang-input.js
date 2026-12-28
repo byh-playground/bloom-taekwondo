@@ -4,6 +4,8 @@ import { AttackBuffer } from './combat.js';
 // Device collection/capture belongs to GameKit. This owner only defines dojang
 // intent, the latest attack policy, and the game's virtual stick geometry.
 export class DojangInput {
+    static holdMs = 220;
+    #press = null;
     #actions = new ActionState();
     #attacks = new AttackBuffer();
     #device;
@@ -75,8 +77,45 @@ export class DojangInput {
         }
         return !this.#ports.active() || !!target.closest?.('button,input,textarea,select,a[href],[data-gamekit-ui]');
     }
+    #cancelPress() {
+        if (!this.#press) return;
+        clearTimeout(this.#press.timer);
+        this.#press = null;
+        this.#ports.preview(null);
+    }
+    #commitPress(kind) {
+        const press = this.#press;
+        if (!press) return;
+        this.#cancelPress();
+        if (this.#ports.active()) this.#ports.aim(press.point, kind);
+    }
+    #touch(event) {
+        if (event.type === 'down' && !this.#press) {
+            if (!this.#ports.active()) return;
+            const press = { id: event.pointerId, start: event.timeMs, point: event, timer: null };
+            this.#press = press;
+            this.#ports.preview(event, DojangInput.holdMs);
+            // A delayed down event must not immediately fire ahead of a queued up/cancel.
+            // Release still uses the time between the two physical events.
+            press.timer = setTimeout(() => {
+                if (this.#press === press) this.#commitPress('heavy');
+            }, DojangInput.holdMs);
+            return;
+        }
+        const press = this.#press;
+        if (!press || event.pointerId !== press.id) return;
+        if (event.type === 'cancel' || event.u < 0 || event.u > 1 || event.v < 0 || event.v > 1) {
+            this.#cancelPress();
+            return;
+        }
+        press.point = event;
+        if (event.type === 'up')
+            this.#commitPress(event.timeMs - press.start >= DojangInput.holdMs ? 'heavy' : 'light');
+        else this.#ports.preview(event);
+    }
     #pointer(event) {
-        const { pointerId, type, buttons, active, originalEvent } = event;
+        if (event.pointerType === 'touch') return this.#touch(event);
+        const { pointerId, type, buttons, active } = event;
         if (!active || type === 'up' || type === 'cancel') {
             this.#pointerButtons.delete(pointerId);
             return;
@@ -86,8 +125,8 @@ export class DojangInput {
         const pressed = buttons & ~previous;
         // Each pointer/chord button edge has its own target (not an aggregate
         // boolean), while GameKit owns capture and release.
-        if (pressed & 1) this.#ports.aim(originalEvent, 'light');
-        if (pressed & 2) this.#ports.aim(originalEvent, 'heavy');
+        if (pressed & 1) this.#ports.aim(event, 'light');
+        if (pressed & 2) this.#ports.aim(event, 'heavy');
     }
     #stickPointer(event) {
         if (event.type === 'down' && this.#stickId === null) this.#stickId = event.pointerId;
@@ -96,19 +135,20 @@ export class DojangInput {
             this.#releaseStick();
             return;
         }
-        const bounds = this.#stick.getBoundingClientRect();
-        const x = event.x - bounds.width / 2,
-            z = event.y - bounds.height / 2;
-        const length = Math.max(bounds.width * 0.29, Math.hypot(x, z));
+        const x = event.u - 0.5,
+            z = event.v - 0.5;
+        const length = Math.max(0.29, Math.hypot(x, z));
         this.#x = x / length;
         this.#z = z / length;
-        this.#stick.firstElementChild.style.transform = 'translate(' + this.#x * 26 + 'px,' + this.#z * 26 + 'px)';
+        this.#stick.style.setProperty('--dx', this.#x);
+        this.#stick.style.setProperty('--dz', this.#z);
         this.#ports.changed();
     }
     #releaseStick() {
         this.#stickId = null;
         this.#x = this.#z = 0;
-        this.#stick.firstElementChild.style.transform = '';
+        this.#stick.style.removeProperty('--dx');
+        this.#stick.style.removeProperty('--dz');
         if (!this.#clearing) this.#ports.changed();
     }
     #sample(action) {
@@ -123,6 +163,7 @@ export class DojangInput {
         return this.#attacks.peek(now / 1000);
     }
     clearAttack() {
+        this.#cancelPress();
         this.#attacks.clear();
         this.#cancelAttack = true;
         this.#ports.changed();
@@ -165,6 +206,7 @@ export class DojangInput {
         if (this.#clearing) return;
         this.#clearing = true;
         try {
+            this.#cancelPress();
             this.#device.releaseAll();
             this.#stickDevice.releaseAll();
             this.#pointerButtons.clear();
@@ -178,6 +220,7 @@ export class DojangInput {
     }
     dispose() {
         this.#clearing = true;
+        this.#cancelPress();
         this.#unsubscribe();
         this.#device.dispose();
         this.#stickDevice.dispose();

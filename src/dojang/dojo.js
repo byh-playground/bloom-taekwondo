@@ -64,13 +64,6 @@ class DojangApplication {
         this.#screen = () => document.body.dataset.screen;
         this.#online = new OnlineDuel(
             (status) => {
-                const labels = {
-                    search: '매칭 중…',
-                    waiting: '상대를 기다리는 중…',
-                    pair: '도장 연결 중…',
-                    disconnected: '상대와 연결이 끊겼습니다.',
-                    failed: '연결하지 못했습니다. 다시 시도해 주세요.',
-                };
                 if (status === 'pair') {
                     this.#local.close();
                 } else if (status === 'failed' || status === 'disconnected' || status === 'idle') {
@@ -78,17 +71,16 @@ class DojangApplication {
                         this.#startPreview();
                     }
                 }
-                this.#element('online-status').textContent = labels[status] ?? '';
-                this.#element('online-cancel').hidden = !['search', 'waiting', 'pair'].includes(status);
+                this.#syncOnlineButton();
+                this.#hud.matchmaking(status);
                 if (status === 'disconnected' && this.#screen() !== 'main')
                     this.#navigation.navigate({ screen: 'main' });
-                this.#syncOnlineButton();
             },
             () => {
                 this.#onlinePose = new PeerPoseView();
                 this.#pacer.rebase();
                 this.#navigation.navigate({ screen: 'match' });
-                this.#element('online-cancel').hidden = true;
+                this.#hud.matchmaking('active');
                 document.body.dataset.seat = this.#online.guest ? 'red' : 'blue';
                 this.#element('restart-match').textContent = '다시 매칭';
                 this.#element('mode-title').textContent = this.#online.guest ? '온라인 · 홍' : '온라인 · 청';
@@ -118,12 +110,13 @@ class DojangApplication {
         this.#inPractice = () => this.#screen() === 'practice';
         this.#input = new DojangInput(this.#canvas, this.#element('stick'), {
             active: this.#active,
-            inGame: this.#inGame,
+            inGame: () => this.#inGame() && !this.#result(),
             pause: () => this.#pause(!this.#paused),
             reset: () => this.#element('reset').click(),
             shove: this.#shove,
             clear: this.#clear,
             aim: this.#aimAttack,
+            preview: (point, duration) => this.#hud.charge(point, duration),
             changed: this.#submitInput,
         });
         this.#goHome = () => {
@@ -161,12 +154,20 @@ class DojangApplication {
         };
         this.#element('pause').onclick = () => this.#pause(!this.#paused);
         this.#element('resume').onclick = () => this.#pause(false);
+        this.#element('pause-panel').oncancel = (event) => {
+            event.preventDefault();
+            this.#pause(false);
+        };
+        this.#element('match-result').oncancel = (event) => {
+            event.preventDefault();
+            this.#goHome();
+        };
         this.#element('reload').onclick = () => location.reload();
         this.#element('show').onclick = () => {
             if (this.#active() && this.#inPractice()) this.#input.show();
         };
-        this.#navigation.subscribe(({ screen: mode }) => this.#activate(mode), { immediate: true });
         this.#element('match-start').disabled = this.#element('practice-start').disabled = false;
+        this.#navigation.subscribe(({ screen: mode }) => this.#activate(mode), { immediate: true });
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 this.#local.pause(true);
@@ -182,13 +183,6 @@ class DojangApplication {
             this.#local.close();
             this.#startPreview();
         });
-        this.#element('attack-heavy').onpointerdown = (event) => {
-            if (event.button === 0) this.#autoHeavy();
-        };
-        this.#element('attack-heavy').onclick = (event) => {
-            // 키보드로 버튼을 활성화할 때만 click을 별도 처리한다.
-            if (event.detail === 0) this.#autoHeavy();
-        };
         this.#element('push').onclick = () => this.#shove(4.4);
         this.#element('heavy').onclick = () => this.#shove(10);
         this.#element('jump').onpointerdown = () => {
@@ -241,7 +235,6 @@ class DojangApplication {
         this.#element('pause').setAttribute('aria-label', on ? '계속하기' : '일시 정지');
         this.#hud.action(on ? '일시 정지' : '');
         this.#updateModal();
-        (on ? this.#element('resume') : this.#canvas).focus({ preventScroll: true });
     };
 
     #newLocalPose = () => {
@@ -303,7 +296,6 @@ class DojangApplication {
             this.#element('match-start').focus({ preventScroll: true });
             this.#startPreview();
         } else {
-            this.#canvas.focus({ preventScroll: true });
             if (!this.#online.active) this.#startLocal();
         }
     };
@@ -321,15 +313,9 @@ class DojangApplication {
 
     #aimAttack = (event, kind) => {
         if (!this.#state || !this.#active()) return;
-        event.preventDefault();
-        this.#canvas.focus();
+        this.#canvas.focus({ preventScroll: true });
         const visible = this.#online.active ? this.#onlinePose?.presented : this.#localPose?.presented;
-        if (visible) this.#rememberAttack(kind, this.#scene.target(event.clientX, event.clientY, visible));
-    };
-
-    #autoHeavy = () => {
-        const visible = this.#online.active ? this.#onlinePose?.presented : this.#localPose?.presented;
-        if (visible) this.#rememberAttack('heavy', visible.bag);
+        if (visible) this.#rememberAttack(kind, this.#scene.target(event.x, event.y, visible));
     };
 
     #shove = (strength) => {
@@ -357,7 +343,6 @@ class DojangApplication {
         this.#hud.match(match, previousPhase);
         if (match.phase !== previousPhase) {
             this.#updateModal();
-            if (match.phase === 'result') this.#element('restart-match').focus({ preventScroll: true });
         }
     };
 

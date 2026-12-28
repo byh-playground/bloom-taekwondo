@@ -600,9 +600,18 @@ export class DojangScene {
         if (opponent) this.#uniforms[1].geometry.pose(this.#opponent);
         this.#renderer.render(this.#scene, this.#camera);
     }
-    project(p) {
-        const N = new T.Vector3().copy(p).project(this.#camera);
-        return [((N.x + 1) * innerWidth) / 2, ((1 - N.y) * innerHeight) / 2];
+    #projected = new T.Vector3();
+    get width() {
+        return innerWidth;
+    }
+    get height() {
+        return innerHeight;
+    }
+    worldToScreenInto(x, y, z, out) {
+        const point = this.#projected.set(x, y, z).project(this.#camera);
+        out.x = ((point.x + 1) * this.width) / 2;
+        out.y = ((1 - point.y) * this.height) / 2;
+        return out;
     }
     target(x, y, f) {
         this.#ray.setFromCamera(new T.Vector2((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight), this.#camera);

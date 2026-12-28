@@ -11,6 +11,7 @@ const holdFirstPose = process.env.DUEL_FIRST_POSE_HOLD === '1';
 const visualWitness = process.env.DUEL_VISUAL_DROP_WITNESS === '1';
 assert.ok(!holdFirstPose || firstFrameOnly, 'first physical sample hold must accompany first RAF witness');
 assert.ok(!visualWitness || (androidRole && !firstFrameOnly && !ackWitness));
+const heavyHoldMs = 220;
 const ackKind = process.env.DUEL_ACK_KIND ?? 'light';
 assert.ok(['light', 'heavy'].includes(ackKind));
 assert.ok(
@@ -75,6 +76,22 @@ async function run() {
                         const NativeWorker = window.Worker;
                         const record = (event) => window.__duelAckTrace.push({ ...event, at: performance.now() });
                         window.__duelAckTrace = [];
+                        if (observeAck) {
+                            window.__duelTouch = {};
+                            for (const type of ['pointerdown', 'pointerup']) {
+                                document.addEventListener(
+                                    type,
+                                    (event) => {
+                                        if (
+                                            event.pointerType === 'touch' &&
+                                            event.target === document.querySelector('canvas')
+                                        )
+                                            window.__duelTouch[type] = event.timeStamp;
+                                    },
+                                    true,
+                                );
+                            }
+                        }
                         let armed = false;
                         window.__armDuelAck = () => {
                             window.__duelAckTrace.length = 0;
@@ -254,36 +271,44 @@ async function run() {
             'only the two test participants are matched',
         );
     }
-    if (firstFrameOnly) {
-        const before = await snap(touch);
-        const button = await touch.locator('#attack-heavy').boundingBox();
-        assert.ok(button);
-        await touch.touchscreen.tap(button.x + button.width / 2, button.y + button.height / 2);
-        let started = false;
+    const cdp = await touch.context().newCDPSession(touch);
+    const opponentTouch = async (frame) => {
+        const point = { x: +frame.opponentX, y: +frame.opponentY, id: 2 };
+        assert.equal(await touch.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, point), 'CANVAS');
+        return point;
+    };
+    const endTouch = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const holdHeavy = async (frame) => {
+        const target = await opponentTouch(frame);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [target] });
+        // A heavy strike must start while the finger is still down, even with RAF held.
         try {
             await touch.waitForFunction(
                 (id) => +document.querySelector('canvas').dataset.lastId === id + 1,
-                +(before.lastId || 0),
+                +(frame.lastId || 0),
                 { timeout: 2500, polling: 25 },
             );
-            started = true;
-        } catch {
-            /* reported as an explicit acceptance failure below */
+        } finally {
+            await endTouch();
         }
-        const after = await snap(touch);
-        console.log('First presented-frame touch before next RAF', {
-            seat: seats[1],
-            before: before.presentedClock,
-            lastId: after.lastId,
-            phase: after.phase,
-            started,
-        });
-        await touch.evaluate(() => window.__releaseFirstDuelFrame());
-        assert.ok(
-            before.presentedClock !== undefined && started,
-            'first visible fighting screen must accept one genuine touch without waiting for RAF',
-        );
-        assert.equal(after.lastKind, 'heavy');
+        assert.equal((await snap(touch)).lastKind, 'heavy');
+    };
+    if (firstFrameOnly) {
+        const before = await snap(touch);
+        try {
+            assert.notEqual(before.presentedClock, undefined);
+            await holdHeavy(before);
+            const after = await snap(touch);
+            assert.equal(after.presentedClock, before.presentedClock, 'attack must not require the next RAF');
+            console.log('First presented-frame touch before next RAF', {
+                seat: seats[1],
+                before: before.presentedClock,
+                lastId: after.lastId,
+                phase: after.phase,
+            });
+        } finally {
+            await touch.evaluate(() => window.__releaseFirstDuelFrame());
+        }
         assert.deepEqual(errors, []);
         return;
     }
@@ -328,24 +353,29 @@ async function run() {
     if (ackWitness) {
         const pad = await touch.locator('#stick').boundingBox();
         assert.ok(pad);
-        const cdp = await touch.context().newCDPSession(touch);
         const stick = { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2, id: 1 };
-        await touch.evaluate(() => window.__armDuelAck());
+        const before = await snap(touch);
+        const target = await opponentTouch(before);
+        const heavy = ackKind === 'heavy';
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick] });
+        if (heavy) {
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick, target] });
+            // Place the real 220 ms eligibility edge inside the original 150 ms ACK window.
+            await touch.waitForTimeout(heavyHoldMs - 90);
+        }
+        await touch.evaluate(() => window.__armDuelAck());
         stick.x += pad.width * 0.08;
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [stick] });
+        await cdp.send('Input.dispatchTouchEvent', {
+            type: 'touchMove',
+            touchPoints: heavy ? [stick, target] : [stick],
+        });
         await touch.waitForFunction(() => window.__duelAckTrace.some((e) => e.type === 'worker-ack-held'), null, {
             polling: 10,
         });
-        const before = await snap(touch);
-        const heavyButton = await touch.locator('#attack-heavy').boundingBox();
-        assert.ok(heavyButton);
-        const target =
-            ackKind === 'heavy'
-                ? { x: heavyButton.x + heavyButton.width / 2, y: heavyButton.y + heavyButton.height / 2, id: 2 }
-                : { x: +before.opponentX, y: +before.opponentY, id: 2 };
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick, target] });
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        if (!heavy) {
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick, target] });
+            await endTouch();
+        }
         let started = false;
         try {
             await touch.waitForFunction(
@@ -357,21 +387,31 @@ async function run() {
         } catch {
             /* explicit assertion below */
         }
-        const trace = await touch.evaluate(() => window.__duelAckTrace);
+        if (heavy) await endTouch();
+        const { trace, gesture } = await touch.evaluate(() => ({
+            trace: window.__duelAckTrace,
+            gesture: window.__duelTouch,
+        }));
+        const eligible = heavy ? gesture.pointerdown + heavyHoldMs : gesture.pointerup;
+        assert.ok(gesture.pointerup >= gesture.pointerdown, 'a real canvas press and release were observed');
+        assert.equal(gesture.pointerup - gesture.pointerdown >= heavyHoldMs, heavy);
+
         const hold = trace.find((e) => e.type === 'worker-ack-held');
+        assert.equal(trace.filter((e) => e.type === 'post' && e.kind).length, 1, 'one attack per touch');
         const delivered = trace.find((e) => e.type === 'main-ack-delivered');
         const edge = trace.find((e) => e.type === 'post' && e.kind === ackKind);
         console.log('Movement ACK scheduling witness', {
             seat: seats[1],
             kind: ackKind,
             started,
+            eligible,
             hold,
             edge,
             delivered,
             trace: trace.slice(0, 16),
         });
         assert.ok(
-            started && edge && edge.at < hold.at + 150,
+            started && edge && hold.at <= eligible && edge.at >= hold.at && edge.at < hold.at + 150,
             'fresh touch reaches available Worker independently of held movement ACK',
         );
         await touch.waitForFunction(() => window.__duelAckTrace.some((e) => e.type === 'main-ack-delivered'), null, {
@@ -517,7 +557,6 @@ async function run() {
         remoteZ0 = +beforeTouch[0].opponentRootZ;
     const pad = await touch.locator('#stick').boundingBox();
     assert.ok(pad);
-    const cdp = await touch.context().newCDPSession(touch);
     const x = pad.x + pad.width / 2,
         y = pad.y + pad.height / 2;
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
@@ -538,20 +577,14 @@ async function run() {
             return d.phase === '0' && !d.recovery && d.matchPhase === 'fighting';
         });
         const heavyBefore = await snap(touch);
-        await touch.locator('#attack-heavy').tap();
-        await touch.waitForFunction(
-            (id) => +document.querySelector('canvas').dataset.lastId === id + 1,
-            +heavyBefore.lastId,
-        );
-        assert.equal((await snap(touch)).lastKind, 'heavy');
+        await holdHeavy(heavyBefore);
         await touch.waitForFunction(() => {
             const d = document.querySelector('canvas').dataset;
             return d.phase === '0' && !d.recovery && d.matchPhase === 'fighting';
         });
         const before = await snap(touch);
-        const a = { x: +before.opponentX, y: +before.opponentY, id: 2 };
+        const a = await opponentTouch(before);
         const stick = { x, y, id: 1 };
-        assert.equal(await touch.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, a), 'CANVAS');
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick] });
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick, a] });
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });

@@ -171,6 +171,11 @@
                 background: #ffca58;
                 color: #152039;
             }
+            #cue,
+            #aim {
+                left: 0;
+                top: 0;
+            }
             #cue {
                 transform: translate(-50%, -110%);
                 display: flex;
@@ -190,6 +195,33 @@
                 content: '';
                 border: 7px solid transparent;
                 border-top: 8px solid #ffda71;
+            }
+            #cue[data-placement='side'] {
+                transform: translate(0, -50%);
+            }
+            #cue[data-placement='side']::after {
+                position: absolute;
+                top: 50%;
+                right: 100%;
+                transform: translateY(-50%);
+                border: 6px solid transparent;
+                border-right-color: #ffda71;
+            }
+            #cue[data-placement='low'] {
+                transform: translate(-50%, -50%);
+            }
+            @media (pointer: coarse), (max-width: 690px) {
+                #cue[data-placement='low'] {
+                    display: none;
+                }
+            }
+            #cue[data-placement='low']::after {
+                display: none;
+            }
+            @media (max-height: 580px) {
+                #cue span {
+                    padding: 5px 9px;
+                }
             }
             #aim {
                 width: 28px;
@@ -222,8 +254,11 @@
                 justify-content: space-between;
             }
             #stick {
-                width: 106px;
-                height: 106px;
+                --diameter: 106px;
+                --knob: 50px;
+                --travel: calc((var(--diameter) - var(--knob)) / 2 - 2px);
+                width: var(--diameter);
+                height: var(--diameter);
                 background: #16253a66;
                 border: 2px solid #fff6;
                 border-radius: 100%;
@@ -232,8 +267,9 @@
                 place-items: center;
             }
             #stick i {
-                width: 50px;
-                height: 50px;
+                width: var(--knob);
+                height: var(--knob);
+                transform: translate(calc(var(--dx, 0) * var(--travel)), calc(var(--dz, 0) * var(--travel)));
                 border-radius: 50%;
                 background: #ffffffe0;
             }
@@ -245,7 +281,12 @@
                 background: #ffca58;
             }
             #touch span {
-                text-shadow: 0 2px 5px #123;
+                font-size: 13px;
+                text-align: center;
+                padding: 6px 10px;
+                background: #11203adb;
+                border-radius: 12px;
+                white-space: nowrap;
             }
             @media (pointer: coarse), (max-width: 690px) {
                 footer {
@@ -307,11 +348,7 @@
             }
             @media (max-height: 480px) {
                 #stick {
-                    width: 84px;
-                    height: 84px;
-                }
-                #touch span {
-                    display: none;
+                    --diameter: 84px;
                 }
                 #result {
                     left: 20%;
@@ -422,9 +459,9 @@
                     max(18px, env(safe-area-inset-left));
             }
             .menu-actions {
-                width: min(100%, 550px);
+                width: min(100%, 670px);
                 display: grid;
-                grid-template-columns: 3fr 2fr;
+                grid-template-columns: 1.2fr 1fr 1fr;
                 gap: 10px;
             }
             .action-button {
@@ -480,10 +517,25 @@
                     display: none;
                 }
             }
+            #online-status {
+                min-height: 18px;
+                font-size: 13px;
+                line-height: 18px;
+                color: #ffda71;
+                text-align: center;
+            }
+            #online-status:empty,
+            #online-status:not(:empty) + #version {
+                display: none;
+            }
+            #online-cancel {
+                color: #ffda71;
+                border-color: #ffda71;
+            }
             #version {
                 color: #c9d5e5;
                 font-size: 11px;
-                line-height: 12px;
+                line-height: 18px;
             }
             #version:empty {
                 display: none;
@@ -647,13 +699,23 @@
                     transition: none;
                 }
             }
+            .overlay::backdrop {
+                background: #0b192fb3;
+            }
             .overlay {
                 position: fixed;
                 inset: 0;
                 display: grid;
                 place-items: center;
                 z-index: 10;
-                background: #0b192fb3;
+                color: inherit;
+                background: transparent;
+                margin: 0;
+                border: none;
+                width: 100%;
+                height: 100%;
+                max-width: none;
+                max-height: none;
                 padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
             }
             .dialog {
@@ -736,6 +798,8 @@
                 #finish-call {
                     top: max(125px, calc(env(safe-area-inset-top) + 117px));
                 }
+            }
+            @media (max-width: 439px), (max-width: 530px) and (min-height: 491px) {
                 .menu-actions {
                     grid-template-columns: 1fr;
                     max-width: 340px;
@@ -753,6 +817,10 @@
                 }
                 .title-english {
                     font-size: 10px;
+                }
+                .menu-actions .action-button {
+                    min-height: 46px;
+                    padding: 9px 10px;
                 }
                 .menu-bottom {
                     gap: 5px;
@@ -905,20 +973,27 @@
             #aim[data-kind='heavy']:before {
                 background: #f36d47;
             }
-            .touch-actions {
-                display: flex;
-                gap: 8px;
-                align-items: center;
+            #charge {
+                position: fixed;
+                top: 0;
+                left: 0;
+                transform: translate(-50%, -50%) rotate(-90deg);
+                width: 68px;
+                height: 68px;
+                pointer-events: none;
+                filter: drop-shadow(0 1px 2px #13243b);
             }
-            #attack-heavy {
-                width: 76px;
-                height: 76px;
-                border-radius: 50%;
-                color: #192640;
-                background: #ff9c75;
+            #charge circle:last-child {
+                animation: fill-hold var(--hold) linear both;
+                stroke-dasharray: 100;
             }
-            #attack-heavy:active {
-                background: #ffc3a6;
+            @keyframes fill-hold {
+                from {
+                    stroke-dashoffset: 100;
+                }
+                to {
+                    stroke-dashoffset: 0;
+                }
             }
             @media (max-width: 690px) {
                 body[data-screen='practice'] #match-hud {
@@ -934,22 +1009,16 @@
                 #finish-call {
                     top: max(151px, calc(env(safe-area-inset-top) + 141px));
                 }
-                #touch > span {
-                    display: none;
-                }
-                #jump,
-                #attack-heavy {
+                #jump {
                     width: 68px;
                     height: 68px;
                 }
             }
             @media (max-width: 390px) {
                 #stick {
-                    width: 88px;
-                    height: 88px;
+                    --diameter: 88px;
                 }
-                #jump,
-                #attack-heavy {
+                #jump {
                     width: 62px;
                     height: 62px;
                     font-size: 13px;
@@ -966,8 +1035,7 @@
                 .poise-caption {
                     margin-top: 3px;
                 }
-                #jump,
-                #attack-heavy {
+                #jump {
                     width: 62px;
                     height: 62px;
                     font-size: 13px;
@@ -1002,12 +1070,12 @@
                         겨루기 시작 <span aria-hidden="true">▶</span>
                     </button>
                     <button class="secondary action-button" id="online-start" type="button">온라인 1대1</button>
+                    <button class="secondary action-button" id="online-cancel" type="button" hidden>매칭 취소</button>
                     <button class="secondary action-button" id="practice-start" type="button" disabled>
                         자유 연습
                     </button>
                 </div>
                 <div aria-live="polite" id="online-status"></div>
-                <button id="online-cancel" type="button" hidden>매칭 취소</button>
                 <span id="version"></span>
                 <p id="menu-error" hidden>
                     도장을 불러오지 못했습니다. <button id="reload" type="button">다시 시도</button>
@@ -1079,6 +1147,12 @@
         </div>
         <div id="cue" hidden><span>차고 싶은 곳을 눌러봐!</span></div>
         <div id="aim" hidden></div>
+        <div id="charge" hidden aria-hidden="true">
+            <svg viewBox="0 0 72 72" fill="none" stroke-width="5">
+                <circle cx="36" cy="36" r="31" stroke="#13243b99" />
+                <circle cx="36" cy="36" r="31" stroke="#ffce57" pathLength="100" />
+            </svg>
+        </div>
         <button id="push" title="네 방향에서 차례로 밀기 (Q)" aria-label="외부 충격 주기">Q · 충격</button>
         <button id="heavy" title="강제 다운 훈련 (E)" aria-label="강제 다운 훈련">E · 다운</button>
         <button id="show" title="누를 때마다 다른 발차기 시범">동작 시범</button>
@@ -1088,13 +1162,10 @@
         </footer>
         <div id="touch">
             <div id="stick"><i></i></div>
-            <span>탭 평타</span>
-            <div class="touch-actions">
-                <button id="jump">점프</button>
-                <button id="attack-heavy" type="button" aria-label="강타 · 대상 자동 조준">강타</button>
-            </div>
+            <span>탭 평타 · 길게 강타</span>
+            <button id="jump">점프</button>
         </div>
-        <div class="overlay" id="pause-panel" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+        <dialog class="overlay" id="pause-panel" aria-labelledby="pause-title" hidden>
             <div class="dialog">
                 <h2 id="pause-title">일시 정지</h2>
                 <div class="dialog-actions">
@@ -1103,15 +1174,8 @@
                     <button class="secondary action-button" id="pause-home" type="button">처음으로</button>
                 </div>
             </div>
-        </div>
-        <div
-            class="overlay"
-            id="match-result"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="match-result-title"
-            hidden
-        >
+        </dialog>
+        <dialog class="overlay" id="match-result" aria-labelledby="match-result-title" hidden>
             <div class="dialog">
                 <h2 id="match-result-title"></h2>
                 <p id="match-result-reason"></p>
@@ -1126,7 +1190,7 @@
                     <button class="secondary action-button" id="result-home" type="button">처음으로</button>
                 </div>
             </div>
-        </div>
+        </dialog>
         <script type="module" src="./src/dojang/dojo.js"></script>
     </body>
 </html>
