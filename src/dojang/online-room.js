@@ -4,6 +4,7 @@ import { connectOneToOneMatch } from '../../sdk/transport.js';
 export class OnlineDuel {
     static url = 'wss://bloom-matchmaking.byh-playground.workers.dev/matchmaking';
     #status;
+    #connect;
     #start;
     #receive;
     #room;
@@ -13,7 +14,8 @@ export class OnlineDuel {
     #timer;
     #active = false;
     #ended = false;
-    constructor(status, start, receive) {
+    constructor(status, start, receive, connect = connectOneToOneMatch) {
+        this.#connect = connect;
         this.#status = status;
         this.#start = start;
         this.#receive = receive;
@@ -36,7 +38,7 @@ export class OnlineDuel {
                 globalThis.__duelSource ??
                 (globalThis.__lazyDuelSource ? (await import('./duel-source.js')).default : null);
             if (this.#request !== request) return;
-            const { room, matchId } = await connectOneToOneMatch({
+            const { room, matchId } = await this.#connect({
                 url: OnlineDuel.url,
                 gameCode: 'taekwondo',
                 mode: 'sparring',
@@ -107,13 +109,15 @@ export class OnlineDuel {
                     }
                     return;
                 }
-                if (data.ready && !this.#active) {
-                    this.#active = true;
-                    clearTimeout(this.#timer);
-                    this.#start();
-                    return;
-                }
-                if (data.frame && this.#active) {
+                // The transport-ready signal is not an interactive pose.
+                // Admit the client only when the Worker can actually present
+                // its first physical frame, even if the first RAF is delayed.
+                if (data.frame) {
+                    if (!this.#active) {
+                        this.#active = true;
+                        clearTimeout(this.#timer);
+                        this.#start();
+                    }
                     this.#ended ||= data.frame.match.phase === 'result';
                     this.#receive(DuelPerspective.view(data.frame, this.guest));
                 }
