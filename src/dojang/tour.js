@@ -1,49 +1,55 @@
 import { createSave, localStorageAdapter } from '../../sdk/save.js';
 
+// Enrollment is derived from the existing cleared-stage record.
+const STARTING_MEMBERS = 1;
 const RIVALS = [
     {
         gym: '해뜰관',
         name: '민재',
         seal: '해뜰',
-        time: '금요일 아침',
-        lead: '민재가 출석부 옆에서 인주를 꺼냈다.',
-        line: '네가 이기면 우리 애들 다 데려갈게. 근데 안경 좀 닦고. 아침부터 김이 서려서.',
+        time: '첫 도전',
+        members: 2,
+        lead: '해뜰관 앞에 ‘블룸태권도 관원 전원 방문’이라고 적혀 있다.',
+        line: '너희 다 온 거야? 나 지금 실내화 스무 켤레 꺼내 놨는데.',
         style: '한 발씩 끊어 찬다. 발을 내리는 순간을 노려 보자.',
-        win: '자, 첫 도장. 종이 접지 마. 아직 안 말랐어.',
-        loss: '자꾸 먼저 들어오네. 이번엔 내가 먼저 차 볼까?',
+        win: '도장 찍었다. 우리 동생도 너희 도장 가겠대. 거의 개인 과외라고.',
+        loss: '다음 선수 나와 주세요! …아, 미안. 너 다시 나와.',
     },
     {
         gym: '물결관',
         name: '하람',
         seal: '물결',
-        time: '금요일 낮',
-        lead: '하람이 초대장 귀퉁이에 묻은 빨간 잉크를 문질렀다.',
-        line: '민재 벌써 졌어? 난 안 봐준다. 첫 발 막았다고 멈추지 마.',
+        time: '두 번째 도전',
+        members: 5,
+        lead: '하람이 휴대폰을 세워 놓고 녹화 버튼을 눌렀다.',
+        line: '너 그 전원 출전한 애지? 조회 수 벌써 만이야. 잠깐, 세로로 찍을게.',
         style: '붙자마자 두 번 찬다. 한 걸음 물러서서 두 번째 발을 피하자.',
-        win: '내 두 번째 발까지 봤네. 내일 간식은 내가 사 갈게.',
-        loss: '거 봐, 두 번째 발. 이번엔 안 멈출 거지?',
+        win: '네 도장 이름이 뭐라고? 댓글에 자꾸 어디냐고 물어봐.',
+        loss: '방금 두 번째 발에 넘어지는 거… 올려도 돼?',
     },
     {
         gym: '솔재관',
         name: '태산',
         seal: '솔재',
-        time: '금요일 해 질 녘',
-        lead: '태산이 초대장의 빈칸을 손가락으로 짚었다.',
-        line: '나도 거기서 처음 띠를 맸어. 마지막 판이면 더더욱 제대로 하자.',
+        time: '세 번째 도전',
+        members: 9,
+        lead: '관장님이 태산 뒤에서 블룸태권도 현수막을 펼쳤다.',
+        line: '관장님, 한 발만 옆으로요. 제가 물러날 때마다 전화번호가 가려져요.',
         style: '뒤로 빠졌다가 강하게 들어온다. 쫓지 말고 돌아올 때 맞추자.',
-        win: '여기, 마지막 칸에 찍었다. 매트 옮길 때 나 불러.',
-        loss: '내가 물러날 때 따라오더라. 그래서 거기다 찼어.',
+        win: '세 번째 도장 찍었어. 전화부터 받아. 아까부터 네 관장님 주머니가 울려.',
+        loss: '내가 뒤로 빠질 때마다 따라오면 또 맞아. 현수막은 잘 나왔네.',
     },
     {
-        gym: '우리 도장',
+        gym: '천하태권도',
         name: '서진',
-        seal: '결승',
-        time: '토요일 저녁',
-        lead: '짐을 다 뺀 줄 알았는데, 옛 단짝 서진이 매트를 펴고 있다.',
-        line: '우리 처음 붙었을 때 기억나? 둘 다 넘어져서 관장님이 무승부랬잖아. 오늘은 끝장보자.',
+        seal: '본관',
+        time: '본관 생방송',
+        members: 16,
+        lead: '전국 1위 체인 천하태권도. 총관장 서진이 내 도전장의 인장 세 개를 확인했다.',
+        line: '이기면 우리 방송에서 30초 줄게. 지면? 너희 관장님이랑 같이 우리 지점으로 와.',
         style: '빠른 발 사이에 강타를 섞는다. 같은 박자로만 들어가지 말자.',
-        win: '거기, 카메라 좀 잡아 줘! 이 매트 말기 전에 다 같이 한 장 찍자.',
-        loss: '나도 그때보다 좀 늘었지? 이삿차 올 때까진 시간 있어.',
+        win: '마이크 켜졌어. …야, 딴 데 다닌다는 말은 왜 외우고 있어? 네가 이겼잖아!',
+        loss: '지점 계약서부터 볼래? 아니면 한 판 더 할래?',
     },
 ];
 
@@ -106,15 +112,11 @@ export class DojangTour {
         for (const key of ['tour-warning', 'tour-result-warning'])
             this.#id(key).textContent = '기기에 저장할 수 없어 이 창에서만 진행됩니다.';
     }
+    get members() {
+        return RIVALS[this.#cleared - 1]?.members ?? STARTING_MEMBERS;
+    }
     #menu() {
-        this.#id('tour-progress').textContent =
-            this.#cleared === 4
-                ? '완주'
-                : this.#cleared === 3
-                  ? '결승'
-                  : this.#cleared
-                    ? this.#cleared + ' / 3'
-                    : '시작';
+        this.#id('tour-progress').textContent = '관원 ' + this.members + '명';
     }
     unlocked(index) {
         return Number.isInteger(index) && index >= 0 && index < RIVALS.length && index <= this.#cleared;
@@ -134,6 +136,7 @@ export class DojangTour {
         this.#page = page;
         this.#panel.dataset.page = page;
         this.#id('tour-tag').textContent = tag;
+        this.#id('tour-roster').textContent = '관원 ' + (page === 'opening' ? STARTING_MEMBERS : this.members) + '명';
         this.#id('tour-title').textContent = title;
         this.#id('tour-copy').textContent = copy;
         this.#id('tour-action').textContent = action;
@@ -148,17 +151,17 @@ export class DojangTour {
         if (page === 'opening')
             this.#show(
                 page,
-                '도장깨기   /   목요일 저녁',
-                '마지막 매트 한 장',
-                '일요일이면 우리 도장이 이사 간다. 작년 우승자 서진이와 마지막으로 한 판만 더 붙고 싶다. 둘이 처음 겨뤘던 이 매트에서.\n\n교류전 결승은 도전자가 장소를 고른다. 세 체육관의 대표를 이기고 초대장에 인장 세 개를 받아 오자.',
-                this.#cleared ? '초대장 보기' : '첫 도장으로',
+                '도장깨기   /   블룸태권도',
+                '우리 도장 망하게 생겼다',
+                '폐업 직전인 블룸태권도. 남은 관원은 나 하나. 관장님이 짐을 싸다 말고 도전장을 내밀었다.\n\n“세 군데 깨면 천하태권도랑 생방송이야. 이기면 우리 도장 이름 좀 말해.”\n“지면요?”\n“딴 데 다닌다고 해.”',
+                this.#cleared ? '도전장 보기' : '해뜰관으로',
             );
         else
             this.#show(
                 page,
-                '도장깨기   /   결승 승리',
-                '한 장 더 찍자!',
-                '“잠깐, 민재 안경에 또 김 꼈어!”\n\n하람이 셔터를 한 번 더 눌렀다. 태산이랑 서진이가 매트를 마저 말았다. 새 도장에 제일 먼저 걸 사진이 생겼다.',
+                '생방송 다음 날',
+                '신발장이 모자란다',
+                '“블룸태권도입니다!”\n30초 중에 딱 2초 썼다.\n\n“관장님, 이제 도장 안 접어요?”\n“어. 저기 의자 좀 접어 봐. 애들 발 찰 자리가 없어.”',
                 '다시 겨루기',
             );
     }
@@ -171,13 +174,12 @@ export class DojangTour {
             rival.time + '   /   ' + rival.gym,
             rival.name,
             rival.line,
-            index === 3 ? '결승 시작' : '겨루기 시작',
+            index === 3 ? '총관장에게 도전' : '겨루기 시작',
         );
         this.#id('tour-art').dataset.stage = index;
         this.#id('tour-lead').textContent = rival.lead;
         this.#id('tour-style').textContent = rival.style;
-        this.#id('tour-count').textContent =
-            this.#cleared >= 3 ? '결승 장소  ·  우리 도장' : '교류전 초대장  ·  인장 ' + this.#cleared + ' / 3';
+        this.#id('tour-count').textContent = '도전장  ·  인장 ' + Math.min(this.#cleared, 3) + ' / 3';
         this.#buttons.forEach((button, i) => {
             button.disabled = i > this.#cleared;
             button.dataset.won = i < this.#cleared;
@@ -198,7 +200,7 @@ export class DojangTour {
         const call = this.#id('tour-call');
         call.getAnimations().forEach((animation) => animation.cancel());
         call.textContent = rival
-            ? (stage === 3 ? '결승' : stage + 1 + '차전') + '  ·  ' + rival.gym + '  /  ' + rival.name
+            ? (stage === 3 ? '본관' : stage + 1 + '차전') + '  ·  ' + rival.gym + '  /  ' + rival.name
             : '';
     }
     announce() {
@@ -225,11 +227,14 @@ export class DojangTour {
         this.#id('restart-match').textContent = !won
             ? '다시 도전'
             : stage === 3
-              ? '기념사진 보기'
+              ? '생방송 인터뷰'
               : stage === 2
-                ? '우리 도장으로'
+                ? '천하태권도 본관으로'
                 : '다음 도장으로';
+        const recruitment = this.#id('tour-recruitment');
+        recruitment.textContent = '';
         if (won && this.#cleared === stage) {
+            recruitment.textContent = '블룸태권도   ·   관원 ' + this.members + '명 → ' + rival.members + '명';
             this.#cleared = stage + 1;
             this.#menu();
             this.#persist(this.#cleared);

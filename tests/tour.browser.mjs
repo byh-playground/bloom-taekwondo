@@ -15,6 +15,7 @@ try {
     await page.waitForSelector('#tour[open][data-page="opening"]');
     await page.tap('#tour-action');
     assert.equal(await page.innerText('#tour-title'), '민재');
+    assert.equal(await page.innerText('#tour-roster'), '관원 1명');
     assert.equal(await page.locator('#tour-stamps button:disabled').count(), 3);
     assert.equal(await page.locator('canvas').getAttribute('data-player-health'), null);
     await page.tap('#tour-action');
@@ -37,11 +38,24 @@ try {
     await page.tap('#tour-start');
     await page.waitForSelector('#tour[open][data-page="visit"]');
     assert.equal(await page.innerText('#tour-title'), '서진');
+    assert.equal(await page.innerText('#tour-roster'), '관원 9명');
+    assert.match(await page.innerText('#tour-tag'), /천하태권도/);
     assert.equal(await page.locator('#tour-stamps [data-won="true"]').count(), 3);
     await page.setViewportSize({ width: 568, height: 320 });
     await page.tap('#tour-action');
     await page.waitForSelector('canvas[data-player-health="100"]');
     assert.equal(await page.innerText('#opponent-name'), '서진');
+    await page.tap('#home');
+    await page.evaluate(() =>
+        localStorage.setItem('bloom-taekwondo/tour/invitation', JSON.stringify({ schema: 1, revision: 4, cleared: 4 })),
+    );
+    await page.reload();
+    await page.tap('#tour-start');
+    await page.waitForSelector('#tour[open][data-page="ending"]');
+    assert.equal(await page.innerText('#tour-roster'), '관원 16명');
+    await page.tap('#tour-action');
+    assert.equal(await page.innerText('#tour-roster'), '관원 16명');
+    assert.equal(await page.locator('#tour-stamps button:disabled').count(), 0);
     assert.deepEqual(errors, []);
     console.log('Tour invitation, locked stages, restart, quick match isolation and saved final passed.');
 } finally {
