@@ -7,6 +7,42 @@ export class CanvasMeshRenderer {
     #canvas;
     #ctx;
     #cache = new WeakMap();
+    #cloth = new WeakMap();
+    bindGarment(mesh, parts) {
+        // The canvas renderer interleaves sections of the same surface with equipment.
+        const points = Array.from({ length: mesh.geometry.attributes.position.count }, () => new Vector3());
+        this.#cloth.set(mesh, points);
+        parts.forEach((part, i) =>
+            this.#cloth.set(part, { mesh, points, ranges: mesh.geometry.ranges.filter((r) => r.part === i) }),
+        );
+    }
+    #drawCloth({ mesh, points, ranges }) {
+        const { normal } = mesh.geometry.attributes;
+        const indices = mesh.geometry.index.array;
+        const ctx = this.#ctx;
+        const tint = mesh.material.color.clone();
+        for (const { start, end } of ranges) {
+            for (let i = start; i < end; i += 3) {
+                const a = points[indices[i]],
+                    b = points[indices[i + 1]],
+                    c = points[indices[i + 2]];
+                if ((b.x - a.x) * (c.y - a.y) >= (c.x - a.x) * (b.y - a.y)) continue;
+                ctx.beginPath();
+                ctx.moveTo(a.x, a.y);
+                ctx.lineTo(b.x, b.y);
+                ctx.lineTo(c.x, c.y);
+                ctx.closePath();
+                ctx.fillStyle = tint
+                    .copy(mesh.material.color)
+                    .multiplyScalar(0.86 + 0.2 * normal.getY(indices[i]))
+                    .getStyle();
+                ctx.strokeStyle = ctx.fillStyle;
+                ctx.lineWidth = 0.8;
+                ctx.fill();
+                ctx.stroke();
+            }
+        }
+    }
     #view = new Matrix4();
     #matrix = new Matrix4();
     #ratio = 1;
@@ -157,13 +193,20 @@ export class CanvasMeshRenderer {
             if (!m.visible) continue;
             if (m.isGroup) groups.push(m);
             else if (m.isMesh) {
-                if (m.geometry.type === 'OctahedronGeometry') sparks.push(m);
+                if (this.#cloth.has(m)) {
+                    this.#cloth.get(m).forEach((v, i) => {
+                        v.fromBufferAttribute(m.geometry.attributes.position, i).applyMatrix4(this.#view);
+                        v.x = ((1 + v.x) * this.#canvas.width) / 2;
+                        v.y = ((1 - v.y) * this.#canvas.height) / 2;
+                    });
+                } else if (m.geometry.type === 'OctahedronGeometry') sparks.push(m);
                 else this.#mesh(m);
             }
         }
         const depth = (m) => m.position.clone().applyMatrix4(this.#view).z;
         groups.sort((a, b) => depth(b) - depth(a));
         for (const group of groups) {
+            if (this.#cloth.has(group)) this.#drawCloth(this.#cloth.get(group));
             for (const child of group.children) {
                 if (!child.visible || !child.isMesh) continue;
                 // Canvas has no depth buffer. Hide facial details behind the skull.
