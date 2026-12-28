@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { holdPresentation } from './presentation-fixture.mjs';
 import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
 
@@ -50,10 +51,29 @@ try {
     const target = { x: 250, y: 416, id: 2 };
     const canvas = page.locator('canvas');
     assert.equal(await page.locator('#attack-heavy').count(), 0);
-    await touch('touchStart', target);
-    await touch('touchCancel');
-    await page.waitForTimeout(310);
-    assert.equal(await canvas.getAttribute('data-last-id'), '0');
+    assert.equal(await canvas.getAttribute('data-last-id'), '0', 'stick motion must not start an attack');
+    // Send cancellation in the same input burst, not after a slow GPU round trip.
+    await holdPresentation(page);
+    try {
+        await canvas.evaluate((c) => {
+            window.touchTrace = [];
+            for (const name of ['pointerdown', 'pointercancel'])
+                c.addEventListener(name, (e) => window.touchTrace.push([name, e.timeStamp, performance.now()]), {
+                    once: true,
+                });
+        });
+        await Promise.all([touch('touchStart', target), touch('touchCancel')]);
+        await page.waitForTimeout(310);
+        const trace = await page.evaluate(() => window.touchTrace);
+        assert.deepEqual(
+            trace.map((e) => e[0]),
+            ['pointerdown', 'pointercancel'],
+        );
+        assert.ok(trace[1][2] - trace[0][2] < 220, JSON.stringify(trace));
+        assert.equal(await canvas.getAttribute('data-last-id'), '0', JSON.stringify(trace));
+    } finally {
+        await page.evaluate(() => window.resumeRender());
+    }
     const pad = await page.locator('#stick').boundingBox();
     const stick = { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2, id: 1 };
     await touch('touchStart', stick);

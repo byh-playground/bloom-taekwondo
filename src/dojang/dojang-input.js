@@ -95,13 +95,11 @@ export class DojangInput {
             const press = { id: event.pointerId, start: event.timeMs, point: event, timer: null };
             this.#press = press;
             this.#ports.preview(event, DojangInput.holdMs);
-            // The attack lifetime begins at commitment, independently of display RAF.
-            press.timer = setTimeout(
-                () => {
-                    if (this.#press === press) this.#commitPress('heavy');
-                },
-                Math.max(0, press.start + DojangInput.holdMs - performance.now()),
-            );
+            // A delayed down event must not immediately fire ahead of a queued up/cancel.
+            // Release still uses the time between the two physical events.
+            press.timer = setTimeout(() => {
+                if (this.#press === press) this.#commitPress('heavy');
+            }, DojangInput.holdMs);
             return;
         }
         const press = this.#press;
