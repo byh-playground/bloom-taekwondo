@@ -1,3 +1,4 @@
+import { POISE_MAX } from '../src/dojang/combat.js';
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
@@ -558,7 +559,7 @@ try {
         assert.equal(await PAGE.locator('#push').isVisible(), false);
         const poise = await PAGE.evaluate(() => window.__firstPoise);
         assert.ok(poise.health < 100, JSON.stringify(poise));
-        assert.ok(Number(poise.value) > 0 && Number(poise.value) < 32, JSON.stringify(poise));
+        assert.ok(Number(poise.value) > 0 && Number(poise.value) < POISE_MAX, JSON.stringify(poise));
         assert.equal(poise.broken, 'false');
         assert.equal(poise.aria, poise.value);
         assert.equal(poise.diagnostic, poise.value);

@@ -35,6 +35,7 @@ for (const tourStage of [0, 1, 2, 3]) {
         rival.free();
     }
 
+    // Reserve enough for a light follow-up instead of forcing heavy attacks on empty.
     // All four are beatable by the same regular player controls, with no damage overrides.
     const duel = new Dojang({ mode: 'match', tourStage });
     try {
@@ -58,7 +59,10 @@ for (const tourStage of [0, 1, 2, 3]) {
                 x: x * speed,
                 z: z * speed,
                 attack: aim
-                    ? { kind: 'heavy', target: { x: chest.x - 0.14 * x, y: chest.y, z: chest.z - 0.14 * z } }
+                    ? {
+                          kind: f.stamina >= 40 ? 'heavy' : 'light',
+                          target: { x: chest.x - 0.14 * x, y: chest.y, z: chest.z - 0.14 * z },
+                      }
                     : null,
             });
         }

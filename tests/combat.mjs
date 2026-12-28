@@ -10,7 +10,8 @@ assert.ok(light < heavy && ATTACKS.light.rate > ATTACKS.heavy.rate);
 const meter = new Poise();
 assert.equal(meter.hit(light), false);
 assert.equal(meter.hit(heavy), light + heavy >= POISE_MAX);
-if (!meter.snapshot().broken) assert.equal(meter.hit(light), true);
+assert.equal(meter.hit(POISE_MAX - light - heavy - 1), false);
+assert.equal(meter.hit(1), true);
 assert.equal(meter.snapshot().value, POISE_MAX);
 meter.tick(1, true);
 assert.equal(meter.snapshot().broken, true);
@@ -206,7 +207,7 @@ for (const chain of sequences) {
                 const letter = chain[sent++];
                 attack = {
                     kind: letter === '평' ? 'light' : 'heavy',
-                    target: { x: 0.328, y: letter === '평' ? 1.29 : 1.65, z: 0 },
+                    target: { x: 0.328, y: letter === '평' || chain.length > 3 ? 1.29 : 1.65, z: 0 },
                 };
             }
             f = step(game, attack);
@@ -250,3 +251,76 @@ assert.ok(single.light.hitTick < single.heavy.hitTick);
 assert.ok(single.light.duration < single.heavy.duration);
 assert.ok(single.light.damage < single.heavy.damage);
 console.log('single attack timings at 120 Hz', single);
+
+// A real foot has to land twice to arm the third kick. These are measured
+// stationary bag targets, not synthetic hits or forced animation events.
+for (const [sequence, expected, heights] of [
+    ['평평강', 'double', [1.29, 1.4, 1.29]],
+    ['평강평', 'narae'],
+    ['강평강', 'back'],
+    ['강강평', 'hook'],
+    ['평평강', null], // second kick misses the moving bag
+]) {
+    const game = new Dojang();
+    try {
+        let f,
+            sent = 0;
+        for (let tick = 0; tick < 420; tick++) {
+            let attack = null;
+            if (sent < 3 && (!f || (f.last?.id === sent && (!f.phase || f.phase >= 0.85)))) {
+                attack = {
+                    kind: sequence[sent] === '평' ? 'light' : 'heavy',
+                    target: { x: 0.328, y: heights?.[sent] ?? 1.29, z: 0 },
+                };
+                sent++;
+            }
+            f = game.advance({ dt: 1 / 120, x: 0, z: 0, attack });
+            if (f.last?.id === 3 && !f.phase) break;
+        }
+        console.log(sequence, f.last.label, f.hits, f.stamina);
+        assert.equal(f.last.technique, expected);
+        if (expected) {
+            assert.equal(f.hits, 3);
+            assert.ok(f.last.impulse > 0);
+        }
+    } finally {
+        game.free();
+    }
+}
+assert.equal(CombatRules.healthDamage(20, true), 26);
+assert.equal(CombatRules.healthDamage(20, false), 20);
+assert.ok(CombatRules.damageFor('heavy', 8) * 2 < POISE_MAX);
+
+const headMatch = new Dojang({ mode: 'match' });
+try {
+    let f = headMatch.snapshot();
+    const target = { x: f.opponent.parts[2][0].x - 0.12, y: 1.65, z: 0 };
+    for (let tick = 0; tick < 95 && !f.last?.hit; tick++)
+        f = headMatch.advance({ dt: 1 / 120, x: 0, z: 0, attack: tick ? null : { kind: 'heavy', target } });
+    assert.equal(f.last.head, true);
+    assert.equal(f.stamina, 55);
+    assert.equal(f.last.damage, Math.round(f.opponent.poise.value * 1.3));
+    assert.equal(f.match.opponentHealth, 100 - f.last.damage);
+} finally {
+    headMatch.free();
+}
+
+const tired = new Dojang();
+try {
+    const high = command('heavy');
+    high.target.y = 1.65;
+    let f;
+    for (let i = 0; i < 225; i++) {
+        f = step(tired, i % 90 === 0 ? high : null);
+        if (i === 180) {
+            assert.equal(f.exhausted, true);
+            assert.equal(f.stamina, 10);
+        }
+    }
+    assert.equal(f.last.id, 2);
+    for (let i = 0; i < 600; i++) f = step(tired);
+    assert.equal(f.stamina, 100);
+    assert.equal(f.last.id, 2);
+} finally {
+    tired.free();
+}

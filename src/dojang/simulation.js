@@ -1,4 +1,16 @@
-import { ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, CombatRules } from './combat.js';
+import { shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
+import {
+    FINISHERS,
+    STAMINA_MAX,
+    REST_DELAY,
+    STAMINA_RATE,
+    ATTACKS,
+    MOVE_SPEED,
+    COMBO_WINDOW,
+    AttackBuffer,
+    Poise,
+    CombatRules,
+} from './combat.js';
 import { Recovery } from './recovery.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
@@ -134,7 +146,7 @@ class Fighter {
                     0.45,
                 );
                 direction.normalize();
-                hit = { body: pad.parent(), point, direction, impulse, speed: contact.speed };
+                hit = { head: pad === pads[1], body: pad.parent(), point, direction, impulse, speed: contact.speed };
             });
         }
         return hit;
@@ -153,6 +165,10 @@ class Fighter {
     #airborne;
     #poise;
     #combo;
+    #chain = '';
+    #stamina = STAMINA_MAX;
+    #rest = 0;
+    #exhaustedUntil = 0;
     #comboUntil;
     #previousKick;
     #wasRecovering;
@@ -207,7 +223,10 @@ class Fighter {
         this.#MASS = this.#BODIES.reduce((sum, body) => sum + body.mass(), 0);
         this.#airborne = false;
         this.#poise = new Poise();
+        this.#chain = '';
         this.#combo = '';
+        this.#stamina = STAMINA_MAX;
+        this.#rest = this.#exhaustedUntil = 0;
         this.#comboUntil = 0;
         this.#previousKick = null;
         this.#wasRecovering = false;
@@ -248,6 +267,7 @@ class Fighter {
     cancelAction() {
         this.#action = null;
         this.#buffer.clear();
+        this.#chain = '';
         this.#combo = '';
         this.#previousKick = null;
         this.#jump = 0;
@@ -259,7 +279,8 @@ class Fighter {
     receiveImpact(hit, knockout, force = false) {
         this.#buffer.clear();
         if (this.#RECOVERY.mode && !knockout) return;
-        const broken = this.#poise.hit(hit.damage, knockout || force);
+        this.#chain = '';
+        const broken = this.#poise.hit(hit.poiseDamage ?? hit.damage, knockout || force);
         const scale = broken ? 1 : ATTACKS[hit.kind].impulse;
         // Rapier's collision already applied an impulse. Apply only the residual
         // arcade impulse at the contact point so the actual joints receive torque.
@@ -302,6 +323,9 @@ class Fighter {
     #begin({ target: point, kind }) {
         const profile = ATTACKS[kind];
         const linked = this.#clock <= this.#comboUntil && this.#previousKick;
+        const letter = kind === 'heavy' ? '강' : '평';
+        if (!linked || !this.#last?.hit) this.#chain = '';
+        const finisher = FINISHERS[this.#chain + letter];
         if (!linked) this.#combo = '';
         this.#yaw = Math.atan2(this.#ROOT.z - point.z, point.x - this.#ROOT.x);
         const LOAD = Fighter.#limit(
@@ -326,7 +350,10 @@ class Fighter {
                 OPTIONS.push({ ...M, score: M.score + variety, side: SIDE, clip: C, index: I });
             }
         }
-        const CHOICE = OPTIONS.sort((a, b) => b.score - a.score)[0];
+        OPTIONS.sort((a, b) => b.score - a.score);
+        const CHOICE = finisher
+            ? OPTIONS.find((o) => o.clip.id === finisher.clip && o.side === -this.#previousKick.side)
+            : OPTIONS[0];
         // Continuous search selects the kick and leg. The shared body decoder supplies the canonical guard.
         const motion = this.#fullBody.start(brain.goals[CHOICE.index]);
         if (motion.id !== CHOICE.clip.id) throw Error('동작 모델과 기술 순서 불일치');
@@ -341,6 +368,7 @@ class Fighter {
         point = { ...point, y: point.y + offset * brain.gain };
         this.#action = {
             kind,
+            technique: finisher?.id ?? null,
             profile,
             duration: motion.durationMs,
             ...CHOICE,
@@ -356,7 +384,8 @@ class Fighter {
         this.#last = {
             kind,
             id: this.#seq,
-            label: CHOICE.clip.label,
+            label: finisher?.label ?? CHOICE.clip.label,
+            technique: finisher?.id ?? null,
             side: CHOICE.side,
             hit: false,
             air: this.#action.air,
@@ -379,11 +408,15 @@ class Fighter {
     }
     prepare(input) {
         this.#clock += DT;
+        const regen = Math.max(0, DT - this.#rest);
+        this.#rest = Math.max(0, this.#rest - DT);
+        if (regen > 0) this.#stamina = Math.min(STAMINA_MAX, this.#stamina + STAMINA_RATE * regen);
         this.#elapsed += DT;
         if (this.#wasRecovering && !this.#RECOVERY.mode) this.#poise.restored();
         this.#wasRecovering = Boolean(this.#RECOVERY.mode);
         this.#poise.tick(DT, this.#wasRecovering);
         if (!this.#action && this.#clock > this.#comboUntil) {
+            this.#chain = '';
             this.#combo = '';
             this.#previousKick = null;
         }
@@ -415,8 +448,15 @@ class Fighter {
             (!this.#action || (this.#action.phase > this.#action.clip.contact + 0.12 && this.#ready > 0.5)) &&
             this.#risk < 0.45
         ) {
-            this.#action = null;
-            this.#begin(this.#buffer.take(this.#inputClock));
+            const command = this.#buffer.take(this.#inputClock);
+            const cost = CombatRules.cost(command.kind, command.target.y);
+            if (this.#stamina + 1e-8 >= cost) {
+                this.#stamina = Math.max(0, this.#stamina - cost);
+                this.#rest = REST_DELAY;
+                this.#exhaustedUntil = 0;
+                this.#action = null;
+                this.#begin(command);
+            } else this.#exhaustedUntil = this.#clock + 0.5;
         }
         const SPEED = this.#action ? (this.#ROOT.y > 0 ? 1.65 : 0.95) : MOVE_SPEED;
         const WANT = ASSIST ?? new Vector3(input.x, 0, input.z).clampLength(0, 1).multiplyScalar(SPEED);
@@ -514,6 +554,7 @@ class Fighter {
         channels[3] += LEAN * 0.1 * (1 - BLEND);
         channels[4] += SIDE * STEPS[0][6] * (1 - BLEND);
         channels[3] += this.#RECOVERY.lean;
+        if (this.#action?.technique) shapeChannels(this.#action, channels);
         const PARTS = RigPose.fromChannels(channels, SIDE, 0.5, (ankle, sign, attack) => {
             const INDEX = sign === 1 ? 0 : 1;
             const [X, Z, LIFT, TUCK, CONTACT] = STEPS[INDEX];
@@ -550,6 +591,7 @@ class Fighter {
                     ankle.y += (this.#action.point.y - ankle.y) * weight;
                 }
             }
+            if (this.#action?.technique) shapeAnkle(this.#action, ankle, attack);
         });
         if (SIDE < 0) {
             for (let i = 3; i < 6; i++) {
@@ -574,6 +616,7 @@ class Fighter {
                 PARTS[i].rotation.slerp(q, BLEND * brain.guard);
             }
         }
+        if (this.#action?.technique) shapePose(this.#action, PARTS);
         const AXIS = this.#axis();
         for (const P of PARTS) {
             P.center.applyQuaternion(ROT).add(ORIGIN);
@@ -667,7 +710,10 @@ class Fighter {
             }
             if (hit) {
                 hit.kind = A.kind;
-                hit.damage = CombatRules.damageFor(A.kind, hit.speed);
+                hit.poiseDamage = CombatRules.damageFor(A.kind, hit.speed);
+                hit.damage = CombatRules.healthDamage(hit.poiseDamage, hit.head);
+                this.#last.head = hit.head;
+                this.#chain = (this.#chain + (A.kind === 'light' ? '평' : '강')).slice(-2);
                 A.hit = true;
                 this.#hits++;
                 this.#last.hit = true;
@@ -678,6 +724,7 @@ class Fighter {
             }
             A.phase += (CombatRules.strikeRate(A) * DT) / A.clip.durationMs;
             if (A.phase >= 1) {
+                if (!A.hit) this.#chain = '';
                 this.#action = null;
             }
         }
@@ -712,6 +759,9 @@ class Fighter {
             phase: this.#action?.phase ?? 0,
             hits: this.#hits,
             queued: Boolean(this.#buffer.peek(this.#inputClock)),
+            chain: this.#chain,
+            stamina: Math.floor(this.#stamina + 1e-8),
+            exhausted: this.#clock < this.#exhaustedUntil,
             combo: this.#combo,
             poise: this.#poise.snapshot(),
             recovery: this.#RECOVERY.mode,
@@ -730,6 +780,10 @@ class Fighter {
                 airborne: this.#airborne,
                 combo: this.#combo,
                 comboUntil: this.#comboUntil,
+                chain: this.#chain,
+                stamina: this.#stamina,
+                rest: this.#rest,
+                exhaustedUntil: this.#exhaustedUntil,
                 previousKick: this.#previousKick,
                 wasRecovering: this.#wasRecovering,
                 action: this.#action,
@@ -765,6 +819,10 @@ class Fighter {
             airborne: this.#airborne,
             combo: this.#combo,
             comboUntil: this.#comboUntil,
+            chain: this.#chain,
+            stamina: this.#stamina,
+            rest: this.#rest,
+            exhaustedUntil: this.#exhaustedUntil,
             previousKick: this.#previousKick,
             wasRecovering: this.#wasRecovering,
             action: this.#action,
