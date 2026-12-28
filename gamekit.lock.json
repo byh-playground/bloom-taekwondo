@@ -20,6 +20,8 @@
         "pwa": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.83.0/pwa.js",
         "pwa-build": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.83.0/pwa-build.mjs",
         "hud": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.83.0/hud.js",
-        "save": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.83.0/save.js"
+        "save": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.83.0/save.js",
+        "audio": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.83.0/audio.js",
+        "camera-feel": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@v0.83.0/camera-feel.js"
     }
 }

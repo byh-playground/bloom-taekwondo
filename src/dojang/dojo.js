@@ -1,3 +1,5 @@
+import { DojangSound } from './sound.js';
+import { MatchFeel } from './match-feel.js';
 import { DojangTour } from './tour.js';
 import { enableInstallation } from './installation.js';
 import { SpatialHud } from './spatial-hud.js';
@@ -19,6 +21,8 @@ class DojangApplication {
     #hud;
     #scene;
     #spatialHud;
+    #sound;
+    #feel;
     #host;
     #local;
     #navigation;
@@ -47,7 +51,7 @@ class DojangApplication {
     #stage;
     constructor() {
         this.#element = (id) => document.getElementById(id);
-        this.#canvas = document.querySelector('canvas');
+        this.#canvas = this.#element('arena');
         this.#hud = new DojangHud(this.#canvas, this.#element);
         this.#scene = new DojangScene(this.#canvas);
         this.#spatialHud = new SpatialHud(this.#scene, this.#canvas, this.#element);
@@ -61,6 +65,8 @@ class DojangApplication {
         });
         this.#pacer = new FramePacer({ minHz: 60 });
         this.#reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+        this.#sound = new DojangSound();
+        this.#feel = new MatchFeel(this.#scene, this.#element('strike-fx'), this.#sound, this.#reducedMotion);
         this.#version = document.querySelector('meta[name="bloom-version"]')?.content;
         this.#element('version').textContent = this.#version ? 'v' + this.#version : '';
         this.#state = null;
@@ -189,6 +195,14 @@ class DojangApplication {
             this.#goHome();
         };
         this.#element('reload').onclick = () => location.reload();
+        document.addEventListener('click', (e) => {
+            if (
+                e.target.closest(
+                    '#tour-stamps button, #tour-photo, #online-start, #online-cancel, #resume, #home, #result-home, #pause-home, #tour-close, #show',
+                )
+            )
+                this.#sound.play('select', 0.63);
+        });
         this.#element('show').onclick = () => {
             if (this.#active() && this.#inPractice()) this.#input.show();
         };
@@ -238,6 +252,7 @@ class DojangApplication {
                 this.#online.leave();
                 this.#local.close();
                 this.#input.dispose();
+                this.#sound.dispose();
                 void this.#host.close();
             }
         });
@@ -274,6 +289,7 @@ class DojangApplication {
         if (!this.#inGame() || this.#ending() || this.#result()) return;
         this.#clear();
         this.#paused = on;
+        if (on) this.#sound.stop();
         this.#local.pause(on || document.hidden);
         if (!on) this.#submitInput();
         this.#element('icon').setAttribute('d', on ? 'M8 5L18 12L8 19Z' : 'M8 5v14M16 5v14');
@@ -325,7 +341,7 @@ class DojangApplication {
         this.#epoch++;
         this.#tour.enter(this.#stage);
         this.#scene.setTourStage(this.#stage ?? null);
-        this.#scene.resetImpact?.();
+        this.#feel.reset();
         this.#state = null;
         this.#failed = false;
         this.#paused = false;
@@ -392,6 +408,7 @@ class DojangApplication {
         if (this.#stage !== undefined && match.phase === 'result' && previousPhase !== 'result')
             this.#tour.result(this.#stage, match.winner);
         this.#hud.match(match, previousPhase);
+        this.#feel.finish(match, this.#stage);
         if (match.phase !== previousPhase) {
             this.#updateModal();
         }
@@ -413,11 +430,7 @@ class DojangApplication {
         this.#canvas.dataset.netConfirmed = confirmed;
         this.#displayMatch(match, previous);
         this.#hud.confirmed(this.#state, this.#inPractice());
-        this.#scene.confirmedImpact?.(
-            stable,
-            this.#onlinePose?.presented?.clock ?? this.#state.clock,
-            this.#online.guest,
-        );
+        this.#feel.confirmed(stable, this.#onlinePose?.presented?.clock ?? this.#state.clock, this.#online.guest);
     };
 
     #applyLocalConfirmed = (stable) => {
@@ -433,7 +446,7 @@ class DojangApplication {
         };
         if (stable.match) this.#displayMatch(stable.match, previous);
         this.#hud.confirmed(this.#state, this.#inPractice());
-        this.#scene.confirmedImpact?.(stable, this.#localPose?.presented?.clock ?? this.#state.clock, false);
+        this.#feel.confirmed(stable, this.#localPose?.presented?.clock ?? this.#state.clock, false);
     };
 
     #receiveFrame = (frame, context) => {
@@ -448,7 +461,7 @@ class DojangApplication {
     #receiveLocal = (frame) => {
         if (this.#online.active || this.#online.pairing) return;
         if (!this.#localPose || this.#localPoseGeneration !== frame.poseGeneration) {
-            if (this.#localPoseGeneration !== frame.poseGeneration) this.#scene.resetImpact?.();
+            if (this.#inGame() && this.#localPoseGeneration !== frame.poseGeneration) this.#feel.reset();
             this.#newLocalPose();
             this.#localPoseGeneration = frame.poseGeneration;
         }
@@ -475,6 +488,8 @@ class DojangApplication {
         }
         this.#state = f;
         if (!this.#inGame()) return;
+        const view = this.#online.active ? this.#onlinePose : this.#localPose;
+        this.#feel.confirmed(f, view?.presented?.clock ?? f.clock, f.redSeat);
         // 처리 중 이미 끝난 경기가 있었다면 일시정지 오버레이 대신 결과를 표시한다.
         if (f.match) this.#displayMatch(f.match, previousMatchPhase);
         if (this.#paused) return;
@@ -491,15 +506,17 @@ class DojangApplication {
     #presentLocal = (now) => {
         const pose = this.#localPose?.sample(now);
         if (pose) {
-            this.#scene.paint(pose);
-            if (this.#inGame()) this.#spatialHud.present(pose, this.#inPractice(), this.#mark);
+            if (this.#inGame()) {
+                this.#feel.present(pose);
+                this.#spatialHud.present(pose, this.#inPractice(), this.#mark);
+            } else this.#scene.paint(pose);
         }
     };
 
     #presentOnline = (now) => {
         const pose = this.#onlinePose?.sample(now);
         if (pose) {
-            this.#scene.paint(pose);
+            this.#feel.present(pose);
             this.#spatialHud.present(pose, this.#inPractice(), this.#mark);
         }
     };

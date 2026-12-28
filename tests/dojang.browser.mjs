@@ -83,7 +83,7 @@ try {
         assert.deepEqual(await TRANSPORT.evaluate(() => window.delayedReply), { id: 0, queued: false, hits: 0 });
         await transportAttack();
         await TRANSPORT.waitForFunction(() => document.querySelector('#hits').textContent === '01');
-        assert.equal(await TRANSPORT.locator('canvas').getAttribute('data-last-id'), '1');
+        assert.equal(await TRANSPORT.locator('#arena').getAttribute('data-last-id'), '1');
         await TRANSPORT.close();
         console.log(MOBILE ? 'touch transport expiry passed' : 'mouse transport expiry passed');
 
@@ -325,7 +325,7 @@ try {
         }
         await PAGE.waitForSelector('canvas[data-phase="0"][data-queued="false"]');
         await PAGE.waitForFunction(() => document.querySelector('canvas').dataset.combo === '');
-        assert.equal(await PAGE.locator('canvas').getAttribute('data-last-id'), '1');
+        assert.equal(await PAGE.locator('#arena').getAttribute('data-last-id'), '1');
         await attack();
         await PAGE.waitForSelector('canvas[data-last-id="2"]');
         await PAGE.locator('#reset')[MOBILE ? 'tap' : 'click']();
@@ -336,7 +336,7 @@ try {
         // This suspends only RAF callbacks, not DOM events or Worker replies.
         await holdPresentation(PAGE);
         try {
-            const beforeClock = Number(await PAGE.locator('canvas').getAttribute('data-simulation-clock'));
+            const beforeClock = Number(await PAGE.locator('#arena').getAttribute('data-simulation-clock'));
             await PAGE.waitForTimeout(250);
             await PAGE.waitForFunction(
                 (before) => Number(document.querySelector('canvas').dataset.simulationClock) > before,
@@ -352,7 +352,7 @@ try {
             await PAGE.evaluate(() => window.resumeRender());
         }
         await PAGE.waitForFunction(() => document.querySelector('#hits').textContent === '01');
-        assert.equal(await PAGE.locator('canvas').getAttribute('data-last-id'), '1');
+        assert.equal(await PAGE.locator('#arena').getAttribute('data-last-id'), '1');
         const pushPoint = MOBILE ? await PAGE.locator('#push').boundingBox() : null;
         await pushAndRecover(PAGE, () =>
             MOBILE
@@ -454,7 +454,7 @@ try {
             await PAGE.waitForSelector('canvas[data-jumps="0"]');
             await pushAndRecover(PAGE, () => PAGE.keyboard.press('e'));
             // Return to range manually after knockback, just as in a duel.
-            assert.ok(Number(await PAGE.locator('canvas').getAttribute('data-x')) < -0.7);
+            assert.ok(Number(await PAGE.locator('#arena').getAttribute('data-x')) < -0.7);
             await PAGE.keyboard.down('d');
             await PAGE.waitForFunction(() => Number(document.querySelector('canvas').dataset.x) > -0.85);
             await PAGE.keyboard.up('d');
@@ -566,11 +566,11 @@ try {
         await press('#pause');
         await PAGE.waitForTimeout(100);
         const time = await PAGE.locator('#match-time').textContent();
-        const physicsClock = await PAGE.locator('canvas').getAttribute('data-simulation-clock');
+        const physicsClock = await PAGE.locator('#arena').getAttribute('data-simulation-clock');
         await PAGE.waitForTimeout(1100);
         assert.equal(await PAGE.locator('#match-time').textContent(), time);
         assert.equal(
-            await PAGE.locator('canvas').getAttribute('data-simulation-clock'),
+            await PAGE.locator('#arena').getAttribute('data-simulation-clock'),
             physicsClock,
             'paused Worker must not advance physics',
         );

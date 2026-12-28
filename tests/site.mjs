@@ -31,6 +31,7 @@ await once(server, 'listening');
 try {
     for (const suite of [
         'pwa.browser',
+        'feedback.browser',
         'tour.browser',
         'controls.browser',
         'canvas',

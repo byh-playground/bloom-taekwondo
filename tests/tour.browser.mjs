@@ -17,7 +17,7 @@ try {
     assert.equal(await page.innerText('#tour-title'), '민재');
     assert.equal(await page.innerText('#tour-roster'), '관원 1명');
     assert.equal(await page.locator('#tour-stamps button:disabled').count(), 3);
-    assert.equal(await page.locator('canvas').getAttribute('data-player-health'), null);
+    assert.equal(await page.locator('#arena').getAttribute('data-player-health'), null);
     await page.tap('#tour-action');
     await page.waitForSelector('canvas[data-player-health="100"]');
     assert.equal(await page.innerText('#opponent-name'), '민재');
@@ -76,12 +76,12 @@ try {
     const film = '#tour-film canvas[data-renderer="webgl2"]';
     await page.tap('#tour-start');
     await page.waitForSelector(film);
-    assert.equal(await page.locator('body > canvas').getAttribute('data-player-health'), null);
+    assert.equal(await page.locator('#arena').getAttribute('data-player-health'), null);
     const frame = await page.locator(film).boundingBox();
     assert.ok(Math.abs(frame.width / frame.height - 16 / 9) < 0.01);
     await page.tap('#tour-film');
     await page.waitForSelector(visit);
-    assert.equal(await page.locator('canvas').count(), 1);
+    assert.equal(await page.locator('#tour-film canvas').count(), 0);
     assert.equal(await page.innerText('#tour-title'), '민재');
     await page.reload();
     await page.waitForSelector(visit);

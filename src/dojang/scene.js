@@ -309,51 +309,6 @@ class TourAppearance {
         this.#current = stage;
     }
 }
-class ImpactBurst {
-    #sparks;
-    #point = new T.Vector3();
-    #impact = -10;
-    #seen = 0;
-    age = Infinity;
-    kind;
-    constructor(builder, scene, color) {
-        const geometry = new T.OctahedronGeometry(0.042),
-            material = new T.MeshBasicMaterial({ color });
-        this.#sparks = Array.from({ length: 14 }, () => builder.mesh(scene, geometry, material));
-    }
-    note(fighter, clock) {
-        if (fighter?.hits > this.#seen && fighter.last?.impact) {
-            this.#impact = clock;
-            this.kind = fighter.last.kind;
-            this.#point.copy(fighter.last.impact);
-            this.#seen = fighter.hits;
-        }
-    }
-    reset() {
-        this.#impact = -10;
-        this.#seen = 0;
-    }
-    paint(fighter, clock) {
-        this.note(fighter, clock);
-        const age = Math.max(0, clock - this.#impact);
-        this.age = age;
-        this.#sparks.forEach((m, i) => {
-            m.visible = age < 0.28;
-            if (m.visible) {
-                const a = (i * TAU) / this.#sparks.length,
-                    distance = 0.08 + age * 1.65;
-                m.position.set(
-                    this.#point.x + Math.cos(a) * distance,
-                    this.#point.y + Math.sin(a) * distance,
-                    this.#point.z + 0.38 * distance,
-                );
-                m.scale.set(3, 1, 1).multiplyScalar(1 - age / 0.28);
-                m.rotation.z = a;
-            }
-        });
-    }
-}
-
 export class DojangScene {
     #renderer;
     #scene;
@@ -365,8 +320,10 @@ export class DojangScene {
     #opponent;
     #playerMarker;
     #opponentMarker;
-    #playerBurst;
-    #opponentBurst;
+    #display = new T.OrthographicCamera();
+    #bluePad;
+    #redPad;
+    #bagPad;
     #ray;
     #focus;
     #cameraOffset;
@@ -568,6 +525,11 @@ export class DojangScene {
             SCENE.add(copy);
             return copy;
         });
+        if (!film) {
+            this.#bluePad = this.#padMaterial(PARTS[1], builder.material(BLUE));
+            this.#redPad = this.#padMaterial(OPPONENT[1], builder.material(RED));
+            this.#bagPad = this.#padMaterial(BAG, builder.material(RED));
+        }
         this.#tour = new TourAppearance(builder, OPPONENT[2], panorama, RED);
         const marks = FighterEyes.marks();
         this.#blueEyes = new FighterEyes(PARTS[2], marks);
@@ -575,8 +537,6 @@ export class DojangScene {
         const PLAYER_MARKER = builder.marker(SCENE, 0x87fff0),
             OPPONENT_MARKER = builder.marker(SCENE, 0xffb4a1);
         this.#moveMarker(OPPONENT_MARKER, null, false);
-        const PLAYER_BURST = new ImpactBurst(builder, SCENE, GOLD),
-            OPPONENT_BURST = new ImpactBurst(builder, SCENE, 0xff805c);
         const RAY = new T.Raycaster(),
             FOCUS = new T.Vector3(),
             CAMERA_OFFSET = new T.Vector3(0, 3.3, 10);
@@ -595,8 +555,6 @@ export class DojangScene {
         this.#opponent = OPPONENT;
         this.#playerMarker = PLAYER_MARKER;
         this.#opponentMarker = OPPONENT_MARKER;
-        this.#playerBurst = PLAYER_BURST;
-        this.#opponentBurst = OPPONENT_BURST;
         this.#ray = RAY;
         this.#focus = FOCUS;
         this.#cameraOffset = CAMERA_OFFSET;
@@ -613,7 +571,6 @@ export class DojangScene {
         set.#bag.visible = false;
         for (const item of set.#bagBase) item.visible = false;
         set.#moveMarker(set.#playerMarker, null, false);
-        for (const burst of [set.#playerBurst, set.#opponentBurst]) burst.paint(null, 0);
         for (const part of set.#opponent) part.visible = true;
         return {
             world: set.#scene,
@@ -624,6 +581,14 @@ export class DojangScene {
             cloth: set.#uniforms,
             eyes: [set.#blueEyes, set.#redEyes],
         };
+    }
+    #padMaterial(group, source) {
+        // Separate the struck surface from headbands, gloves and trim sharing the same color.
+        const pad = source.clone();
+        pad.emissive.setHex(0xffd599);
+        pad.emissiveIntensity = 0;
+        for (const mesh of group.children) if (mesh.material === source) mesh.material = pad;
+        return pad;
     }
     setTourStage(stage) {
         this.#tour.set(stage);
@@ -652,7 +617,7 @@ export class DojangScene {
         this.#renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
         this.#renderer.setSize(innerWidth, innerHeight, false);
     }
-    paint(f) {
+    paint(f, cues, offset) {
         const [X, Y, Z] = f.root;
         const opponent = f.match && f.opponent;
         if (opponent) {
@@ -667,8 +632,6 @@ export class DojangScene {
         }
         const blue = f.redSeat ? opponent : f;
         const red = f.redSeat ? f : opponent;
-        this.#playerBurst.paint(blue, f.clock);
-        this.#opponentBurst.paint(red, f.clock);
         this.#camera.position.copy(this.#focus).add(this.#cameraOffset);
         this.#camera.lookAt(this.#focus);
         this.#camera.updateMatrixWorld();
@@ -689,19 +652,32 @@ export class DojangScene {
             }
         });
         const blueHealth = f.redSeat ? f.match.opponentHealth : f.match?.playerHealth;
-        this.#blueEyes.paint(this.#camera, f.clock, blue, blueHealth, opponent ? this.#opponentBurst : null);
+        this.#blueEyes.paint(this.#camera, f.clock, blue, blueHealth, opponent ? cues?.red : null);
         if (opponent)
             this.#redEyes.paint(
                 this.#camera,
                 f.clock,
                 red,
                 f.redSeat ? f.match.playerHealth : f.match.opponentHealth,
-                this.#playerBurst,
+                cues?.blue,
             );
+        this.#bluePad.emissiveIntensity = opponent ? (cues?.red.glow ?? 0) : 0;
+        this.#redPad.emissiveIntensity = cues?.blue.glow ?? 0;
+        this.#bagPad.emissiveIntensity = cues?.blue.glow ?? 0;
         this.#uniforms[0].geometry.pose(this.#parts);
         this.#uniforms[1].visible = !!opponent;
         if (opponent) this.#uniforms[1].geometry.pose(this.#opponent);
-        this.#renderer.render(this.#scene, this.#camera);
+        // Only the rendered view moves. Aim rays always use the stable camera.
+        this.#display.copy(this.#camera, false);
+        if (offset && (offset.shakeX || offset.shakeY || offset.zoomScale !== 1)) {
+            const unit = this.#cameraHeight / innerHeight;
+            this.#display.translateX(-offset.shakeX * unit);
+            this.#display.translateY(offset.shakeY * unit);
+            this.#display.zoom = offset.zoomScale;
+            this.#display.updateProjectionMatrix();
+            this.#display.updateMatrixWorld();
+        }
+        this.#renderer.render(this.#scene, this.#display);
     }
     #projected = new T.Vector3();
     get width() {
@@ -711,7 +687,7 @@ export class DojangScene {
         return innerHeight;
     }
     worldToScreenInto(x, y, z, out) {
-        const point = this.#projected.set(x, y, z).project(this.#camera);
+        const point = this.#projected.set(x, y, z).project(this.#display);
         out.x = ((point.x + 1) * this.width) / 2;
         out.y = ((1 - point.y) * this.height) / 2;
         return out;
@@ -746,14 +722,8 @@ export class DojangScene {
         return this.#ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 0, 1), -f.root[2]), new T.Vector3());
     }
 
-    confirmedImpact(stable, clock, away) {
-        this.#playerBurst.note(away ? stable.opponent : stable, clock);
-        this.#opponentBurst.note(away ? stable : stable.opponent, clock);
-    }
     resetImpact() {
         this.#blueEyes.reset();
         this.#redEyes.reset();
-        this.#playerBurst.reset();
-        this.#opponentBurst.reset();
     }
 }

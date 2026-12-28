@@ -248,7 +248,7 @@ async function run() {
             null,
             'transport readiness must not expose actionable controls before a physical sample',
         );
-        assert.equal(await touch.locator('canvas').getAttribute('data-presented-clock'), null);
+        assert.equal(await touch.locator('#arena').getAttribute('data-presented-clock'), null);
         await touch.evaluate(() => window.__releaseDuelPose());
     }
     try {
@@ -264,7 +264,7 @@ async function run() {
         );
         throw e;
     }
-    const snap = (p) => p.locator('canvas').evaluate((c) => ({ ...c.dataset }));
+    const snap = (p) => p.locator('#arena').evaluate((c) => ({ ...c.dataset }));
     const seats = await Promise.all(pages.map((p) => p.locator('body').getAttribute('data-seat')));
     assert.deepEqual([...seats].sort(), ['blue', 'red']);
     if (androidRole) {
