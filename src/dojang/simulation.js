@@ -637,7 +637,9 @@ class Fighter {
                 PARTS[i].rotation.slerp(q, BLEND * brain.guard);
             }
         }
-        const turn = TurnPose.sample(this.#action);
+        // A turn and its fitted reach form one target. The base pace/aim
+        // calibration runs before any chamber candidates have been fitted.
+        const turn = fit && TurnPose.sample(this.#action);
         if (turn) TurnPose.apply(this.#action, PARTS, turn, this.#ROOT);
         else if (this.#action?.technique) shapePose(this.#action, PARTS, style);
         const AXIS = this.#axis();
