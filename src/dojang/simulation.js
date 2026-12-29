@@ -1,7 +1,9 @@
 import { TurnPose } from './turn-pose.js';
 import { flight, orbit, chamber, takeoff, shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
 import { RechargingPool } from '../../sdk/behavior.js';
-import { STAMINA, ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, CombatRules } from './combat.js';
+import { Tactics } from './tactics.js';
+import { Footwork } from './footwork.js';
+import { TECHNIQUES, STAMINA, ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, CombatRules } from './combat.js';
 import { Recovery } from './recovery.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
@@ -42,8 +44,9 @@ const QUICK = {
     ],
 };
 const TOUR_RIVALS = [
-    { first: 3, approach: 0.44, range: 1.12, beats: [['light', 2.05]] },
+    { evade: 0.43, first: 3, approach: 0.44, range: 1.12, beats: [['light', 2.05]] },
     {
+        press: 0.94,
         first: 1.9,
         approach: 0.78,
         range: 1.02,
@@ -52,8 +55,9 @@ const TOUR_RIVALS = [
             ['light', 1.55],
         ],
     },
-    { first: 2.3, approach: 0.8, range: 1.07, retreat: 1.55, beats: [['heavy', 1.95]] },
+    { intercept: true, evade: 0.85, first: 2.3, approach: 0.8, range: 1.07, retreat: 1.55, beats: [['heavy', 1.95]] },
     {
+        adapt: true,
         first: 1.6,
         approach: 0.75,
         range: 1.06,
@@ -169,6 +173,8 @@ class Fighter {
     #previousKick;
     #wasRecovering;
     #buffer;
+    #recoil = null;
+    #footwork = new Footwork();
     #action;
     #inputClock;
     #yaw;
@@ -261,6 +267,7 @@ class Fighter {
         if (this.#airborne) this.#ROOT.y = Math.max(0, hip.y - HEIGHT);
     }
     cancelAction() {
+        this.#footwork.cancel();
         this.#action = null;
         this.#buffer.clear();
         this.#chain = '';
@@ -273,11 +280,14 @@ class Fighter {
         this.#ROOT.y = 0;
     }
     receiveImpact(hit, knockout, force = false) {
+        this.#footwork.cancel();
         this.#buffer.clear();
         if (this.#RECOVERY.mode && !knockout) return;
         this.#chain = '';
         const broken = this.#poise.hit(hit.poiseDamage ?? hit.damage, knockout || force);
-        const scale = broken ? 1 : ATTACKS[hit.kind].impulse;
+        const level = CombatRules.stagger(this.#poise.snapshot().value);
+        this.#recoil = !broken && level ? { x: hit.direction.x, z: hit.direction.z, level, start: this.#clock } : null;
+        const scale = broken ? 1 : ATTACKS[hit.kind].impulse * (hit.push ?? 1);
         // Rapier's collision already applied an impulse. Apply only the residual
         // arcade impulse at the contact point so the actual joints receive torque.
         const desired =
@@ -363,7 +373,11 @@ class Fighter {
                   )
                 : 0;
         point = { ...point, y: point.y + offset * brain.gain };
+        const forward = new Vector3().copy(point).sub(this.#ROOT).setY(0).normalize();
         this.#action = {
+            aimRange: Math.hypot(point.x - this.#ROOT.x, point.z - this.#ROOT.z),
+            forwardX: forward.x,
+            forwardZ: forward.z,
             kind,
             technique: finisher?.id ?? null,
             profile,
@@ -463,7 +477,10 @@ class Fighter {
         if (
             !this.#RECOVERY.mode &&
             this.#buffer.peek(this.#inputClock) &&
-            (!this.#action || (this.#action.phase > this.#action.clip.contact + 0.12 && this.#ready > 0.5)) &&
+            (!this.#action ||
+                (this.#action.phase > CombatRules.recoveryStart(this.#action) &&
+                    this.#clock >= (this.#action.followAt ?? Infinity) &&
+                    this.#ready > 0.5)) &&
             this.#risk < 0.45
         ) {
             const command = this.#buffer.take(this.#inputClock);
@@ -476,6 +493,14 @@ class Fighter {
         }
         const SPEED = this.#action ? (this.#ROOT.y > 0 ? 1.65 : 0.95) : MOVE_SPEED;
         const WANT = ASSIST ?? new Vector3(input.x, 0, input.z).clampLength(0, 1).multiplyScalar(SPEED);
+        const burst = this.#footwork.update(
+            this.#clock,
+            input,
+            new Vector3(Math.cos(this.#yaw), 0, -Math.sin(this.#yaw)),
+            !this.#action && !this.#airborne && !this.#RECOVERY.mode && !input.clearAttack && !this.#landing,
+            this.#stamina,
+        );
+        if (burst) WANT.set(burst.x, 0, burst.z).multiplyScalar(2.35);
         const accelerate = (error) => {
             if (Math.abs(error) < 0.01) {
                 return error;
@@ -498,6 +523,12 @@ class Fighter {
                 this.#VELOCITY.y = 0;
                 this.#landing = 0.16;
             }
+        }
+        const recoil = this.#recoil;
+        if (recoil?.level >= 2 && !this.#airborne && !this.#RECOVERY.mode) {
+            const brace = Math.max(0, 1 - (this.#clock - recoil.start) / 0.21) * (recoil.level - 1);
+            this.#VELOCITY.x += recoil.x * brace * DT * 9;
+            this.#VELOCITY.z += recoil.z * brace * DT * 9;
         }
         const WALK = Math.hypot(this.#VELOCITY.x, this.#VELOCITY.z);
         this.#gait += WALK * DT * 6.7;
@@ -666,6 +697,20 @@ class Fighter {
                 }
             }
         }
+        // Brace the shoulders first. A deeper stagger also drives the supporting gait back.
+        if (this.#recoil && !this.#RECOVERY.mode && !this.#airborne) {
+            const { x, z, level, start } = this.#recoil;
+            const progress = (this.#clock - start) / (0.16 + level * 0.06);
+            if (progress >= 1) this.#recoil = null;
+            else {
+                const sway = Math.sin(progress * Math.PI) * level;
+                for (const index of [1, 2, 9, 10, 11, 12, 13, 14]) {
+                    const offset = sway * (index === 2 ? 0.035 : 0.022);
+                    PARTS[index].center.x += x * offset;
+                    PARTS[index].center.z += z * offset;
+                }
+            }
+        }
         this.#RECOVERY.adjust(PARTS);
         const beforeDrive = this.#momentum();
         const motor = this.#rig.drive(
@@ -681,6 +726,19 @@ class Fighter {
         if (supported && !this.#airborne) {
             const step = turn?.id === 'round' ? 0.5 * turn.weight : 0;
             traction.copy(this.#VELOCITY);
+            const action = this.#action;
+            const technique = TECHNIQUES[action?.technique];
+            const advance = technique?.advance;
+            if (
+                advance &&
+                (!technique.clearance ||
+                    Math.hypot(BAG_POS.x - this.#ROOT.x, BAG_POS.z - this.#ROOT.z) > technique.clearance) &&
+                (!action.flight || (action.aimRange > 1.18 && action.aimRange < 1.4)) &&
+                action.phase < action.clip.contact
+            ) {
+                // Fixed aim from the command, never steer toward the opponent mid-kick.
+                traction.addScaledVector(new Vector3(action.forwardX, 0, action.forwardZ), advance);
+            }
             if (step) traction.addScaledVector(new Vector3(Math.cos(this.#yaw), 0, -Math.sin(this.#yaw)), step);
             traction
                 .setY(0)
@@ -739,8 +797,13 @@ class Fighter {
             }
             if (hit) {
                 hit.kind = A.kind;
-                hit.poiseDamage = CombatRules.damageFor(A.kind, hit.speed);
-                hit.damage = CombatRules.healthDamage(hit.poiseDamage, hit.head);
+                const spec = TECHNIQUES[A.technique];
+                const base = CombatRules.damageFor(A.kind, hit.speed);
+                const distance = Math.hypot(hit.point.x - this.#ROOT.x, hit.point.z - this.#ROOT.z);
+                const quality = CombatRules.contactQuality(spec, distance);
+                hit.push = (spec?.push ?? 1) * quality.push;
+                hit.poiseDamage = Math.round(base * (spec?.balance ?? 1) * quality.balance);
+                hit.damage = CombatRules.healthDamage(base, hit.head);
                 this.#last.head = hit.head;
                 A.hit = true;
                 this.#hits++;
@@ -754,6 +817,9 @@ class Fighter {
             // promote a still-live command even when there is no opponent.
             if (this.#chain && A.phase >= A.clip.contact - 0.1) this.#buffer.holdForChain(this.#inputClock);
             A.phase += (CombatRules.strikeRate(A) * DT) / A.clip.durationMs;
+            if (A.contact && this.#clock > A.contact.until) A.contact = null;
+            if (A.phase > CombatRules.recoveryStart(A) && A.followAt === undefined)
+                A.followAt = this.#clock + CombatRules.missDelay(A);
             if (A.phase >= 1) {
                 this.#action = null;
             }
@@ -834,6 +900,7 @@ class Fighter {
                 airCount: this.#airCount,
                 risk: this.#risk,
                 ready: this.#ready,
+                recoil: this.#recoil,
                 feedbackTicks: this.#feedbackTicks,
                 elapsed: this.#elapsed,
             },
@@ -841,6 +908,7 @@ class Fighter {
             vel: this.#VELOCITY.toArray(),
             refs: this.#REFERENCE.map((v) => v.toArray()),
             plants: this.#PLANTS.map((v) => v?.toArray() ?? null),
+            footwork: this.#footwork.capture(),
             poise: this.#poise.capture(),
             buffer: this.#buffer.capture(),
             recovery: this.#RECOVERY.capture(),
@@ -871,6 +939,7 @@ class Fighter {
             airCount: this.#airCount,
             risk: this.#risk,
             ready: this.#ready,
+            recoil: this.#recoil,
             feedbackTicks: this.#feedbackTicks,
             elapsed: this.#elapsed,
         } = d.scalars);
@@ -878,6 +947,7 @@ class Fighter {
         this.#VELOCITY.fromArray(d.vel);
         d.refs.forEach((v, i) => this.#REFERENCE[i].fromArray(v));
         d.plants.forEach((v, i) => (this.#PLANTS[i] = v ? new Vector3().fromArray(v) : null));
+        this.#footwork.load(d.footwork);
         this.#poise.load(d.poise);
         this.#buffer.load(d.buffer);
         this.#stamina.load(d.scalars.stamina, d.scalars.rest);
@@ -922,6 +992,18 @@ class Fighter {
     }
     get root() {
         return this.#ROOT;
+    }
+    get completedKick() {
+        return !this.#action ? this.#last : null;
+    }
+    get visibleWindup() {
+        return this.#action && this.#action.phase >= 0.19 && this.#action.phase < 0.36;
+    }
+    get opening() {
+        return CombatRules.counter(this.#action);
+    }
+    announceCounter(counter) {
+        this.#last.counter = counter;
     }
     get phase() {
         return this.#action?.phase ?? 0;
@@ -975,6 +1057,7 @@ export class Dojang {
     #ending;
     #winner;
     #neutral;
+    #tactics = new Tactics();
     #aiStrike;
     #rival;
     constructor({ pace, mode = 'practice', tourStage } = {}) {
@@ -1046,13 +1129,19 @@ export class Dojang {
         const difference = new Vector3().copy(this.#fighter.root).sub(this.#opponent.root).setY(0);
         const distance = difference.length();
         const direction = difference.normalize();
-        const style = this.#rival;
+        if (this.#rival.adapt)
+            this.#tactics.observe(this.#elapsed, this.#fighter.root, direction, this.#fighter.completedKick);
+        const style = this.#tactics.plan(this.#rival);
         let speed = distance > style.range ? style.approach : distance < 0.82 ? -0.5 : 0;
         if (style.retreat && this.#nextAttack - this.#elapsed > 0.48) speed = distance < style.retreat ? -0.6 : 0;
+        if (style.press && distance > style.range && this.#aiStrike > 0) speed = style.press;
+        if (style.evade && this.#fighter.visibleWindup && distance < 1.25) speed = -style.evade;
+        const intercept = style.intercept && (this.#fighter.visibleWindup || this.#fighter.opening === '회피');
+        if (intercept && distance <= 1.22) speed = 0;
         if (this.#opponent.phase) speed = 0;
         const input = { x: direction.x * speed, z: direction.z * speed };
         if (
-            this.#elapsed >= this.#nextAttack &&
+            this.#elapsed >= this.#nextAttack - (intercept ? 0.32 : 0) &&
             !this.#opponent.phase &&
             !this.#opponent.recovering &&
             !this.#fighter.recovering &&
@@ -1121,6 +1210,8 @@ export class Dojang {
                     true,
                 );
             this.#world.step();
+            const redOpening = this.#opponent?.opening;
+            const blueOpening = this.#fighter.opening;
             const playerHit = this.#fighter.finish(a);
             if (this.#pendingPush) {
                 this.#fighter.injectImpact(this.#pendingPush);
@@ -1129,7 +1220,7 @@ export class Dojang {
             if (this.#bag) {
                 this.#bagPoise.tick(DT);
                 if (playerHit) {
-                    this.#bagPoise.hit(playerHit.damage);
+                    this.#bagPoise.hit(playerHit.poiseDamage);
                 }
             }
             if (this.#duel) {
@@ -1139,6 +1230,8 @@ export class Dojang {
                     if (this.#ending >= MATCH.koSeconds) this.#result();
                     continue;
                 }
+                if (playerHit) this.#fighter.announceCounter(opponentHit ? '맞받기' : redOpening);
+                if (opponentHit) this.#opponent.announceCounter(playerHit ? '맞받기' : blueOpening);
                 // Both contacts resolve from the same physics step before evaluating KO.
                 if (playerHit && !this.#opponent.recovering)
                     this.#opponentHealth = Math.max(0, this.#opponentHealth - playerHit.damage);
@@ -1172,6 +1265,7 @@ export class Dojang {
             reason: this.#reason,
             ending: this.#ending,
             winner: this.#winner,
+            tactics: this.#tactics.capture(),
             aiStrike: this.#aiStrike,
             pendingPush: this.#pendingPush,
             blue: this.#fighter.capture(),
@@ -1197,6 +1291,7 @@ export class Dojang {
         this.#floor = this.#world.getCollider(this.#floor.handle);
         this.#fighter.rebind(this.#world, this.#floor);
         this.#opponent.rebind(this.#world, this.#floor);
+        this.#tactics.load(d.tactics);
         this.#fighter.load(d.blue);
         this.#opponent.load(d.red);
         ({

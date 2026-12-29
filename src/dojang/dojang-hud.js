@@ -189,7 +189,13 @@ export class DojangHud {
               ? (L.air ? '공중 ' : '') +
                 (special ? '✦ ' : L.side === 1 ? '오른발 ' : '왼발 ') +
                 L.label +
-                (HIT ? ' · 적중!' : f.phase > 0.78 && !L.hit ? ' · 빗나감' : '')
+                (HIT
+                    ? L.counter
+                        ? ' · ' + (L.counter === '맞받기' ? '맞받기!' : L.counter + ' 반격!')
+                        : ' · 적중!'
+                    : f.phase > 0.78 && !L.hit
+                      ? ' · 빗나감'
+                      : '')
               : '';
         const broke = !!f.poise?.broken || (!!f.targetPoise?.broken && HIT);
         this.action(
