@@ -83,7 +83,7 @@ def render(frames, times, joints, pixels, out, strike_side):
     base = np.full((720, 1280, 3), INK, np.uint8)
     text(base, "BLOOM   /   NARAE", 25, 38, WHITE, .8, 2)
     text(base, "01   VIDEO    /    FITTED FOOT MARKERS", 26, 74, MUTED)
-    text(base, "02   SMPL-X    /    3D VIEW", 653, 74, MUTED)
+    text(base, "02   BODY      /    3D VIEW", 653, 74, MUTED)
     text(base, "LEFT", 1102, 74, LEFT, .52, 2)
     text(base, "RIGHT", 1180, 74, RIGHT, .52, 2)
     text(base, "STRIKE   " + strike_side.upper(), 655, 38, LEFT if strike_side == "left" else RIGHT)
