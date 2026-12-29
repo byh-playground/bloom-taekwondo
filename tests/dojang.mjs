@@ -111,6 +111,11 @@ try {
 // A fixed sparring playthrough: the same control path is used by both athletes.
 const DUEL = new Dojang({ mode: 'match' });
 try {
+    const opening = DUEL.snapshot().match;
+    assert.equal(opening.maxHealth, 200);
+    assert.equal(opening.playerHealth, opening.maxHealth);
+    assert.equal(opening.opponentHealth, opening.maxHealth);
+    assert.equal(opening.remaining, 30);
     let f = DUEL.advance({ dt: 1 / 120, x: 0, z: 0 });
     let next = 0,
         impact = null,

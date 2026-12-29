@@ -32,6 +32,7 @@ try {
     for (const suite of [
         'pwa.browser',
         'feedback.browser',
+        'health.browser',
         'tour.browser',
         'controls.browser',
         'canvas',

@@ -94,7 +94,9 @@ for (const [latency, attacker] of [
             retained: pairs.map((p) => p.session.metrics.retainedSnapshotBytes),
         });
         assert.ok(pairs.every((p) => p.resultConfirmed));
-        assert.ok(health < 100);
+        assert.equal(a.adapter.frame.match.maxHealth, 200);
+        assert.equal(a.adapter.frame.match.reason, 'ko');
+        assert.equal(health, 0);
         assert.ok(pairs.reduce((s, p) => s + p.session.metrics.rollbacks, 0) > 0);
         assert.deepEqual(a.adapter.frame, b.adapter.frame);
         assert.equal(a.session.getStateHash(), b.session.getStateHash());

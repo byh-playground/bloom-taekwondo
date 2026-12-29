@@ -9,6 +9,7 @@ export class DojangHud {
     #result;
     #actionLabel;
     #guide;
+    #damageAnimations = new Map();
     #announced = 0;
     #until = 0;
     constructor(canvas, element) {
@@ -49,8 +50,14 @@ export class DojangHud {
         const meter = this.#id(side + '-health-meter');
         const fill = this.#id(side + '-health-fill');
         const echo = fill.previousElementSibling;
+        const gauge = meter.parentElement;
+        const loss = this.#id(side + '-loss');
         if (health === null) {
             this.#id(side + '-health').textContent = '—';
+            this.#clearDamage(side);
+            loss.textContent = '';
+            gauge.removeAttribute('data-critical');
+            meter.style.removeProperty('--hp');
             delete meter.dataset.health;
             echo.style.transition = 'none';
             echo.style.transform = 'scaleX(0)';
@@ -62,15 +69,58 @@ export class DojangHud {
         }
         if (meter.dataset.health === String(health) && meter.dataset.maxHealth === String(maxHealth)) return;
         this.#id(side + '-health').textContent = String(Math.ceil(health));
-        echo.style.transition =
-            meter.dataset.health !== undefined && health < Number(meter.dataset.health) ? '' : 'none';
+        const damage = Number(meter.dataset.health) - health;
+        this.#clearDamage(side);
+        const ratio = Math.max(0, Math.min(1, health / maxHealth));
+        gauge.toggleAttribute('data-critical', health > 0 && ratio <= 0.25);
+        meter.style.setProperty('--hp', ratio * 100 + '%');
+        echo.style.transition = damage > 0 ? '' : 'none';
+        if (damage > 0) {
+            loss.textContent = '−' + damage;
+            const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const animations = [
+                loss.animate(
+                    [
+                        { opacity: 1, transform: reduced ? 'none' : 'scale(1.23)' },
+                        { opacity: 1, transform: 'none', offset: 0.25 },
+                        { opacity: 1, offset: 0.74 },
+                        { opacity: 0 },
+                    ],
+                    { duration: 680, easing: 'ease-out' },
+                ),
+            ];
+            if (!reduced) {
+                animations.push(
+                    meter
+                        .querySelector('.hp-edge')
+                        .animate(
+                            [
+                                { transform: 'translateX(-50%) scaleX(4)', boxShadow: '0 0 15px 5px #fff9bd' },
+                                { transform: 'translateX(-50%) scaleX(1)' },
+                            ],
+                            { duration: 230, easing: 'ease-out' },
+                        ),
+                );
+                animations.push(
+                    fill.animate([{ filter: 'brightness(1.65)' }, { filter: 'none' }], {
+                        duration: 180,
+                        easing: 'ease-out',
+                    }),
+                );
+            }
+            this.#damageAnimations.set(side, animations);
+        }
         meter.dataset.health = String(health);
         meter.dataset.maxHealth = String(maxHealth);
         meter.setAttribute('aria-valuemin', '0');
         meter.setAttribute('aria-valuemax', String(maxHealth));
         meter.setAttribute('aria-valuenow', String(health));
-        fill.style.transform = 'scaleX(' + Math.max(0, Math.min(1, health / maxHealth)) + ')';
+        fill.style.transform = 'scaleX(' + ratio + ')';
         echo.style.transform = fill.style.transform;
+    }
+    #clearDamage(side) {
+        for (const animation of this.#damageAnimations.get(side) ?? []) animation.cancel();
+        this.#damageAnimations.delete(side);
     }
     poise(side, poise, practice) {
         const meter = this.#id(side + '-poise-meter');

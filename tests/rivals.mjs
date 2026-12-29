@@ -30,7 +30,7 @@ for (const tourStage of [0, 1, 2, 3]) {
         if (tourStage === 0) assert(kicks[1].time - kicks[0].time > 1.8);
         if (tourStage === 1) assert(kicks[1].time - kicks[0].time < 1);
         if (tourStage === 2) assert(maxRange > 1.5, 'heavy rival should back off before advancing');
-        assert(rival.snapshot().match.playerHealth < 100);
+        assert(rival.snapshot().match.playerHealth < 200);
     } finally {
         rival.free();
     }
@@ -41,7 +41,9 @@ for (const tourStage of [0, 1, 2, 3]) {
     try {
         let f = duel.advance({ dt: step, x: 0, z: 0 }),
             next = 0;
-        assert.equal(f.match.maxHealth, 100);
+        assert.equal(f.match.maxHealth, 200);
+        assert.equal(f.match.playerHealth, 200);
+        assert.equal(f.match.opponentHealth, 200);
         assert.equal(f.match.duration, 30);
         for (let tick = 1; tick < 32 / step && f.match.phase !== 'result'; tick++) {
             const dx = f.opponent.root[0] - f.root[0],
@@ -66,7 +68,15 @@ for (const tourStage of [0, 1, 2, 3]) {
                     : null,
             });
         }
+        assert.equal(f.match.phase, 'result');
         assert.equal(f.match.winner, 'player');
+        if (f.match.reason === 'time') {
+            assert.equal(f.match.remaining, 0);
+            assert.ok(f.match.playerHealth > f.match.opponentHealth && f.match.opponentHealth > 0);
+        } else {
+            assert.equal(f.match.reason, 'ko');
+            assert.equal(f.match.opponentHealth, 0);
+        }
         console.log('Tour win', tourStage + 1, f.match.reason, f.match.playerHealth, f.match.opponentHealth);
     } finally {
         duel.free();

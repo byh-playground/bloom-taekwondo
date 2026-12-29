@@ -19,15 +19,15 @@ try {
     assert.equal(await page.locator('#tour-stamps button:disabled').count(), 3);
     assert.equal(await page.locator('#arena').getAttribute('data-player-health'), null);
     await page.tap('#tour-action');
-    await page.waitForSelector('canvas[data-player-health="100"]');
+    await page.waitForSelector('canvas[data-player-health="200"]');
     assert.equal(await page.innerText('#opponent-name'), '민재');
     await page.tap('#pause');
     await page.tap('#pause-restart');
-    await page.waitForSelector('canvas[data-player-health="100"]');
+    await page.waitForSelector('canvas[data-player-health="200"]');
     assert.equal(await page.innerText('#opponent-name'), '민재');
     await page.tap('#home');
     await page.tap('#match-start');
-    await page.waitForSelector('canvas[data-player-health="100"]');
+    await page.waitForSelector('canvas[data-player-health="200"]');
     assert.equal(await page.innerText('#opponent-name'), '상대');
     await page.tap('#home');
     // Reopen an existing invitation. Physical win conditions are exercised in rivals.mjs.
@@ -43,7 +43,7 @@ try {
     assert.equal(await page.locator('#tour-stamps [data-won="true"]').count(), 3);
     await page.setViewportSize({ width: 568, height: 320 });
     await page.tap('#tour-action');
-    await page.waitForSelector('canvas[data-player-health="100"]');
+    await page.waitForSelector('canvas[data-player-health="200"]');
     assert.equal(await page.innerText('#opponent-name'), '서진');
     await page.tap('#home');
     await page.evaluate(() =>
@@ -97,7 +97,7 @@ try {
     await page.waitForSelector('#tour-film[data-film="entrance"] canvas[data-renderer="webgl2"]');
     assert.equal(await page.locator('#arena').getAttribute('data-player-health'), null);
     await page.tap('#tour-film');
-    await page.waitForSelector('canvas[data-player-health="100"][data-last-id="0"]');
+    await page.waitForSelector('canvas[data-player-health="200"][data-last-id="0"]');
     assert.deepEqual(errors, []);
     await page.close();
     const reduced = await filmBrowser.newPage({ reducedMotion: 'reduce' });

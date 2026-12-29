@@ -88,7 +88,7 @@ export async function probe(limit, deep) {
                     checkpoints.push(i);
                 }
             }
-            byHit ||= f.match.opponentHealth < 100;
+            byHit ||= f.match.opponentHealth < f.match.maxHealth;
             byRecovery ||= Boolean(f.opponent.recovery);
             byKo ||= f.match.reason === 'ko';
             summary.push([h, fnv(js), fnv(physics)]);

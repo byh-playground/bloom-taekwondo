@@ -377,7 +377,7 @@ for (const mode of ['practice', 'match', 'online']) {
             assert.equal(f.chain, '평');
         }
         assert.equal(f.hits, 0);
-        if (mode !== 'practice') assert.equal(f.match.opponentHealth, 100);
+        if (mode !== 'practice') assert.equal(f.match.opponentHealth, 200);
     } finally {
         game.free();
     }
@@ -424,7 +424,7 @@ try {
     assert.equal(f.last.head, true);
     assert.equal(f.stamina, 70);
     assert.equal(f.last.damage, Math.round(f.opponent.poise.value * 1.3));
-    assert.equal(f.match.opponentHealth, 100 - f.last.damage);
+    assert.equal(f.match.opponentHealth, 200 - f.last.damage);
 } finally {
     headMatch.free();
 }
