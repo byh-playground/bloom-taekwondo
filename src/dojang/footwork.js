@@ -34,7 +34,7 @@ export class Footwork {
                     const press = { x: x / length, z: z / length, start: time, back };
                     if (tap && tap.back === back && press.x * tap.x + press.z * tap.z >= 0.7) {
                         if (stamina.spend(back ? 12 : 10)) {
-                            this.#burst = { ...press, duration: back ? 0.18 : 0.16 };
+                            this.#burst = { ...press, duration: back ? 0.28 : 0.26 };
                             this.#stepId++;
                             this.#readyAt = time + 0.4;
                         }

@@ -87,6 +87,44 @@ assert.equal(back.stamina, 88);
 assert.equal(flick(1, false, 30).stamina, 100);
 assert.ok(forward.travel > 0.2 && back.travel < -0.2 && feint.travel < forward.travel / 2);
 
+// Start the ruler on the second press, excluding the preparation step.
+// Far enough away, either direction should cover roughly a metre in 300 ms.
+function dashTravel(direction, lead, gap = 6, tap = 10, idle = 60) {
+    const game = new Dojang({ mode: 'online' });
+    try {
+        let frame = game.snapshot(),
+            start,
+            travel;
+        for (let i = -lead - idle - tap - gap; i < 90; i++) {
+            if (i === 0) start = frame.root[0];
+            const x =
+                i < -idle - tap - gap
+                    ? -1
+                    : i < -tap - gap
+                      ? 0
+                      : i < -gap
+                        ? direction
+                        : i < 0
+                          ? 0
+                          : i < 8
+                            ? direction
+                            : 0;
+            frame = game.advance({ dt: 1 / 120, x, z: 0 });
+            assert.ok(!frame.recovery && !frame.opponent.recovery, 'Dash should not knock either athlete down');
+            if (i === 35) travel = (frame.root[0] - start) * direction;
+        }
+        assert.equal(frame.stepId, 1);
+        return travel;
+    } finally {
+        game.free();
+    }
+}
+for (const direction of [1, -1]) {
+    const distance = dashTravel(direction, 44);
+    assert.ok(distance > 0.8 && distance < 1.3, 'Open dash distance ' + distance);
+}
+assert.ok(dashTravel(1, 0, 10, 5, 12) < 0.55, 'Brake before the defender');
+
 function third(kind, retreat) {
     const duel = new Dojang({ mode: 'online' });
     try {
