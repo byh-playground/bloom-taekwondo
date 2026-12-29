@@ -187,7 +187,13 @@ export class DojangHud {
         this.health('player', match.playerHealth, match.maxHealth);
         this.health('opponent', match.opponentHealth, match.maxHealth);
         const seconds = Math.max(0, Math.ceil(match.remaining));
-        this.#id('match-time').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+        const timer = this.#id('match-time');
+        const readout = String(seconds).padStart(2, '0');
+        if (timer.textContent !== readout) {
+            timer.textContent = readout;
+            timer.setAttribute('aria-label', '남은 시간 ' + seconds + '초');
+            timer.parentElement.toggleAttribute('data-urgent', seconds <= 10);
+        }
         this.#canvas.dataset.playerHealth = String(match.playerHealth);
         this.#canvas.dataset.opponentHealth = String(match.opponentHealth);
         this.#canvas.dataset.maxHealth = String(match.maxHealth);
@@ -313,6 +319,8 @@ export class DojangHud {
         this.poise('player', null, mode === 'practice');
         this.poise('target', null, mode === 'practice');
         this.#id('match-time').textContent = '—';
+        this.#id('match-time').setAttribute('aria-label', '남은 시간');
+        this.#id('match-time').parentElement.removeAttribute('data-urgent');
         this.#id('cue').hidden = true;
         this.#id('cue').firstElementChild.textContent = mode === 'practice' ? '샌드백을 눌러요' : '상대를 눌러요';
         this.#id('aim').hidden = true;

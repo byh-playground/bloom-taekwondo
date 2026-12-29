@@ -44,8 +44,8 @@ for (const tourStage of [0, 1, 2, 3]) {
         assert.equal(f.match.maxHealth, 200);
         assert.equal(f.match.playerHealth, 200);
         assert.equal(f.match.opponentHealth, 200);
-        assert.equal(f.match.duration, 30);
-        for (let tick = 1; tick < 32 / step && f.match.phase !== 'result'; tick++) {
+        assert.equal(f.match.duration, 60);
+        for (let tick = 1; tick < (f.match.duration + 2) / step && f.match.phase !== 'result'; tick++) {
             const dx = f.opponent.root[0] - f.root[0],
                 dz = f.opponent.root[2] - f.root[2];
             const distance = Math.hypot(dx, dz),
