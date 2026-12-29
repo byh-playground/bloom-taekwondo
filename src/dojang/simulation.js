@@ -1,4 +1,4 @@
-import { chamber, takeoff, shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
+import { orbit, chamber, takeoff, shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
 import { RechargingPool } from '../../sdk/behavior.js';
 import { STAMINA, ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, CombatRules } from './combat.js';
 import { Recovery } from './recovery.js';
@@ -589,6 +589,7 @@ class Fighter {
                 ankle.x += fit.tuck * fit.weight;
                 ankle.y += (this.#action.point.y - this.#ROOT.y - 0.12 - ankle.y) * fit.lift * fit.weight;
                 ankle.z += SIDE * fit.sweep * fit.weight;
+                if (fit.attackArc) orbit(this.#action, ankle, this.#ROOT, fit);
             }
         });
         if (SIDE < 0) {

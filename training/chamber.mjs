@@ -17,7 +17,7 @@ const sequences = {
 const views = [0, Math.PI / 4, Math.PI / 2];
 
 class ChamberTraining {
-    static trial(sequence, height) {
+    static trial(sequence, height, path, approachTicks = 0) {
         const game = new Dojang();
         try {
             let frame,
@@ -30,7 +30,7 @@ class ChamberTraining {
                 if (
                     sent < sequence.length &&
                     (!frame || (frame.last?.id === sent && (!frame.phase || frame.phase >= 0.85))) &&
-                    (sent !== 2 || delay++ >= Math.round(0.18 * HZ))
+                    (sent !== 2 || delay++ >= approachTicks + Math.round(0.18 * HZ))
                 ) {
                     attack = {
                         kind: sequence[sent++] === 'H' ? 'heavy' : 'light',
@@ -41,13 +41,16 @@ class ChamberTraining {
                         },
                     };
                 }
-                frame = game.advance({ dt: 1 / HZ, x: 0, z: 0, attack });
+                const x = delay > 0 && delay <= approachTicks ? 1 : 0;
+                frame = game.advance({ dt: 1 / HZ, x, z: 0, attack });
                 if (frame.last?.id !== sequence.length) continue;
+                if (path && frame.phase) path.push({ phase: frame.phase, ...ChamberTraining.pose(frame) });
                 if (!start && frame.phase >= 0.42) start = ChamberTraining.pose(frame);
-                if (frame.last.hit || frame.phase >= 0.67) {
+                if (!contact && (frame.last.hit || frame.phase >= 0.67)) {
                     contact = ChamberTraining.pose(frame);
-                    break;
+                    if (!path) break;
                 }
+                if (!frame.phase) break;
             }
             return { start, contact, hit: frame.last.hit };
         } finally {
@@ -75,6 +78,51 @@ class ChamberTraining {
             loss += horizontal ** 2 + (contact.y - start.y - 0.12) ** 2;
         }
         return loss + 15 * (contact.rise - 0.065) ** 2 + 4 * (contact.y - height) ** 2;
+    }
+
+    // Score both halves separately: a straight attack with a wide recovery
+    // must not receive the same score as two curved strokes.
+    static arcLoss(sequence, height) {
+        const path = [];
+        const { hit } = ChamberTraining.trial(sequence, height, path);
+        if (!hit) return 100;
+        const errors = [0, 0],
+            counts = [0, 0];
+        for (const { phase, x, y } of path) {
+            if (phase < 0.18 || phase > 0.96) continue;
+            const leg = phase < 0.62 ? 0 : 1;
+            const angle = Math.PI * (leg ? 0.22 + (0.78 * (phase - 0.62)) / 0.38 : -1 + (1.22 * (phase - 0.18)) / 0.44);
+            const dx = x - (0.27 + 0.55 * Math.sin(angle));
+            const dy = y - (0.08 + (height - 0.08) * 0.54 * (1 + Math.cos(angle)));
+            errors[leg] += dx * dx + dy * dy;
+            counts[leg]++;
+        }
+        return errors[0] / counts[0] + errors[1] / counts[1];
+    }
+
+    static fitArc(id, sequence) {
+        const fit = brain.chamber[id];
+        if (!fit.sweep) return;
+        let best = Infinity,
+            winner;
+        for (const attackArc of [0.85, 1])
+            for (const returnArc of [0.8, 1]) {
+                brain.chamber[id] = { ...fit, attackArc, returnArc };
+                // A roundhouse can lead into a jumping kick. Check that the
+                // landing still leaves it in reach after a short forward step.
+                if (
+                    id === 'round' &&
+                    ![1.05, 1.65].every((y) => ChamberTraining.trial('LHL', y, null, Math.round(0.05 * HZ)).hit)
+                )
+                    continue;
+                const score = [1.18, 1.29, 1.4].reduce((sum, y) => sum + ChamberTraining.arcLoss(sequence, y), 0);
+                if (score < best) {
+                    best = score;
+                    winner = brain.chamber[id];
+                }
+            }
+        if (!winner) throw new Error('No viable arc for ' + id);
+        brain.chamber[id] = winner;
     }
 
     static fit(id, sequence) {
@@ -107,4 +155,5 @@ class ChamberTraining {
 }
 brain.chamber = {};
 for (const [id, sequence] of Object.entries(sequences)) ChamberTraining.fit(id, sequence);
+for (const [id, sequence] of Object.entries(sequences)) ChamberTraining.fitArc(id, sequence);
 console.log(JSON.stringify(brain.chamber));

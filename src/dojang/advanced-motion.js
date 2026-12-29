@@ -75,6 +75,31 @@ class KickMotion {
         return { ...fit, weight: MotionTrack.weight(u, 0.24, 0.62, 0.71, 0.96) };
     }
 
+    // Follow a tilted ellipse in the target frame. Leave the contact window
+    // to the aim solver so the arc scales with reach without steering a miss.
+    static orbit(a, ankle, root, fit) {
+        const t = a.phase,
+            hit = a.clip.contact - (fit.sweep < 0 ? 0.02 : 0);
+        const returning = t > hit;
+        const progress = returning ? (t - hit) / (1 - hit) : (t - 0.12) / (hit - 0.12);
+        const angle =
+            Math.PI *
+            (returning ? 0.21 + 0.79 * progress + (fit.sweep < 0 ? 0.09 * (1 - progress) : 0) : -1 + 1.36 * progress);
+        const radius = clamp(Math.hypot(a.point.x - root.x, a.point.z - root.z) * 0.61, 0.38, 0.54);
+        const height = clamp(a.point.y - root.y, 0.65, 1.72);
+        const weight = returning
+            ? MotionTrack.weight(t, hit, fit.sweep < 0 ? 0.66 : 0.691, 0.87, 0.97) * fit.returnArc
+            : MotionTrack.weight(t, 0.13, 0.31, 0.4, 0.525) * fit.attackArc;
+        const x =
+            radius * (0.47 + Math.sin(angle)) - (returning && a.technique !== 'round' ? 0.14 * ease(t, hit, 0.82) : 0);
+        const y = 0.08 + (height - 0.08) * (1 + Math.cos(angle)) * 0.51;
+        const z = Math.sign(fit.sweep) * a.side * (0.14 + 0.64 * Math.cos(angle) - 0.24 * Math.sin(angle));
+        ankle.x = mix(ankle.x, x, weight);
+        ankle.y = mix(ankle.y, y, weight);
+        ankle.z = mix(ankle.z, z, weight);
+        if (!returning) ankle.y += fit.attackArc * 0.22 * MotionTrack.weight(t, 0.365, 0.46, 0.49, 0.585);
+    }
+
     static shapeAnkle(a, ankle, attack, m) {
         const { id, u, blend, range, high } = m;
         if (!attack) {
@@ -137,4 +162,4 @@ class KickMotion {
         );
     }
 }
-export const { chamber, takeoff, shapeChannels, shapeAnkle, shapePose } = KickMotion;
+export const { orbit, chamber, takeoff, shapeChannels, shapeAnkle, shapePose } = KickMotion;

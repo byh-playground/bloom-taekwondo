@@ -105,7 +105,7 @@ for (const [sequence, technique] of [
 }
 
 // Measure the published rigid bodies, including IK, drive lag and actual bag contact.
-for (const sequence of ['H', 'L', 'LL', 'LH', 'LHH', 'HHL']) {
+for (const sequence of ['H', 'L', 'LL', 'LH', 'LHH', 'HHL', 'HLL']) {
     const game = new Dojang();
     try {
         let frame,
@@ -114,7 +114,9 @@ for (const sequence of ['H', 'L', 'LL', 'LH', 'LHH', 'HHL']) {
             slope,
             start,
             end;
-        const lateral = [];
+        const lateral = [],
+            path = [];
+        let hitIndex;
         for (let tick = 0; tick < 4 * HZ; tick++) {
             let attack = null;
             if (
@@ -132,6 +134,11 @@ for (const sequence of ['H', 'L', 'LL', 'LH', 'LHH', 'HHL']) {
             const i = frame.last.side === 1 ? 5 : 8,
                 foot = frame.parts[i][0],
                 shin = frame.parts[i - 1][0];
+            if (frame.phase) {
+                // Default camera elevation (3.3:10). Split at actual contact, not clip time.
+                if (frame.last.hit) hitIndex ??= path.length;
+                path.push([foot.x - frame.root[0], (foot.y - 0.33 * (foot.z - frame.root[2])) / Math.hypot(1, 0.33)]);
+            }
             if (frame.phase >= 0.4 && frame.phase < 0.72) {
                 lateral.push(frame.last.side * (foot.z - frame.parts[0][0].z));
                 start ??= { x: foot.x - frame.root[0], y: foot.y };
@@ -147,7 +154,20 @@ for (const sequence of ['H', 'L', 'LL', 'LH', 'LHH', 'HHL']) {
             assert.ok(Math.abs(slope) < 25 && width < 0.3, sequence + ' side kick must extend level');
             assert.ok(end.x - start.x > Math.abs(end.y - start.y), sequence + ' must drive forward');
         } else {
-            const direction = sequence === 'HHL' ? -1 : 1;
+            const direction = ['HHL', 'HLL'].includes(sequence) ? -1 : 1;
+            for (const [name, points, minimum] of [
+                ['attack', path.slice(0, hitIndex + 1), 0.5],
+                ['return', path.slice(hitIndex), 0.14],
+            ]) {
+                const [x, y] = points[0],
+                    [a, b] = points.at(-1);
+                const length = Math.hypot(a - x, b - y);
+                const deviation = points.map(([u, v]) => ((v - y) * (a - x) - (u - x) * (b - y)) / length);
+                assert.ok(
+                    Math.max(...deviation) > minimum && Math.min(...deviation) > -0.1,
+                    sequence + ' ' + name + ' must arc around the chord',
+                );
+            }
             assert.ok(
                 width > 0.45 && direction * (lateral[0] - lateral.at(-1)) > 0.25,
                 sequence + ' must sweep across the target',
