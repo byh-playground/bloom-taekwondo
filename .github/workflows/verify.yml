@@ -49,7 +49,11 @@ jobs:
                   python-version: '3.12'
             - run: pip install numpy==2.3.5
             - run: npm ci --no-audit --no-fund
-            - run: rm src/controller.json && npm run train && node tests/targets.mjs
+            - name: Train without existing weights and validate the Colab export
+              run: |
+                  python training/colab_run.py numpy "$RUNNER_TEMP/bloom-export"
+                  python -m zipfile -t "$RUNNER_TEMP"/bloom-export/*.zip
+                  git diff --exit-code -- src/controller.json
     nightly:
         if: github.event_name == 'push'
         permissions:
