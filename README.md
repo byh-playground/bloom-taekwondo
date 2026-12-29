@@ -53,7 +53,13 @@ Node 24에서 npm ci 후 npm run build를 실행한다. 앱 아이콘과 공유 
 
 ## 모델 재생성
 
-Python 3.12에 python -m pip install numpy==2.3.5로 의존성을 설치한다. npm run train을 실행한 후 npm run build로 새 모델을 반영한다. PYTHON 환경변수로 인터프리터를 지정할 수 있다.
+[Google Colab에서 학습 열기](https://colab.research.google.com/github/byh-playground/bloom-taekwondo/blob/main/training/colab.ipynb)
+
+PC 자원을 쓰지 않으려면 Colab의 호스팅 런타임에서 **런타임 → 모두 실행**을 선택한다. 기본값인 `numpy`는 기존 학습을 Colab CPU에서 수행한다. GPU를 배정받았다면 `backend`를 `cuda`로 바꿔 발차기 목표 모델의 세 신경망을 CuPy로 학습할 수 있다. 이 실험 경로도 PCA와 물리 검증 등은 CPU에서 수행하며, 작은 모델에서는 GPU가 더 느릴 수 있다. CPU와 GPU 모두 학습 전 소형 호환성 검사를 거친다.
+
+기존 가중치를 제외한 임시 복사본에서 학습한다. 물리·조준·네 도장 테스트까지 통과하면 모델, 실행 환경과 로그를 ZIP으로 내려받는다. `save_to_drive`를 켜면 성공한 ZIP을 Drive에도 저장한다. 학습 중 세션이 종료되면 처음부터 다시 실행해야 한다. ZIP을 검토한 뒤 모델을 별도로 적용한다. 원본 모델과 게임은 자동 변경되지 않는다.
+
+로컬에서 실행하려면 Python 3.12에 python -m pip install numpy==2.3.5로 의존성을 설치한다. npm run train을 실행한 후 npm run build로 새 모델을 반영한다. PYTHON 환경변수로 인터프리터를 지정할 수 있다.
 
 - [공통 학습기](https://github.com/byh-playground/bloom-gamekit/pull/420)와 [GameKit 배포본](https://github.com/byh-playground/bloom-gamekit/tree/v0.83.0)을 sdk에 고정했다. 실제 발행된 태그는 v0.83.0이다. 빌드에서 파일 해시를 검사한다.
 - [학습 진입점](training/all.mjs)이 기존 가중치 없이 시범·연습용 src/controller.json을 생성한다. 몸 전체의 자세 모델, 연속 목표 매칭, 보행·점프·착지, 발 고정과 전환, 피격·기상·재접근, 타격 오차 보정을 학습한다. 별도 후보 디렉터리에서 물리 검사를 통과한 모델만 교체한다.
