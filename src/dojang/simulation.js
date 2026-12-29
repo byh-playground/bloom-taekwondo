@@ -1,4 +1,4 @@
-import { takeoff, shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
+import { chamber, takeoff, shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
 import { RechargingPool } from '../../sdk/behavior.js';
 import { STAMINA, ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, CombatRules } from './combat.js';
 import { Recovery } from './recovery.js';
@@ -547,6 +547,7 @@ class Fighter {
         channels[4] += SIDE * STEPS[0][6] * (1 - BLEND);
         channels[3] += this.#RECOVERY.lean;
         const style = this.#action?.technique ? shapeChannels(this.#action, channels, this.#ROOT) : null;
+        const fit = chamber(this.#action, channels, brain.chamber);
         const PARTS = RigPose.fromChannels(channels, SIDE, 0.5, (ankle, sign, attack) => {
             const INDEX = sign === 1 ? 0 : 1;
             const [X, Z, LIFT, TUCK, CONTACT] = STEPS[INDEX];
@@ -584,6 +585,11 @@ class Fighter {
                 }
             }
             if (this.#action?.technique) shapeAnkle(this.#action, ankle, attack, style);
+            if (attack && fit) {
+                ankle.x += fit.tuck * fit.weight;
+                ankle.y += (this.#action.point.y - this.#ROOT.y - 0.12 - ankle.y) * fit.lift * fit.weight;
+                ankle.z += SIDE * fit.sweep * fit.weight;
+            }
         });
         if (SIDE < 0) {
             for (let i = 3; i < 6; i++) {

@@ -19,7 +19,7 @@ try {
         tuned = dir + '/tuned.json';
     // Sample correction and pace against a stable continuous controller, independent of playback tuning.
     console.log(String(run('training/train.mjs', ['128', '12', body, '--calibration'])));
-    const brain = { ...JSON.parse(readFileSync(body)), guard: 0.28, gain: 0 };
+    const brain = { ...JSON.parse(readFileSync(body)), chamber: {}, guard: 0.28, gain: 0 };
     writeFileSync(raw, JSON.stringify(fit('target', run('training/samples.mjs'), ['80', '12000'])));
     console.log(String(run('training/policy.mjs', [raw, tuned])));
     brain.strike = fit('impact', run('training/impact.mjs', [tuned]), [tuned]);
@@ -51,7 +51,18 @@ try {
     Object.assign(brain, JSON.parse(readFileSync(body)));
     brain.gain = winner;
     save();
-    for (const name of ['combat', 'dojang', 'footwork.bench', 'reaction.bench', 'recovery.bench', 'targets', 'rivals'])
+    brain.chamber = JSON.parse(run('training/chamber.mjs', [], undefined, dir));
+    save();
+    for (const name of [
+        'combat',
+        'kick-aim',
+        'dojang',
+        'footwork.bench',
+        'reaction.bench',
+        'recovery.bench',
+        'targets',
+        'rivals',
+    ])
         console.log(String(run('tests/' + name + '.mjs', [], undefined, dir)));
     renameSync(asset, 'src/controller.json');
 } finally {

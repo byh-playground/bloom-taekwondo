@@ -58,6 +58,23 @@ class KickMotion {
         };
     }
 
+    // Learned in the fighter's target frame. Keep the aim solver's contact point.
+    static chamber(a, channels, model) {
+        if (!a) return null;
+        const id = a.technique ?? a.clip.id;
+        const fit = model[id];
+        if (!fit) return null;
+        const u = a.phase / a.clip.contact;
+        const weight = MotionTrack.weight(u, 0.28, 0.64, 1.03, 1.36);
+        channels[6] = mix(channels[6], fit.pole, weight);
+        if (id === 'short' || id === 'double' || id === 'sidehook') {
+            const turn = id === 'sidehook' ? 1.16 : 1.48;
+            channels[4] = mix(channels[4], turn, weight);
+            channels[5] = mix(channels[5], turn + 0.45, weight);
+        }
+        return { ...fit, weight: MotionTrack.weight(u, 0.24, 0.62, 0.71, 0.96) };
+    }
+
     static shapeAnkle(a, ankle, attack, m) {
         const { id, u, blend, range, high } = m;
         if (!attack) {
@@ -120,4 +137,4 @@ class KickMotion {
         );
     }
 }
-export const { takeoff, shapeChannels, shapeAnkle, shapePose } = KickMotion;
+export const { chamber, takeoff, shapeChannels, shapeAnkle, shapePose } = KickMotion;
