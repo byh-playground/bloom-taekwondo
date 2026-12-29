@@ -103,6 +103,7 @@ export class DojangInput {
     }
     #stickPointer(event) {
         if (!this.#axes.handle(event)) return;
+        if (event.type === 'cancel') this.#cancelAttack = true;
         this.#stick.style.setProperty('--dx', this.#axes.x);
         this.#stick.style.setProperty('--dz', this.#axes.y);
         if (!this.#clearing) this.#ports.changed();

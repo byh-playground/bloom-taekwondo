@@ -60,6 +60,19 @@ export const FINISHERS = {
     강평강: { id: 'back', label: '뒷차기', clip: 'side' },
     강강평: { id: 'hook', label: '뒤후리기', clip: 'round' },
 };
+// Relative to the last light/heavy kick. Advance is grounded speed in m/s.
+export const TECHNIQUES = Object.freeze({
+    short: { close: 0.28, far: 0.8, missMs: 30, push: 1.6, balance: 0.9, advance: 0 },
+    round: { close: 0.45, far: 0.96, missMs: 80, push: 1, balance: 1, advance: 0 },
+    axe: { close: 0.37, far: 0.86, missMs: 150, push: 0.7, balance: 1.25, advance: 0 },
+    double: { close: 0.35, far: 0.96, missMs: 80, push: 2.5, balance: 1, advance: 0.15 },
+    pair: { close: 0.45, far: 1, missMs: 100, push: 0.9, balance: 1.2, clearance: 0.9, advance: 0.5 },
+    narae: { close: 0.55, far: 1.06, missMs: 0, push: 0.7, balance: 1, advance: 0.9 },
+    tornado: { close: 0.58, far: 1.04, missMs: 0, push: 1.3, balance: 1.4, advance: 0.55 },
+    sidehook: { close: 0.25, far: 0.79, missMs: 100, push: 0.8, balance: 1, advance: 0 },
+    back: { close: 0.55, far: 1.09, missMs: 160, push: 1.7, balance: 1.25, advance: 0 },
+    hook: { close: 0.52, far: 0.97, missMs: 0, push: 1.1, balance: 1.2, advance: 0 },
+});
 const SEQUENCES = new ActionSequences(FINISHERS);
 export const STAMINA_MAX = 100;
 const REST_DELAY_MS = 500;
@@ -74,6 +87,10 @@ export const STAMINA = Object.freeze({
 export const HEAD_MULTIPLIER = 1.3;
 
 export class CombatRules {
+    static stagger(value) {
+        if (value >= POISE_MAX || value < 20) return 0;
+        return value >= 45 ? 3 : value >= 35 ? 2 : 1;
+    }
     static staminaGain(elapsed, dt) {
         return RechargingPool.gain(STAMINA, elapsed, dt);
     }
@@ -101,6 +118,28 @@ export class CombatRules {
         return windup + toStrike * Math.max(0, (clip.contact - Math.max(phase, launch)) / (clip.contact - launch));
     }
 
+    // Horizontal hip-to-contact distance in metres. The solver still decides every hit.
+    static contactQuality(spec, distance) {
+        const close = spec?.close ?? 0.44;
+        const far = spec?.far ?? 0.94;
+        return {
+            balance: Math.max(0.7, 1 - Math.max(0, close - distance) * 1.5),
+            push: Math.max(0.65, 1 - Math.max(0, distance - far) * 1.75),
+        };
+    }
+    static counter(action) {
+        if (!action || action.hit) return null;
+        if (action.phase < 0.34) return '선제';
+        if (action.phase < action.clip.contact + 0.1 || action.contact) return '맞받기';
+        return '회피';
+    }
+    static missDelay(action) {
+        if (action.hit || action.air || action.flight) return 0;
+        return (TECHNIQUES[action.technique]?.missMs ?? (action.kind === 'heavy' ? 60 : 0)) / 1000;
+    }
+    static recoveryStart(action) {
+        return action.clip.contact + 0.12;
+    }
     static strikeRate(action) {
         if (action.flight) {
             const { launch, preparation, toStrike, toLand, recovery } = action.flight;
@@ -115,7 +154,12 @@ export class CombatRules {
                         : 0.14 / recovery;
             return rate * clip.durationMs;
         }
-        return action.phase > action.clip.contact + 0.12 ? action.profile.recoveryRate : action.profile.rate;
+        const start = this.recoveryStart(action);
+        if (action.phase <= start) return action.profile.rate;
+        const delay = this.missDelay(action);
+        if (!delay) return action.profile.recoveryRate;
+        const remaining = action.clip.durationMs * (1 - start);
+        return remaining / (remaining / action.profile.recoveryRate + delay);
     }
 
     static damageFor(kind, speed) {
