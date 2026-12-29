@@ -1,5 +1,6 @@
 import { takeoff, shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
-import { STAMINA_MAX, ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, CombatRules } from './combat.js';
+import { RechargingPool } from '../../sdk/behavior.js';
+import { STAMINA, ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, CombatRules } from './combat.js';
 import { Recovery } from './recovery.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
@@ -155,8 +156,7 @@ class Fighter {
     #poise;
     #combo;
     #chain = '';
-    #stamina = STAMINA_MAX;
-    #rest = 0;
+    #stamina;
     #exhaustedUntil = 0;
     #comboUntil;
     #previousKick;
@@ -214,8 +214,8 @@ class Fighter {
         this.#poise = new Poise();
         this.#chain = '';
         this.#combo = '';
-        this.#stamina = STAMINA_MAX;
-        this.#rest = this.#exhaustedUntil = 0;
+        this.#stamina = new RechargingPool(STAMINA);
+        this.#exhaustedUntil = 0;
         this.#comboUntil = 0;
         this.#previousKick = null;
         this.#wasRecovering = false;
@@ -397,10 +397,7 @@ class Fighter {
     }
     prepare(input) {
         this.#clock += DT;
-        if (this.#stamina < STAMINA_MAX) {
-            this.#stamina = Math.min(STAMINA_MAX, this.#stamina + CombatRules.staminaGain(this.#rest, DT));
-            this.#rest += DT;
-        }
+        this.#stamina.tick(DT);
         this.#elapsed += DT;
         if (this.#wasRecovering && !this.#RECOVERY.mode) this.#poise.restored();
         this.#wasRecovering = Boolean(this.#RECOVERY.mode);
@@ -447,9 +444,7 @@ class Fighter {
         ) {
             const command = this.#buffer.take(this.#inputClock);
             const cost = CombatRules.cost(command.kind, command.target.y);
-            if (this.#stamina + 1e-8 >= cost) {
-                this.#stamina = Math.max(0, this.#stamina - cost);
-                this.#rest = 0;
+            if (this.#stamina.spend(cost)) {
                 this.#exhaustedUntil = 0;
                 this.#action = null;
                 this.#begin(command);
@@ -710,7 +705,7 @@ class Fighter {
                 hit.poiseDamage = CombatRules.damageFor(A.kind, hit.speed);
                 hit.damage = CombatRules.healthDamage(hit.poiseDamage, hit.head);
                 this.#last.head = hit.head;
-                this.#chain = (this.#chain + (A.kind === 'light' ? '평' : '강')).slice(-2);
+                this.#chain = CombatRules.confirmHit(this.#chain, A.kind);
                 this.#buffer.holdForChain(this.#inputClock);
                 A.hit = true;
                 this.#hits++;
@@ -767,7 +762,7 @@ class Fighter {
             queued: Boolean(pending),
             queuedKind: pending?.kind,
             chain: this.#chain,
-            stamina: Math.floor(this.#stamina + 1e-8),
+            stamina: Math.floor(this.#stamina.value + STAMINA.tolerance),
             exhausted: this.#clock < this.#exhaustedUntil,
             combo: this.#combo,
             poise: this.#poise.snapshot(),
@@ -788,8 +783,8 @@ class Fighter {
                 combo: this.#combo,
                 comboUntil: this.#comboUntil,
                 chain: this.#chain,
-                stamina: this.#stamina,
-                rest: this.#rest,
+                stamina: this.#stamina.value,
+                rest: this.#stamina.elapsedSeconds,
                 exhaustedUntil: this.#exhaustedUntil,
                 previousKick: this.#previousKick,
                 wasRecovering: this.#wasRecovering,
@@ -827,8 +822,6 @@ class Fighter {
             combo: this.#combo,
             comboUntil: this.#comboUntil,
             chain: this.#chain,
-            stamina: this.#stamina,
-            rest: this.#rest,
             exhaustedUntil: this.#exhaustedUntil,
             previousKick: this.#previousKick,
             wasRecovering: this.#wasRecovering,
@@ -856,6 +849,7 @@ class Fighter {
         d.plants.forEach((v, i) => (this.#PLANTS[i] = v ? new Vector3().fromArray(v) : null));
         this.#poise.load(d.poise);
         this.#buffer.load(d.buffer);
+        this.#stamina.load(d.scalars.stamina, d.scalars.rest);
         this.#RECOVERY.load(d.recovery);
         this.#fullBody.load(d.motion);
         if (this.#action?.contact) this.#action.contact.incoming = new Vector3().copy(this.#action.contact.incoming);

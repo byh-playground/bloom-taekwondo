@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="ko">
+    <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>BLOOM 태권도 · 기본발차기 9종 비교</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            margin: 0;
+            background: #080f1c;
+            color: #f2f7ff;
+            font:
+                15px/1.5 'Malgun Gothic',
+                system-ui,
+                sans-serif;
+            word-break: keep-all;
+        }
+        main {
+            max-width: 1380px;
+            margin: auto;
+            padding: 20px 24px 38px;
+        }
+        h1,
+        h2,
+        p {
+            margin: 0;
+        }
+        header,
+        .row,
+        .controls,
+        #transport,
+        .meta,
+        .labels,
+        .steps {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        header,
+        .row,
+        .controls,
+        .labels,
+        .meta {
+            justify-content: space-between;
+        }
+        header {
+            margin: 0 0 15px;
+        }
+        h1 {
+            font-size: 23px;
+            letter-spacing: -1px;
+        }
+        .mark {
+            font-weight: 800;
+            letter-spacing: 0.18em;
+            color: #75e1c8;
+            font-size: 12px;
+            margin-right: 10px;
+        }
+        h2 {
+            font-size: 18px;
+        }
+        .meta,
+        small,
+        .labels,
+        p,
+        footer {
+            font-size: 13px;
+            color: #acbdd4;
+        }
+        nav {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 7px;
+            margin-bottom: 15px;
+        }
+        nav button {
+            text-align: left;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        nav span {
+            font: 12px monospace;
+            opacity: 0.7;
+        }
+        button,
+        select,
+        a {
+            background: #172439;
+            border: 1px solid #2f4059;
+            border-radius: 9px;
+            padding: 8px 13px;
+            color: inherit;
+            font: inherit;
+            cursor: pointer;
+            line-height: 1.5;
+            text-decoration: none;
+        }
+        button:hover,
+        select:hover,
+        a:hover {
+            border-color: #7f99ba;
+        }
+        button:focus-visible,
+        select:focus-visible,
+        input:focus-visible,
+        a:focus-visible {
+            outline: 2px solid #71e4d1;
+            outline-offset: 2px;
+        }
+        button[aria-pressed='true'] {
+            color: #8aeed3;
+            border-color: #4caa93;
+            background: #173a3d;
+        }
+        button#play {
+            background: #ffd071;
+            color: #142236;
+            font-weight: 800;
+            width: 92px;
+            border-color: transparent;
+        }
+        button:disabled {
+            opacity: 0.45;
+        }
+        #title {
+            color: #f6d283;
+        }
+        #number {
+            font-variant-numeric: tabular-nums;
+            color: #fff;
+        }
+        .viewer {
+            background: #0c182a;
+            border-radius: 14px;
+            border: 1px solid #2b3c54;
+            overflow: hidden;
+        }
+        .frame {
+            position: relative;
+            background: #0c182a;
+            outline: none;
+        }
+        video {
+            display: block;
+            width: 100%;
+            height: auto;
+            max-height: 60vh;
+            object-fit: contain;
+            cursor: pointer;
+        }
+        .frame:fullscreen video {
+            width: 100%;
+            height: 100%;
+            max-height: none;
+            background: #000;
+        }
+        #transport {
+            padding: 10px 15px 14px;
+        }
+        .labels,
+        .controls,
+        input {
+            width: 100%;
+        }
+        input[type='range'] {
+            display: block;
+            margin: 0;
+            accent-color: #ffcb64;
+            cursor: pointer;
+            height: 24px;
+            touch-action: none;
+        }
+        .steps {
+            gap: 5px;
+        }
+        .labels {
+            font-variant-numeric: tabular-nums;
+        }
+        .meta {
+            margin: 11px 2px 14px;
+        }
+        #where {
+            font-variant-numeric: tabular-nums;
+        }
+        .status {
+            display: none;
+            color: #ffcb64;
+            padding: 10px;
+        }
+        #stats {
+            border-top: 1px solid #2b3c54;
+            margin-top: 15px;
+        }
+        summary {
+            cursor: pointer;
+            font-size: 15px;
+            font-weight: bold;
+            padding: 15px 0;
+        }
+        table {
+            width: 100%;
+            text-align: right;
+            border-collapse: collapse;
+            table-layout: fixed;
+            font-variant-numeric: tabular-nums;
+        }
+        th,
+        td {
+            padding: 8px;
+            border-bottom: 1px solid #202e45;
+        }
+        th:first-child {
+            text-align: left;
+            width: 30%;
+        }
+        tr > *:nth-child(2) {
+            color: #80e6ce;
+        }
+        tr > *:nth-child(3) {
+            color: #8ebeff;
+        }
+        tr > *:nth-child(4) {
+            color: #ffd071;
+        }
+        p,
+        footer {
+            margin: 12px 0;
+        }
+        footer {
+            font-size: 12px;
+        }
+        .tag {
+            letter-spacing: 0.08em;
+        }
+        #save {
+            font-size: 13px;
+        }
+        #jump {
+            display: flex;
+            gap: 5px;
+            flex-wrap: wrap;
+        }
+        #jump button {
+            font-size: 13px;
+        }
+        .meta b {
+            font-size: 15px;
+        }
+        @media (min-width: 1200px) {
+            nav {
+                display: flex;
+                gap: 5px;
+            }
+            nav button {
+                justify-content: center;
+                flex: auto;
+                gap: 6px;
+                padding: 9px 7px;
+                font-size: 14px;
+            }
+        }
+        @media (max-width: 840px) {
+            nav {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
+            nav button {
+                gap: 6px;
+                font-size: 14px;
+                padding: 9px;
+            }
+            main {
+                padding: 14px;
+            }
+            #help {
+                display: none;
+            }
+            video {
+                max-height: unset;
+            }
+            button,
+            select {
+                font-size: 14px;
+                padding: 8px;
+            }
+            .meta {
+                margin: 8px 0;
+            }
+        }
+        @media (max-width: 550px) {
+            main {
+                padding: 8px;
+            }
+            header {
+                gap: 2px;
+                margin-bottom: 10px;
+            }
+            h1 {
+                font-size: 18px;
+            }
+            .mark {
+                font-size: 10px;
+                display: block;
+            }
+            nav {
+                gap: 4px;
+                margin-bottom: 9px;
+            }
+            nav button {
+                display: block;
+                padding: 7px 2px;
+                text-align: center;
+                font-size: clamp(10px, 3.15vw, 14px);
+            }
+            nav span {
+                display: none;
+            }
+            #save {
+                font-size: 11px;
+                padding: 7px;
+            }
+            .meta,
+            .labels,
+            p,
+            footer {
+                font-size: 12px;
+            }
+            #transport {
+                padding: 6px 9px 12px;
+                gap: 4px;
+            }
+            .steps {
+                width: 100%;
+                justify-content: space-between;
+                gap: 3px;
+            }
+            .steps > * {
+                flex: auto;
+                font-size: 12px;
+                min-height: 38px;
+                padding: 6px 4px;
+            }
+            button#play {
+                width: 62px;
+            }
+            .controls {
+                gap: 8px;
+            }
+            #jump {
+                width: 100%;
+            }
+            #jump button {
+                font-size: 12px;
+                flex: auto;
+                padding: 5px;
+            }
+            th,
+            td {
+                font-size: 12px;
+                padding: 7px 3px;
+            }
+            th:first-child {
+                width: 31%;
+            }
+            .tag {
+                display: none;
+            }
+        }
+        @media (orientation: landscape) and (max-height: 560px) {
+            header,
+            .meta,
+            #stats,
+            footer,
+            #help {
+                display: none;
+            }
+            main {
+                padding: 5px;
+            }
+            nav {
+                display: flex;
+                overflow: auto;
+                gap: 4px;
+                margin: 0 0 4px;
+            }
+            nav button {
+                white-space: nowrap;
+                font-size: 11px;
+                padding: 4px;
+                flex: auto;
+            }
+            nav span {
+                display: none;
+            }
+            video {
+                max-height: calc(100dvh - 135px);
+            }
+            #transport {
+                padding: 3px 8px;
+                gap: 1px;
+            }
+            .controls button,
+            .controls select,
+            #jump button {
+                font-size: 12px;
+                padding: 5px 8px;
+            }
+            .labels {
+                font-size: 11px;
+            }
+        }
+        @media (min-width: 841px) and (max-width: 1199px) {
+            nav {
+                grid-template-columns: repeat(3, 1fr);
+            }
+            nav button {
+                padding: 5px 10px;
+            }
+            video {
+                max-height: calc(100dvh - 353px);
+            }
+        }
+        @media (orientation: landscape) and (max-height: 600px) {
+            video {
+                max-height: calc(100dvh - 148px);
+            }
+            nav button {
+                padding-inline: 2px;
+            }
+            #transport {
+                padding: 3px 5px;
+            }
+        }
+        @media (orientation: landscape) and (max-width: 740px) and (max-height: 560px) {
+            video {
+                max-height: calc(100dvh - 154px);
+            }
+        }
+    </style>
+    <main>
+        <header>
+            <h1><span class="mark">BLOOM / MOTION LAB</span>기본발차기 비교실</h1>
+            <a id="save" download>현재 영상 저장 ↓</a>
+        </header>
+        <nav aria-label="기술 선택" id="tabs"></nav>
+        <div class="meta">
+            <h2 id="title"></h2>
+            <div id="where"></div>
+        </div>
+        <section class="viewer">
+            <div class="frame" id="screen">
+                <video
+                    muted
+                    playsinline
+                    preload="auto"
+                    loop
+                    id="video"
+                    aria-label="원본과 학습 모델, 물리 적용 동작 동시 재생"
+                ></video>
+            </div>
+            <div id="error" class="status" role="alert"></div>
+            <div id="transport">
+                <div class="labels">
+                    <span id="number">불러오는 중</span><span id="time"></span><span class="tag" id="fps"></span>
+                </div>
+                <input id="seek" type="range" aria-label="프레임 탐색" min="0" value="0" step="1" />
+                <div class="controls">
+                    <div class="steps">
+                        <button id="play">▶ 재생</button
+                        ><button id="prev" title="이전 프레임" aria-label="이전 프레임">◀ 1</button
+                        ><button id="next" title="다음 프레임" aria-label="다음 프레임">1 ▶</button>
+                        <select id="rate" aria-label="재생 배속">
+                            <option value=".125">⅛배속</option>
+                            <option value=".25">¼배속</option>
+                            <option value=".5">½배속</option>
+                            <option value="1" selected>1배속</option>
+                            <option value="2">2배속</option>
+                        </select>
+                        <button id="loop" aria-pressed="true">반복</button><button id="full">전체화면</button>
+                    </div>
+                    <div id="jump">
+                        <button id="start">처음</button><button id="left">왼발 최고점</button
+                        ><button id="right">오른발 최고점</button><button id="last">끝</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <p id="help">Space 재생·정지　/　← → 한 프레임　/　1–9 기술 선택　/　F 전체화면</p>
+        <details id="stats" open>
+            <summary>동작별 측정값</summary>
+            <table aria-label="발차기 자세 비교">
+                <thead>
+                    <tr>
+                        <th>측정 항목</th>
+                        <th>IK 변환</th>
+                        <th>학습 모델</th>
+                        <th>물리 적용</th>
+                    </tr>
+                </thead>
+                <tbody id="metrics"></tbody>
+            </table>
+            <p>
+                최고점은 발이 가장 높아진 시점이며 실제 타격 시점과 다를 수 있습니다. 위치 오차는 원본 영상에서 추정한
+                IK 변환 자세와 비교한 평균 거리입니다. 골반 상승량은 첫 자세를 기준으로 합니다.
+            </p>
+            <p>
+                학습에 사용한 한 장면을 재현한 결과입니다. 독립 물리 시뮬레이션에는 대전 상대와의 충돌이 없습니다. 가림,
+                카메라 시점, 좌우 발 추적 오류가 결과에 영향을 줄 수 있습니다.
+            </p>
+        </details>
+        <footer>BLOOM 태권도 · 개인 검토용 · 무음 재생</footer>
+    </main>
+    <!--MOVIES-->
+    <script>
+        const clips = JSON.parse(document.getElementById('data').textContent),
+            get = (id) => document.getElementById(id),
+            v = get('video'),
+            seek = get('seek');
+        let fps = 30;
+        let active = 0,
+            count = 1,
+            frame = 0,
+            request = 0,
+            ready = false;
+        const pad = (n) => String(n).padStart(2, '0');
+        function stamp(sec) {
+            let t = Math.round(sec * 1000);
+            return (
+                pad(Math.floor(t / 60000)) +
+                ':' +
+                pad(Math.floor(t / 1000) % 60) +
+                '.' +
+                String(t % 1000).padStart(3, '0')
+            );
+        }
+        function show(i) {
+            frame = Math.max(0, Math.min(count - 1, i));
+            seek.value = frame;
+            get('number').textContent = frame + 1 + ' / ' + count + ' F';
+            get('time').textContent = '원본 ' + stamp(clips[active].start + frame / fps);
+        }
+        function go(i) {
+            if (!ready) return;
+            v.pause();
+            show(i);
+            v.currentTime = (frame + 0.1) / fps;
+        }
+        function playing() {
+            get('play').textContent = v.paused ? '▶ 재생' : 'Ⅱ 정지';
+        }
+        function watch() {
+            if ('requestVideoFrameCallback' in v) {
+                if (request) v.cancelVideoFrameCallback(request);
+                const tick = (now, info) => {
+                    if (v.paused) return;
+                    if (!v.seeking) show(Math.round(info.mediaTime * fps));
+                    request = v.requestVideoFrameCallback(tick);
+                };
+                request = v.requestVideoFrameCallback(tick);
+            }
+        }
+        function toggle() {
+            if (!ready) return;
+            if (v.paused) {
+                if (v.ended || frame === count - 1) go(0);
+                v.play().catch((e) => {
+                    if (e.name !== 'AbortError') fail();
+                });
+            } else v.pause();
+        }
+        function fail() {
+            get('error').style.display = 'block';
+            get('error').textContent =
+                '이 브라우저는 영상을 재생하지 못했습니다. Chrome 또는 Edge에서 열거나 현재 영상을 저장해 주세요.';
+        }
+        function fillMetrics() {
+            const rows = [
+                ['골반 상승량', 'hip_rise_cm'],
+                ['왼발 최고점', 'left_peak_ms'],
+                ['오른발 최고점', 'right_peak_ms'],
+                ['평균 위치 오차', 'body_cm'],
+                ['왼발 위치 오차', 'left_cm'],
+                ['오른발 위치 오차', 'right_cm'],
+            ];
+            const c = clips[active];
+            get('metrics').replaceChildren();
+            for (const [label, key] of rows) {
+                const tr = document.createElement('tr'),
+                    th = document.createElement('th');
+                th.textContent = label;
+                th.scope = 'row';
+                tr.append(th);
+                for (const ref of [c.source, c.network, c.physics]) {
+                    const val = ref[key];
+                    tr.insertCell().textContent =
+                        ref === c.source && key.endsWith('_cm') && key !== 'hip_rise_cm'
+                            ? '기준'
+                            : !Number.isFinite(val)
+                              ? '—'
+                              : key.endsWith('_ms')
+                                ? (val / 1000).toFixed(2) + '초'
+                                : val.toFixed(1) + ' cm';
+                }
+                get('metrics').append(tr);
+            }
+        }
+        function choose(i) {
+            const c = clips[i];
+            if (!c) return;
+            fps = c.fps;
+            get('fps').textContent = fps + ' FPS';
+            ready = false;
+            v.pause();
+            active = i;
+            count = 1;
+            show(0);
+            get('error').style.display = 'none';
+            get('title').textContent = pad(i + 1) + '　' + c.name;
+            get('where').textContent = '원본　' + stamp(c.start) + '부터';
+            for (const [j, b] of [...get('tabs').children].entries()) b.setAttribute('aria-pressed', String(j === i));
+            const uri = 'data:video/mp4;base64,' + get('mp4-' + c.id).textContent;
+            v.src = uri;
+            get('save').href = uri;
+            get('save').download = 'BLOOM-' + pad(i + 1) + '-' + c.name + '.mp4';
+            v.load();
+            fillMetrics();
+        }
+        function cFrameCount() {
+            return clips[active].count;
+        }
+        v.onloadedmetadata = () => {
+            if (!Number.isFinite(v.duration)) return;
+            count = cFrameCount();
+            ready = true;
+            seek.max = count - 1;
+            v.playbackRate = Number(get('rate').value);
+            get('where').textContent =
+                '원본　' +
+                stamp(clips[active].start) +
+                ' – ' +
+                stamp(clips[active].start + (count - 1) / fps) +
+                (clips[active].slow ? '　·　슬로 모션' : '');
+            go(0);
+        };
+        v.onerror = fail;
+        v.onclick = toggle;
+        v.onplay = () => {
+            playing();
+            watch();
+        };
+        v.onpause = playing;
+        v.ontimeupdate = () => {
+            if (!v.paused && !v.seeking && !('requestVideoFrameCallback' in v)) show(Math.floor(v.currentTime * fps));
+        };
+        v.onended = () => show(count - 1);
+        seek.oninput = () => go(+seek.value);
+        get('play').onclick = toggle;
+        get('prev').onclick = () => go(frame - 1);
+        get('next').onclick = () => go(frame + 1);
+        get('rate').onchange = (e) => (v.playbackRate = +e.target.value);
+        get('loop').onclick = (e) => {
+            v.loop = !v.loop;
+            e.currentTarget.setAttribute('aria-pressed', String(v.loop));
+        };
+        get('start').onclick = () => go(0);
+        get('last').onclick = () => go(count - 1);
+        for (const side of ['left', 'right'])
+            get(side).onclick = () => {
+                let ms = clips[active].source[side + '_peak_ms'];
+                if (Number.isFinite(ms)) go(Math.round((ms / 1000) * fps));
+            };
+        async function full() {
+            if (document.fullscreenElement) await document.exitFullscreen();
+            else if (get('screen').requestFullscreen) await get('screen').requestFullscreen();
+            else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+            else window.open(get('save').href, '_blank');
+        }
+        get('full').onclick = full;
+        document.addEventListener('keydown', (e) => {
+            if (e.altKey || e.metaKey || e.ctrlKey || e.target.tagName === 'SELECT') return;
+            if (e.code === 'Space') {
+                e.preventDefault();
+                toggle();
+            } else if (['ArrowLeft', 'ArrowRight'].includes(e.code)) {
+                e.preventDefault();
+                go(frame + (e.code === 'ArrowLeft' ? -1 : 1));
+            } else if (e.code === 'KeyF') full();
+            else if (/^[1-9]$/.test(e.key)) choose(+e.key - 1);
+        });
+        clips.forEach((c, i) => {
+            let button = document.createElement('button');
+            button.innerHTML = '<span>' + pad(i + 1) + '</span>' + c.name;
+            button.onclick = () => choose(i);
+            get('tabs').append(button);
+        });
+        choose(0);
+    </script>
+</html>

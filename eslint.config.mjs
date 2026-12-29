@@ -5,12 +5,12 @@ import html from 'eslint-plugin-html';
 export default [
     { ignores: ['node_modules/**', 'site/**', 'portable.html', 'sdk/**'] },
     {
-        files: ['src/**/*.js', 'index.html'],
+        files: ['src/**/*.js', 'index.html', 'tools/review/stage.js', 'tools/review/gallery.html'],
         rules: js.configs.recommended.rules,
         languageOptions: { globals: globals.browser },
     },
     {
-        files: ['index.html'],
+        files: ['index.html', 'tools/review/gallery.html'],
         plugins: { html },
     },
     {
