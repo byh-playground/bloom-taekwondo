@@ -1,3 +1,4 @@
+import { TurnReview } from './turn-review.mjs';
 import assert from 'node:assert/strict';
 import { READY, HZ } from '../src/rig.js';
 import { Dojang } from '../src/dojang/simulation.js';
@@ -114,6 +115,7 @@ for (const sequence of ['H', 'L', 'LL', 'LH', 'LHH', 'HHL', 'HLL']) {
             slope,
             start,
             end;
+        const review = new TurnReview(sequence);
         const lateral = [],
             path = [];
         let hitIndex;
@@ -129,8 +131,10 @@ for (const sequence of ['H', 'L', 'LL', 'LH', 'LHH', 'HHL', 'HLL']) {
                     target: { x: frame ? frame.bag.x - 0.252 : 0.328, y: 1.29, z: frame ? frame.bag.z : 0 },
                 };
             }
+            if (attack && sent === sequence.length) review.aim(frame, attack.target);
             frame = game.advance({ dt: 1 / HZ, x: 0, z: 0, attack });
             if (frame.last?.id !== sequence.length) continue;
+            review.sample(frame);
             const i = frame.last.side === 1 ? 5 : 8,
                 foot = frame.parts[i][0],
                 shin = frame.parts[i - 1][0];
@@ -148,6 +152,7 @@ for (const sequence of ['H', 'L', 'LL', 'LH', 'LHH', 'HHL', 'HLL']) {
                 slope ??= (Math.atan2(foot.y - shin.y, Math.hypot(foot.x - shin.x, foot.z - shin.z)) * 180) / Math.PI;
             if (!frame.phase) break;
         }
+        review.verify();
         assert.ok(Number.isFinite(slope), sequence + ' must hit');
         const width = Math.max(...lateral) - Math.min(...lateral);
         if (['H', 'L', 'LL'].includes(sequence)) {

@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import brain from '../src/controller.json' with { type: 'json' };
 import { READY, HZ } from '../src/rig.js';
 import { Dojang } from '../src/dojang/simulation.js';
@@ -48,6 +49,11 @@ class ChamberTraining {
                 if (!start && frame.phase >= 0.42) start = ChamberTraining.pose(frame);
                 if (!contact && (frame.last.hit || frame.phase >= 0.67)) {
                     contact = ChamberTraining.pose(frame);
+                    if (frame.last.hit && frame.last.technique === 'hook') {
+                        const [centre, rotation] = frame.parts[frame.last.side === 1 ? 5 : 8];
+                        const axis = new Vector3(0, 1, 0).applyQuaternion(rotation);
+                        contact.surface = new Vector3().copy(frame.last.impact).sub(centre).dot(axis);
+                    }
                     if (!path) break;
                 }
                 if (!frame.phase) break;
@@ -125,6 +131,30 @@ class ChamberTraining {
         brain.chamber[id] = winner;
     }
 
+    // Recheck knee direction with the final arc active. A toe-first collision
+    // cannot count as a successful hook when choosing a training candidate.
+    static fitHeel() {
+        const fit = brain.chamber.hook;
+        let winner,
+            best = Infinity;
+        for (const pole of [0.45, 0.85, 1.2]) {
+            brain.chamber.hook = { ...fit, pole };
+            const heights = [1.05, 1.29, 1.65];
+            const samples = heights.map((y) => ChamberTraining.trial(sequences.hook, y));
+            if (!samples.every((r) => r.hit && r.contact.surface < 0)) continue;
+            const loss = samples.reduce(
+                (sum, r, i) => sum + Math.abs(r.contact.y - heights[i]) + Math.abs(r.contact.surface + 0.09),
+                0,
+            );
+            if (loss < best) {
+                best = loss;
+                winner = brain.chamber.hook;
+            }
+        }
+        if (!winner) throw Error('No heel-first hook at all target heights');
+        brain.chamber.hook = winner;
+    }
+
     static fit(id, sequence) {
         const direction = ['round', 'pair', 'tornado'].includes(id) ? 1 : ['hook', 'sidehook'].includes(id) ? -1 : 0;
         let best = Infinity,
@@ -156,4 +186,5 @@ class ChamberTraining {
 brain.chamber = {};
 for (const [id, sequence] of Object.entries(sequences)) ChamberTraining.fit(id, sequence);
 for (const [id, sequence] of Object.entries(sequences)) ChamberTraining.fitArc(id, sequence);
+ChamberTraining.fitHeel();
 console.log(JSON.stringify(brain.chamber));
