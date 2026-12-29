@@ -1,6 +1,5 @@
-import { shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
+import { takeoff, shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
 import {
-    FINISHERS,
     STAMINA_MAX,
     REST_DELAY,
     STAMINA_RATE,
@@ -325,7 +324,7 @@ class Fighter {
         const linked = this.#clock <= this.#comboUntil && this.#previousKick;
         const letter = kind === 'heavy' ? '강' : '평';
         if (!linked || !this.#last?.hit) this.#chain = '';
-        const finisher = FINISHERS[this.#chain + letter];
+        const finisher = CombatRules.finisher(this.#chain, letter);
         if (!linked) this.#combo = '';
         this.#yaw = Math.atan2(this.#ROOT.z - point.z, point.x - this.#ROOT.x);
         const LOAD = Fighter.#limit(
@@ -429,9 +428,16 @@ class Fighter {
         }
         const RUN = Math.min(1, Math.hypot(this.#VELOCITY.x, this.#VELOCITY.z) / MOVE_SPEED);
         const SUPPORT = Fighter.#limit(this.#lateral * 10, -1, 1);
-        const LAUNCH = this.#jump > 0 && this.#ROOT.y === 0 && !this.#RECOVERY.mode && !this.#airborne;
+        const hop = takeoff(this.#action, GRAVITY, this.#ROOT);
+        const LAUNCH =
+            (this.#jump > 0 ||
+                (hop > 0 && [5, 8].some((i) => this.#FLOOR.contactCollider(this.#BODIES[i].collider(0), 0.035)))) &&
+            this.#ROOT.y === 0 &&
+            !this.#RECOVERY.mode &&
+            !this.#airborne;
         if (LAUNCH) {
-            this.#VELOCITY.y = Fighter.#limit(DRIVE([0, 0, 1, RUN, SUPPORT])[1], 4, 5.3);
+            this.#VELOCITY.y = this.#jump > 0 ? Fighter.#limit(DRIVE([0, 0, 1, RUN, SUPPORT])[1], 4, 5.3) : hop;
+            if (this.#action) this.#action.air = true;
             this.#airborne = true;
             for (const B of this.#BODIES) B.applyImpulse(new Vector3(0, this.#VELOCITY.y * B.mass(), 0), true);
             this.#landing = 0;
@@ -554,7 +560,7 @@ class Fighter {
         channels[3] += LEAN * 0.1 * (1 - BLEND);
         channels[4] += SIDE * STEPS[0][6] * (1 - BLEND);
         channels[3] += this.#RECOVERY.lean;
-        if (this.#action?.technique) shapeChannels(this.#action, channels);
+        const style = this.#action?.technique ? shapeChannels(this.#action, channels, this.#ROOT) : null;
         const PARTS = RigPose.fromChannels(channels, SIDE, 0.5, (ankle, sign, attack) => {
             const INDEX = sign === 1 ? 0 : 1;
             const [X, Z, LIFT, TUCK, CONTACT] = STEPS[INDEX];
@@ -591,7 +597,7 @@ class Fighter {
                     ankle.y += (this.#action.point.y - ankle.y) * weight;
                 }
             }
-            if (this.#action?.technique) shapeAnkle(this.#action, ankle, attack);
+            if (this.#action?.technique) shapeAnkle(this.#action, ankle, attack, style);
         });
         if (SIDE < 0) {
             for (let i = 3; i < 6; i++) {
@@ -616,7 +622,7 @@ class Fighter {
                 PARTS[i].rotation.slerp(q, BLEND * brain.guard);
             }
         }
-        if (this.#action?.technique) shapePose(this.#action, PARTS);
+        if (this.#action?.technique) shapePose(this.#action, PARTS, style);
         const AXIS = this.#axis();
         for (const P of PARTS) {
             P.center.applyQuaternion(ROT).add(ORIGIN);

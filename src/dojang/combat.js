@@ -82,10 +82,16 @@ export class AttackBuffer {
 }
 
 export const FINISHERS = {
-    평평강: { id: 'double', label: '연속 돌려차기', clip: 'round' },
+    평평: { id: 'short', label: '짧은 옆 밀어차기', clip: 'side' },
+    평강: { id: 'round', label: '돌려차기', clip: 'round' },
+    강강: { id: 'axe', label: '들어찍기', clip: 'axe' },
+    평평평: { id: 'double', label: '이중 옆 밀기', clip: 'side' },
+    평평강: { id: 'pair', label: '연속 돌려차기', clip: 'round' },
     평강평: { id: 'narae', label: '나래차기', clip: 'round' },
-    강평강: { id: 'back', label: '뒤차기', clip: 'side' },
-    강강평: { id: 'hook', label: '뒤후려차기', clip: 'round' },
+    평강강: { id: 'tornado', label: '돌개차기', clip: 'round' },
+    강평평: { id: 'sidehook', label: '옆후리기', clip: 'round' },
+    강평강: { id: 'back', label: '뒷차기', clip: 'side' },
+    강강평: { id: 'hook', label: '뒤후리기', clip: 'round' },
 };
 export const STAMINA_MAX = 100;
 export const REST_DELAY = 1;
@@ -93,6 +99,9 @@ export const STAMINA_RATE = STAMINA_MAX / 5;
 export const HEAD_MULTIPLIER = 1.3;
 
 export class CombatRules {
+    static finisher(chain, letter) {
+        return FINISHERS[chain + letter] ?? FINISHERS[chain.slice(-1) + letter];
+    }
     static cost(kind, height) {
         const lift = Math.min(1, Math.max(0, (height - 1.29) / (1.65 - 1.29)));
         return Math.round((STAMINA_MAX / 10) * (kind === 'heavy' ? 3 : 1) * (1 + lift * 0.5));

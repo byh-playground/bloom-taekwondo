@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { ATTACKS, ATTACK_BUFFER_SECONDS, AttackBuffer, Poise, CombatRules, POISE_MAX } from '../src/dojang/combat.js';
+import {
+    FINISHERS,
+    ATTACKS,
+    ATTACK_BUFFER_SECONDS,
+    AttackBuffer,
+    Poise,
+    CombatRules,
+    POISE_MAX,
+} from '../src/dojang/combat.js';
 import { READY } from '../src/rig.js';
 import { InputTiming } from '../src/dojang/input-timing.js';
 import { Dojang } from '../src/dojang/simulation.js';
@@ -252,37 +260,38 @@ assert.ok(single.light.duration < single.heavy.duration);
 assert.ok(single.light.damage < single.heavy.damage);
 console.log('single attack timings at 120 Hz', single);
 
-// A real foot has to land twice to arm the third kick. These are measured
-// stationary bag targets, not synthetic hits or forced animation events.
-for (const [sequence, expected, heights] of [
-    ['평평강', 'double', [1.29, 1.4, 1.29]],
-    ['평강평', 'narae'],
-    ['강평강', 'back'],
-    ['강강평', 'hook'],
-    ['평평강', null], // second kick misses the moving bag
-]) {
+// A real foot has to land every setup kick. A successful command alone is insufficient.
+for (const [sequence, expected] of [...Object.entries(FINISHERS), ['평평강', null]]) {
     const game = new Dojang();
     try {
         let f,
-            sent = 0;
-        for (let tick = 0; tick < 420; tick++) {
+            sent = 0,
+            air = 0;
+        for (let i = 0; i < 420; i++) {
             let attack = null;
-            if (sent < 3 && (!f || (f.last?.id === sent && (!f.phase || f.phase >= 0.85)))) {
+            if (sent < sequence.length && (!f || (f.last?.id === sent && (!f.phase || f.phase >= 0.85)))) {
                 attack = {
                     kind: sequence[sent] === '평' ? 'light' : 'heavy',
-                    target: { x: 0.328, y: heights?.[sent] ?? 1.29, z: 0 },
+                    target: { x: 0.328, y: 1.29, z: !expected && sent === 1 ? 2 : 0 },
                 };
                 sent++;
             }
             f = game.advance({ dt: 1 / 120, x: 0, z: 0, attack });
-            if (f.last?.id === 3 && !f.phase) break;
+            if (f.last?.id === sequence.length) {
+                if (Math.min(f.parts[5][0].y, f.parts[8][0].y) > 0.15) air++;
+                if (!f.phase) break;
+            }
         }
-        console.log(sequence, f.last.label, f.hits, f.stamina);
-        assert.equal(f.last.technique, expected);
+        assert.equal(f.last.id, sequence.length);
+        assert.equal(f.last.technique, expected?.id ?? null, sequence);
         if (expected) {
-            assert.equal(f.hits, 3);
+            assert.equal(f.hits, sequence.length, sequence);
             assert.ok(f.last.impulse > 0);
-        }
+            if (expected.id === 'tornado' || expected.id === 'narae') {
+                assert.ok(air > 5);
+                assert.equal(f.airCount, 1);
+            }
+        } else assert.ok(f.hits < sequence.length);
     } finally {
         game.free();
     }
