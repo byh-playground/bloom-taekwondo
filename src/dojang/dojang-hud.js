@@ -121,9 +121,10 @@ export class DojangHud {
         track.firstElementChild.style.transform = 'scaleX(' + value / STAMINA_MAX + ')';
         bar.lastElementChild.textContent = value;
     }
-    #updateGuide(chain = '') {
-        if (this.#lastChain === chain) return;
-        this.#lastChain = chain;
+    #updateGuide(chain = '', queued) {
+        const guideState = chain + (queued ?? '');
+        if (this.#lastChain === guideState) return;
+        this.#lastChain = guideState;
         const guide = this.#id('next-moves');
         guide.replaceChildren();
         this.#id('chain-hint').textContent = chain ? chain + ' → 평/강' : '연속 적중';
@@ -132,10 +133,12 @@ export class DojangHud {
             return;
         }
         for (const input of ['평', '강']) {
-            const name = CombatRules.finisher(chain, input)?.label ?? '연계 준비';
+            const pending = queued === (input === '평' ? 'light' : 'heavy');
+            const name = pending ? '입력 대기' : (CombatRules.finisher(chain, input)?.label ?? '연계 준비');
             const row = document.createElement('span');
             const key = document.createElement('b');
             key.textContent = input;
+            if (pending) row.className = 'pending';
             row.append(key, name);
             guide.append(row);
         }
@@ -329,7 +332,7 @@ export class DojangHud {
     frame(f, practice, mark) {
         this.#stamina('player', f);
         this.#stamina('target', f.opponent);
-        if (practice) this.#updateGuide(f.chain);
+        this.#updateGuide(practice || f.match?.phase === 'fighting' ? f.chain : '', f.queuedKind);
         this.poise('player', f.poise, practice);
         this.poise('target', f.targetPoise, practice);
         this.#canvas.dataset.combo = f.combo ?? '';
@@ -370,7 +373,7 @@ export class DojangHud {
     confirmed(f, practice) {
         this.#stamina('player', f);
         this.#stamina('target', f.opponent);
-        if (practice) this.#updateGuide(f.chain);
+        this.#updateGuide(practice || f.match?.phase === 'fighting' ? f.chain : '', f.queuedKind);
         this.poise('player', f.poise, practice);
         this.poise('target', f.targetPoise, practice);
         this.#canvas.dataset.lastId = String(f.last?.id ?? 0);

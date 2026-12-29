@@ -1,15 +1,5 @@
 import { takeoff, shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
-import {
-    STAMINA_MAX,
-    REST_DELAY,
-    STAMINA_RATE,
-    ATTACKS,
-    MOVE_SPEED,
-    COMBO_WINDOW,
-    AttackBuffer,
-    Poise,
-    CombatRules,
-} from './combat.js';
+import { STAMINA_MAX, ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, CombatRules } from './combat.js';
 import { Recovery } from './recovery.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
@@ -407,9 +397,10 @@ class Fighter {
     }
     prepare(input) {
         this.#clock += DT;
-        const regen = Math.max(0, DT - this.#rest);
-        this.#rest = Math.max(0, this.#rest - DT);
-        if (regen > 0) this.#stamina = Math.min(STAMINA_MAX, this.#stamina + STAMINA_RATE * regen);
+        if (this.#stamina < STAMINA_MAX) {
+            this.#stamina = Math.min(STAMINA_MAX, this.#stamina + CombatRules.staminaGain(this.#rest, DT));
+            this.#rest += DT;
+        }
         this.#elapsed += DT;
         if (this.#wasRecovering && !this.#RECOVERY.mode) this.#poise.restored();
         this.#wasRecovering = Boolean(this.#RECOVERY.mode);
@@ -458,7 +449,7 @@ class Fighter {
             const cost = CombatRules.cost(command.kind, command.target.y);
             if (this.#stamina + 1e-8 >= cost) {
                 this.#stamina = Math.max(0, this.#stamina - cost);
-                this.#rest = REST_DELAY;
+                this.#rest = 0;
                 this.#exhaustedUntil = 0;
                 this.#action = null;
                 this.#begin(command);
@@ -720,6 +711,7 @@ class Fighter {
                 hit.damage = CombatRules.healthDamage(hit.poiseDamage, hit.head);
                 this.#last.head = hit.head;
                 this.#chain = (this.#chain + (A.kind === 'light' ? '평' : '강')).slice(-2);
+                this.#buffer.holdForChain(this.#inputClock);
                 A.hit = true;
                 this.#hits++;
                 this.#last.hit = true;
@@ -727,6 +719,12 @@ class Fighter {
                 this.#last.speed = hit.speed;
                 this.#last.impulse = hit.impulse;
                 this.#last.damage = hit.damage;
+            }
+            // Once contact is impossible, an early reserved follow-up cannot
+            // become a delayed ordinary attack on a whiff.
+            if (!A.hit && A.phase >= A.clip.contact + 0.1 && this.#chain) {
+                this.#chain = '';
+                this.#buffer.endChain(this.#inputClock);
             }
             A.phase += (CombatRules.strikeRate(A) * DT) / A.clip.durationMs;
             if (A.phase >= 1) {
@@ -752,19 +750,22 @@ class Fighter {
             input.attack ?? (input.target ? { kind: 'light', target: input.target } : null),
             this.#inputClock,
         );
+        if (this.#action && this.#chain) this.#buffer.holdForChain(this.#inputClock);
     }
     advanceInputTime(seconds) {
         this.#inputClock += seconds;
         this.#buffer.expire(this.#inputClock);
     }
     snapshot() {
+        const pending = this.#buffer.peek(this.#inputClock);
         return {
             root: this.#ROOT.toArray(),
             bag: this.#target().body.translation(),
             parts: this.#neckPose.project(this.#BODIES.map((b) => [b.translation(), b.rotation()])),
             phase: this.#action?.phase ?? 0,
             hits: this.#hits,
-            queued: Boolean(this.#buffer.peek(this.#inputClock)),
+            queued: Boolean(pending),
+            queuedKind: pending?.kind,
             chain: this.#chain,
             stamina: Math.floor(this.#stamina + 1e-8),
             exhausted: this.#clock < this.#exhaustedUntil,

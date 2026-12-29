@@ -1246,6 +1246,46 @@
                 font-size: 13px;
                 white-space: nowrap;
             }
+            body[data-screen='match'] #chain-guide:has(#next-moves span) {
+                display: flex;
+                pointer-events: none;
+                position: fixed;
+                bottom: max(76px, calc(env(safe-area-inset-bottom) + 68px));
+                left: 50%;
+                transform: translateX(-50%);
+                border: 1px solid #ffffff33;
+                background: #0c2037e8;
+                padding: 6px 10px;
+                font-size: clamp(11px, 1.6vw, 14px);
+                border-radius: 12px;
+                white-space: nowrap;
+            }
+            body[data-screen='match'] #open-guide {
+                display: none;
+            }
+            #next-moves .pending {
+                color: #85f7d7;
+            }
+            @media (max-width: 700px) {
+                body[data-screen='match'] #next-moves {
+                    gap: 4px;
+                    flex-direction: column;
+                }
+                body[data-screen='match'] #chain-guide:has(#next-moves span) {
+                    bottom: max(118px, calc(env(safe-area-inset-bottom) + 110px));
+                }
+            }
+            @media (orientation: landscape) and (max-height: 600px) {
+                body[data-screen='match'] #chain-guide:has(#next-moves span) {
+                    left: 12px;
+                    transform: none;
+                    bottom: max(114px, calc(env(safe-area-inset-bottom) + 104px));
+                }
+                body[data-screen='match'] #next-moves {
+                    gap: 4px;
+                    flex-direction: column;
+                }
+            }
             #next-moves {
                 display: flex;
                 gap: 12px;
@@ -1274,7 +1314,7 @@
             #move-guide {
                 display: none;
             }
-            body[data-screen='practice'] #pause-panel .dialog {
+            body:is([data-screen='practice'], [data-screen='match']) #pause-panel .dialog {
                 display: grid;
                 grid-template-columns: minmax(164px, 0.75fr) minmax(310px, 1fr);
                 grid-template-rows: auto auto auto;
@@ -1282,11 +1322,11 @@
                 align-items: center;
                 width: min(100%, 720px);
             }
-            body[data-screen='practice'] #pause-panel .dialog > * {
+            body:is([data-screen='practice'], [data-screen='match']) #pause-panel .dialog > * {
                 min-width: 0;
                 width: 100%;
             }
-            body[data-screen='practice'] #move-guide {
+            body:is([data-screen='practice'], [data-screen='match']) #move-guide {
                 display: block;
                 grid-column: 2;
                 grid-row: 1/4;
@@ -1304,7 +1344,7 @@
                 font-size: clamp(11px, 1.6vw, 14px);
             }
             @media (max-width: 560px) {
-                body[data-screen='practice'] #pause-panel .dialog {
+                body:is([data-screen='practice'], [data-screen='match']) #pause-panel .dialog {
                     display: block;
                     width: min(100%, 370px);
                     padding: 14px;
