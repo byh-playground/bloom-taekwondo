@@ -375,7 +375,7 @@ class DojangApplication {
         const target = { x: point.x, y: point.y, z: point.z };
         // Worker가 처리 중인 동안에도 마지막 입력 하나만 보존한다.
         this.#input.attack(kind, target, performance.now());
-        this.#mark = { point: target, end: this.#state.clock + 0.67 };
+        this.#mark = { point: target, afterId: this.#state.last?.id ?? 0, end: this.#state.clock + 0.67 };
         this.#element('aim').dataset.kind = kind;
         // Discrete commands do not wait for a render callback when the Worker is free.
         this.#submitInput();

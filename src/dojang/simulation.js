@@ -818,6 +818,8 @@ class Fighter {
                 this.#hits++;
                 this.#last.hit = true;
                 this.#last.impact = hit.point;
+                // Preserve the incident direction for presentation after the solver separates the fighters.
+                this.#last.incoming = A.contact.incoming.clone().normalize();
                 this.#last.speed = hit.speed;
                 this.#last.impulse = hit.impulse;
                 this.#last.damage = hit.damage;
@@ -879,6 +881,7 @@ class Fighter {
             sincePush: this.#elapsed,
             last: this.#last,
             airborne: this.#airborne,
+            stepId: this.#footwork.stepId,
             airCount: this.#airCount,
             clock: this.#clock,
         };
