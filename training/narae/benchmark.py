@@ -7,7 +7,7 @@ import subprocess
 
 
 from capture import KickCapture
-from retarget import make_clip
+from gamekit import CapsuleRig, MotionVideo
 
 
 class Benchmark:
@@ -29,7 +29,7 @@ class Benchmark:
             )
             if len(frames) != 33:
                 raise ValueError("33개 프레임이 필요합니다")
-            obs = KickCapture.detect(frames, times, task)
+            obs = MotionVideo.detect(frames, times, task)
             for backend in ("custom", "gnm"):
                 result, _, _ = KickCapture.solve(
                     *(a.copy() for a in obs),
@@ -44,8 +44,7 @@ class Benchmark:
                     if backend == "custom"
                     else [("joints", "B"), ("playback", "S")]
                 ):
-                    clip = make_clip(result[key], times, side)
-                    clip["id"] = f"kick{i}"
+                    clip = CapsuleRig().make_clip(result[key], times, side, clip_id=f"kick{i}")
                     (out / f"{method}{i}.json").write_text(
                         json.dumps(clip, allow_nan=False)
                     )

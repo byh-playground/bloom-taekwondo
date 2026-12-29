@@ -1,3 +1,4 @@
+import { ActionHints } from '../../sdk/hud.js';
 import { CombatRules, FINISHERS, STAMINA_MAX } from './combat.js';
 
 // DOM presentation owner. All rendering/labels are read-only views of game
@@ -7,7 +8,7 @@ export class DojangHud {
     #canvas;
     #result;
     #actionLabel;
-    #lastChain;
+    #guide;
     #announced = 0;
     #until = 0;
     constructor(canvas, element) {
@@ -16,7 +17,18 @@ export class DojangHud {
         this.#result = element('result');
         this.#actionLabel = element('action-label');
         element('open-guide').onclick = () => element('pause').click();
-        // Build the full reference and next-input options from the same combat rules.
+        this.#guide = new ActionHints({
+            root: element('next-moves'),
+            caption: element('chain-hint'),
+            actions: [
+                { id: 'light', key: '평' },
+                { id: 'heavy', key: '강' },
+            ],
+            emptyText: '첫 발을 맞히면 다음 기술이 보여요',
+            pendingText: '입력 대기',
+            describeContext: (chain) => (chain ? chain + ' → 평/강' : '연속 적중'),
+            describe: (chain, _id, key) => CombatRules.finisher(chain, key)?.label ?? '연계 준비',
+        });
         for (const [sequence, technique] of Object.entries(FINISHERS)) {
             const row = document.createElement('div');
             const keys = document.createElement('b');
@@ -121,28 +133,6 @@ export class DojangHud {
         track.firstElementChild.style.transform = 'scaleX(' + value / STAMINA_MAX + ')';
         bar.lastElementChild.textContent = value;
     }
-    #updateGuide(chain = '', queued) {
-        const guideState = chain + (queued ?? '');
-        if (this.#lastChain === guideState) return;
-        this.#lastChain = guideState;
-        const guide = this.#id('next-moves');
-        guide.replaceChildren();
-        this.#id('chain-hint').textContent = chain ? chain + ' → 평/강' : '연속 적중';
-        if (!chain) {
-            guide.textContent = '첫 발을 맞히면 다음 기술이 보여요';
-            return;
-        }
-        for (const input of ['평', '강']) {
-            const pending = queued === (input === '평' ? 'light' : 'heavy');
-            const name = pending ? '입력 대기' : (CombatRules.finisher(chain, input)?.label ?? '연계 준비');
-            const row = document.createElement('span');
-            const key = document.createElement('b');
-            key.textContent = input;
-            if (pending) row.className = 'pending';
-            row.append(key, name);
-            guide.append(row);
-        }
-    }
     match(match, previousPhase) {
         this.health('player', match.playerHealth, match.maxHealth);
         this.health('opponent', match.opponentHealth, match.maxHealth);
@@ -212,7 +202,7 @@ export class DojangHud {
         this.#announced = this.#until = 0;
         this.#stamina('player');
         this.#stamina('target');
-        this.#updateGuide();
+        this.#guide.update();
         for (const key of [
             'x',
             'z',
@@ -332,7 +322,7 @@ export class DojangHud {
     frame(f, practice, mark) {
         this.#stamina('player', f);
         this.#stamina('target', f.opponent);
-        this.#updateGuide(practice || f.match?.phase === 'fighting' ? f.chain : '', f.queuedKind);
+        this.#guide.update(practice || f.match?.phase === 'fighting' ? f.chain || null : null, f.queuedKind);
         this.poise('player', f.poise, practice);
         this.poise('target', f.targetPoise, practice);
         this.#canvas.dataset.combo = f.combo ?? '';
@@ -373,7 +363,7 @@ export class DojangHud {
     confirmed(f, practice) {
         this.#stamina('player', f);
         this.#stamina('target', f.opponent);
-        this.#updateGuide(practice || f.match?.phase === 'fighting' ? f.chain : '', f.queuedKind);
+        this.#guide.update(practice || f.match?.phase === 'fighting' ? f.chain || null : null, f.queuedKind);
         this.poise('player', f.poise, practice);
         this.poise('target', f.targetPoise, practice);
         this.#canvas.dataset.lastId = String(f.last?.id ?? 0);

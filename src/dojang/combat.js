@@ -1,4 +1,7 @@
-// The simulation owns the input sequence, contact damage and posture meter.
+import { TimedEdgeBuffer } from '../../sdk/input.js';
+import { ActionSequences, BreakGauge, RechargingPool } from '../../sdk/behavior.js';
+
+// Game-specific combat definitions. The same sequence table drives the HUD and fighter.
 export const ATTACKS = Object.freeze({
     light: Object.freeze({
         rate: 1400,
@@ -24,72 +27,24 @@ export const POISE_MAX = 50;
 export const POISE_DELAY = 2;
 export const POISE_DECAY = 10;
 
-// One intent per stage. Time is explicit so the UI and deterministic physics
-// use the same expiry rule. Forwarding preserves age instead of restarting it.
-export class AttackBuffer {
-    #pending = null;
-    capture() {
-        return structuredClone(this.#pending);
+export class AttackBuffer extends TimedEdgeBuffer {
+    constructor() {
+        super({
+            windowMs: ATTACK_BUFFER_SECONDS * 1000,
+            followUpMs: COMBO_WINDOW * 1000,
+            copy: AttackBuffer.#copyAttack,
+        });
     }
-    load(data) {
-        this.#pending = structuredClone(data);
-    }
-
-    put(command, now) {
-        if (!command) return;
-        const age = command.age ?? 0;
+    static #copyAttack({ kind, target }) {
         if (
-            !Object.hasOwn(ATTACKS, command.kind) ||
-            !command.target ||
-            !['x', 'y', 'z'].every((axis) => Number.isFinite(command.target[axis])) ||
-            !Number.isFinite(age) ||
-            age < 0
+            !Object.hasOwn(ATTACKS, kind) ||
+            !target ||
+            !Number.isFinite(target.x) ||
+            !Number.isFinite(target.y) ||
+            !Number.isFinite(target.z)
         )
-            return;
-        this.#pending =
-            age < ATTACK_BUFFER_SECONDS
-                ? { command: { kind: command.kind, target: { ...command.target } }, at: now - age }
-                : null;
-    }
-
-    // Only the fighter can extend a fresh input, and only after a confirmed hit.
-    // Transport and aim still use the original timestamp and target.
-    holdForChain(now) {
-        if (this.#pending && !this.#isExpired(now)) this.#pending.followUp = true;
-    }
-    endChain(now) {
-        if (this.#pending) this.#pending.followUp = false;
-        this.expire(now);
-    }
-    #isExpired(now) {
-        return (
-            this.#pending !== null &&
-            now - this.#pending.at >= (this.#pending.followUp ? COMBO_WINDOW : ATTACK_BUFFER_SECONDS)
-        );
-    }
-
-    peek(now) {
-        const pending = this.#pending;
-        if (!pending || this.#isExpired(now)) return null;
-        return {
-            kind: pending.command.kind,
-            target: { ...pending.command.target },
-            age: Math.max(0, now - pending.at),
-        };
-    }
-
-    expire(now) {
-        if (this.#isExpired(now)) this.clear();
-    }
-
-    take(now) {
-        const command = this.peek(now);
-        this.clear();
-        return command;
-    }
-
-    clear() {
-        this.#pending = null;
+            return null;
+        return { kind, target: { ...target } };
     }
 }
 
@@ -105,21 +60,28 @@ export const FINISHERS = {
     강평강: { id: 'back', label: '뒷차기', clip: 'side' },
     강강평: { id: 'hook', label: '뒤후리기', clip: 'round' },
 };
+const SEQUENCES = new ActionSequences(FINISHERS);
 export const STAMINA_MAX = 100;
-const REST_DELAY = 0.5;
-const BREATHER = REST_DELAY * 2;
-const RECOVERY = STAMINA_MAX / 5;
+const REST_DELAY_MS = 500;
+export const STAMINA = Object.freeze({
+    max: STAMINA_MAX,
+    rate: STAMINA_MAX / 5,
+    delayMs: REST_DELAY_MS,
+    boostAfterMs: REST_DELAY_MS * 2,
+    boostMultiplier: 4,
+    tolerance: 1e-8,
+});
 export const HEAD_MULTIPLIER = 1.3;
 
 export class CombatRules {
-    // Integrate both boundaries even when a simulation step crosses one.
-    // Only starting a kick resets elapsed time. Running out never extends the delay.
     static staminaGain(elapsed, dt) {
-        const after = (threshold) => Math.min(dt, Math.max(0, elapsed + dt - threshold));
-        return RECOVERY * (after(REST_DELAY) + 3 * after(BREATHER));
+        return RechargingPool.gain(STAMINA, elapsed, dt);
     }
     static finisher(chain, letter) {
-        return FINISHERS[chain + letter] ?? FINISHERS[chain.slice(-1) + letter];
+        return SEQUENCES.resolve(chain, letter);
+    }
+    static confirmHit(chain, kind) {
+        return SEQUENCES.advance(chain, kind === 'light' ? '평' : '강');
     }
     static cost(kind, height) {
         const lift = Math.min(1, Math.max(0, (height - 1.29) / (1.65 - 1.29)));
@@ -138,45 +100,8 @@ export class CombatRules {
         return Math.round(profile.damage + Math.min(8, Math.max(0, speed)) * profile.bonus);
     }
 }
-export class Poise {
-    #value;
-    #quiet;
-    #broken;
+export class Poise extends BreakGauge {
     constructor() {
-        this.#value = 0;
-        this.#quiet = 0;
-        this.#broken = false;
-    }
-    capture() {
-        return [this.#value, this.#quiet, this.#broken];
-    }
-    load(data) {
-        [this.#value, this.#quiet, this.#broken] = data;
-    }
-    hit(damage, force = false) {
-        if (this.#broken && !force) return false;
-        this.#quiet = 0;
-        this.#value = Math.min(POISE_MAX, this.#value + damage);
-        this.#broken = force || this.#value >= POISE_MAX;
-        if (this.#broken) this.#value = POISE_MAX;
-        return this.#broken;
-    }
-    tick(dt, recovering = false) {
-        this.#quiet += dt;
-        if (recovering) return;
-        if (this.#broken && this.#quiet >= 1.2) {
-            this.#value = 0;
-            this.#broken = false;
-        } else if (!this.#broken && this.#quiet > POISE_DELAY) {
-            this.#value = Math.max(0, this.#value - Math.min(dt, this.#quiet - POISE_DELAY) * POISE_DECAY);
-        }
-    }
-    restored() {
-        this.#value = 0;
-        this.#broken = false;
-        this.#quiet = 0;
-    }
-    snapshot() {
-        return { value: this.#value, max: POISE_MAX, broken: this.#broken };
+        super({ max: POISE_MAX, decayDelayMs: POISE_DELAY * 1000, decayRate: POISE_DECAY, resetAfterMs: 1200 });
     }
 }

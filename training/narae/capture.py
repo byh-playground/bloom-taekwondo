@@ -2,17 +2,12 @@
 
 import argparse
 import json
-import os
 from pathlib import Path
-import subprocess
 
-import cv2
 import numpy as np
 import torch
 
-from compare import render
-from fit import BODY, MP, BodyMotion, PoseBridge
-from retarget import make_clip
+from gamekit import BODY, MP, BodyMotion, CapsuleRig, MotionComparison, MotionVideo, PoseBridge
 
 
 class KickCapture:
@@ -69,75 +64,10 @@ class KickCapture:
 
     @staticmethod
     def decode(video, start, duration, fps):
-        # One timebase for VFR input, the tracker and both sides of the review movie.
-        width = 960
-        args = [
-            os.environ.get("FFMPEG_BINARY", "ffmpeg"),
-            "-v",
-            "error",
-            "-nostdin",
-            "-ss",
-            str(start),
-            "-i",
-            str(video),
-            "-t",
-            str(duration),
-            "-map",
-            "0:v:0",
-            "-vf",
-            f"fps={fps},scale={width}:{width}:force_original_aspect_ratio=decrease,"
-            f"pad={width}:{width}:(ow-iw)/2:(oh-ih)/2,setsar=1",
-            "-an",
-            "-pix_fmt",
-            "bgr24",
-            "-f",
-            "rawvideo",
-            "pipe:1",
-        ]
-        frames = []
-        with subprocess.Popen(args, stdout=subprocess.PIPE) as proc:
-            while True:
-                buf = proc.stdout.read(width * width * 3)
-                if not buf:
-                    break
-                frames.append(np.frombuffer(buf, np.uint8).reshape(width, width, 3))
-            if proc.wait() or len(frames) < fps * 0.5:
-                raise ValueError("영상을 읽을 수 없거나 구간이 0.5초 미만입니다.")
-        return frames, np.arange(len(frames), dtype=float) / fps
-
-    @staticmethod
-    def detect(frames, times, task):
-        import mediapipe as mp
-        from mediapipe.tasks.python import vision
-
-        options = vision.PoseLandmarkerOptions(
-            base_options=mp.tasks.BaseOptions(model_asset_path=str(task)),
-            running_mode=vision.RunningMode.VIDEO,
-            num_poses=2,
-        )
-        world = np.zeros((len(times), 33, 3))
-        pixels = np.zeros((len(times), 33, 2))
-        scores = np.zeros((len(times), 33))
-        with vision.PoseLandmarker.create_from_options(options) as tracker:
-            for i, (frame, t) in enumerate(zip(frames, times)):
-                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                result = tracker.detect_for_video(
-                    mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb),
-                    round(t * 1000),
-                )
-                if len(result.pose_landmarks) > 1:
-                    raise ValueError(
-                        f"{t:.2f}초에 여러 사람이 보입니다. 발차기하는 한 명만 남도록 잘라 주세요."
-                    )
-                if not result.pose_landmarks:
-                    continue
-                for j, (pt, pt3) in enumerate(
-                    zip(result.pose_landmarks[0], result.pose_world_landmarks[0])
-                ):
-                    world[i, j] = [pt3.x, -pt3.y, -pt3.z]
-                    pixels[i, j] = [pt.x * frame.shape[1], pt.y * frame.shape[0]]
-                    scores[i, j] = min(pt.visibility, pt.presence)
-        return world, pixels, scores
+        frames, times = MotionVideo.decode(video, start, duration, fps)
+        if len(frames) < fps * 0.5:
+            raise ValueError("영상을 읽을 수 없거나 구간이 0.5초 미만입니다.")
+        return frames, times
 
     @staticmethod
     def export(
@@ -155,8 +85,9 @@ class KickCapture:
     ):
         out.mkdir(parents=True, exist_ok=False)
         joints = result["joints"]
-        clip = make_clip(result.get("playback", joints), times, side, impact_s)
-        clip["id"] = action_id
+        clip = CapsuleRig().make_clip(
+            result.get("playback", joints), times, side, impact_s, clip_id=action_id
+        )
         dist = np.linalg.norm(result["pixels"][:, BODY] - observations[:, MP], axis=-1)
         trusted = scores[:, MP] >= 0.5
         if not trusted.any():
@@ -220,7 +151,9 @@ class KickCapture:
             json.dumps(report, allow_nan=False, ensure_ascii=False, indent=2),
             encoding="utf8",
         )
-        render(frames, times, joints, result["pixels"], out, side)
+        MotionComparison.render(
+            frames, times, joints, result["pixels"], out, side, title="BLOOM / NARAE", model=backend.upper()
+        )
         return report
 
 
@@ -249,7 +182,7 @@ def main():
         p.error("--ik는 GNM에서 자체 골격으로 옮길 때 사용합니다")
     frames, times = KickCapture.decode(a.video, a.start, a.duration, a.fps)
     print("1/3  영상 관절 검출", len(frames), flush=True)
-    world, pixels, scores = KickCapture.detect(frames, times, a.task)
+    world, pixels, scores = MotionVideo.detect(frames, times, a.task)
     print("2/3  전신 관절 피팅", a.backend, a.device, flush=True)
     result, native, exchange = KickCapture.solve(
         world, pixels, scores, times, a.device, a.backend, a.model, a.ik

@@ -7,7 +7,7 @@ import unittest
 import cv2
 import numpy as np
 
-from compare import render
+from gamekit import MotionComparison
 
 
 class TestComparison(unittest.TestCase):
@@ -22,7 +22,7 @@ class TestComparison(unittest.TestCase):
         pixels = np.full((n, 22, 2), 25.)
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder)
-            render(frames, times, joints, pixels, out, "right")
+            MotionComparison.render(frames, times, joints, pixels, out, "right")
             video = out / "comparison.mp4"
             capture = cv2.VideoCapture(str(video))
             try:
@@ -43,7 +43,7 @@ class TestComparison(unittest.TestCase):
     def test_reject_nonuniform_clock(self):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaisesRegex(ValueError, "uniform"):
-                render([None] * 3, [0., .01, .1], np.zeros((3, 22, 3)),
+                MotionComparison.render([None] * 3, [0., .01, .1], np.zeros((3, 22, 3)),
                        np.zeros((3, 22, 2)), Path(folder), "right")
 
 

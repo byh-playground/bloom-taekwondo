@@ -6,9 +6,13 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 if __package__:
-    from .retarget import make_clip
+    from .gamekit import CapsuleRig
 else:
-    from retarget import make_clip
+    from gamekit import CapsuleRig
+
+
+def make_clip(*args):
+    return CapsuleRig().make_clip(*args, clip_id="narae")
 
 
 def sample():

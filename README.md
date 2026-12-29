@@ -59,7 +59,11 @@ GameKit [input](https://github.com/byh-playground/bloom-gamekit/tree/main/module
 
 Node 24에서 npm ci 후 npm run build를 실행한다. 앱 아이콘과 공유 썸네일은 assets의 PNG 원본에서 GameKit으로 생성한다. 빌드에는 Chrome 또는 Playwright Chromium이 필요하다. Chrome이 없으면 npx playwright install chromium을 먼저 실행한다. 브라우저 경로를 직접 지정하려면 CHROMIUM_EXECUTABLE_PATH를 설정한다. portable.html은 파일로 직접 열 수 있다. 루트 index.html은 빌드 입력이다. Pages는 GameKit 공통 빌드와 로더를 거쳐 site에 생성된 파일만 검증 후 게시한다. npm test는 물리 회귀를 검사한다. npx playwright install chromium 후 npm run test:browser로 site의 로딩 실패, 재시도, 데스크톱 및 터치 조작을 검사한다.
 
-## 나래차기 영상에서 학습 후보 만들기
+## 발차기 영상에서 학습 후보 만들기
+
+[MediaPipe + 자체 IK 실험실](https://colab.research.google.com/github/byh-playground/bloom-taekwondo/blob/main/training/narae/mediapipe_ik.ipynb)은 영상 한 편을 관측한 뒤 두 관절 IK와 15강체 변환을 거쳐 그 한 동작을 학습한다. [기본발차기 9종 설정과 재현 절차](training/narae/README.md)에서 시범 구간·마무리 발·관측 제외 구간을 확인한다. 비교 영상에는 원본, 학습 결과, 독립 물리 재생이 같은 시각에 나온다. [게임 캐릭터 비교실](docs/motion.md#review)에서도 개별 결과를 함께 열 수 있다.
+
+### 자체 골격과 인체 모델 피팅 비교
 
 [Colab 나래차기 추출실](https://colab.research.google.com/github/byh-playground/bloom-taekwondo/blob/main/training/narae/narae.ipynb)에서 사용 권한이 있는 영상을 선택한다. 기본 자체 골격은 영상만 받는다. 선택형 GNM은 gnm_body.npz, SMPL-X는 사용 허가를 받은 SMPLX_NEUTRAL.npz가 필요하다. [여섯 동작 학습과 물리 재생 비교](docs/motion.md)에서 재현 절차를 확인할 수 있다.
 
@@ -81,7 +85,7 @@ PC 자원을 쓰지 않으려면 Colab의 호스팅 런타임에서 **런타임 
 
 로컬에서 실행하려면 Python 3.12에 python -m pip install numpy==2.3.5로 의존성을 설치한다. npm run train을 실행한 후 npm run build로 새 모델을 반영한다. PYTHON 환경변수로 인터프리터를 지정할 수 있다.
 
-- [공통 학습기](https://github.com/byh-playground/bloom-gamekit/pull/428)와 [GameKit 배포본](https://github.com/byh-playground/bloom-gamekit/tree/v0.84.0)을 sdk에 고정했다. 실제 발행된 태그는 v0.84.0이다. 빌드에서 파일 해시를 검사한다.
+- [공통 학습기](https://github.com/byh-playground/bloom-gamekit/pull/429)와 [GameKit 배포본](https://github.com/byh-playground/bloom-gamekit/tree/v0.85.0)을 sdk에 고정했다. 실제 발행된 태그는 v0.85.0이다. 브라우저와 Node 파일은 배포 태그에서, Python 5개 파일은 그 태그가 가리키는 소스 커밋에서 가져온다. 두 종류 모두 sdk/lock.json에 있는 SHA-256과 대조한다.
 - [학습 진입점](training/all.mjs)이 기존 가중치 없이 시범·연습용 src/controller.json을 생성한다. 몸 전체의 자세 모델, 연속 목표 매칭, 보행·점프·착지, 발 고정과 전환, 피격·기상·재접근, 타격 오차 보정을 학습한다. 별도 후보 디렉터리에서 물리 검사를 통과한 모델만 교체한다.
 - 시범은 15개 강체를 직접 구동한다. 자유 연습은 같은 자세 모델로 상체 회전을 보완하고 연속 목표용 잠재 모델로 기술과 발을 고른다. 태권도 표본과 보상, IK, 물리 및 상태 전환 조건은 게임이 소유한다. GameKit SimulationHost가 동일한 권위 런타임을 Worker(SAB → Transferable)로 실행한다. inline 환경 폴백은 진단에 기록한다. 창에는 입력·카메라·렌더·HUD·WebRTC 연결만 둔다.
 - [비교 기록](BENCHMARK.md)
