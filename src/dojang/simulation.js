@@ -84,6 +84,12 @@ const STRIKE_RIG = Object.freeze({
     legs: PhysicalRig.motorProfile(43, 96, 0.6, 0.65, 12),
     core: PhysicalRig.motorProfile(35, 76, 0.42, 0.4, 6),
 });
+const DASH_RIG = Object.freeze({
+    ...ACTIVE_RIG,
+    core: PhysicalRig.motorProfile(42, 98, 0.48, 0.55, 6),
+    neck: PhysicalRig.motorProfile(30, 80, 0.38, 0.45, 3),
+    arm: PhysicalRig.motorProfile(22, 55, 0.28, 0.29, 2),
+});
 const TURN_RIG = Object.freeze({
     ...STRIKE_RIG,
     neck: PhysicalRig.motorProfile(30, 95, 0.35, 0.52, 4),
@@ -96,6 +102,11 @@ const COMBAT = Object.freeze({
     minImpulseSpeed: 1.5,
     maxImpulseSpeed: 2.8,
     traction: 18,
+    dashTraction: 58,
+    dashSpeed: 6.1,
+    dashBrakeDistance: 0.62,
+    dashClearance: 0.62,
+    dashBrakeFraction: 1 / 2.9,
 });
 
 class CheckpointMotion {
@@ -506,9 +517,18 @@ class Fighter {
             !this.#action && !this.#airborne && !this.#RECOVERY.mode && !input.clearAttack && !this.#landing,
             this.#stamina,
         );
+        const BAG_POS = new Vector3().copy(BAG.translation());
+        let dashSpeed = 0;
         if (burst) {
             const progress = (this.#clock - burst.start) / burst.duration;
-            WANT.set(burst.x, 0, burst.z).multiplyScalar(3.8 * Math.min(1, (1 - progress) * 1.8));
+            const gap = Math.hypot(BAG_POS.x - this.#ROOT.x, BAG_POS.z - this.#ROOT.z);
+            const clearance = burst.back
+                ? 1
+                : Fighter.#limit((gap - COMBAT.dashClearance) / COMBAT.dashBrakeDistance, 0, 1);
+            dashSpeed = COMBAT.dashSpeed * Math.min(clearance, (1 - progress) / COMBAT.dashBrakeFraction);
+            // Keep the learned stride inside its walking range. Only the planted feet
+            // drive the faster burst, so the body can brake without pitching over.
+            WANT.set(burst.x, 0, burst.z).multiplyScalar(Math.min(MOVE_SPEED, dashSpeed));
         }
         const accelerate = (error) => {
             if (Math.abs(error) < 0.01) {
@@ -519,7 +539,6 @@ class Fighter {
         };
         this.#VELOCITY.x += accelerate(WANT.x - this.#VELOCITY.x);
         this.#VELOCITY.z += accelerate(WANT.z - this.#VELOCITY.z);
-        const BAG_POS = new Vector3().copy(BAG.translation());
         this.#landing = Math.max(0, this.#landing - DT);
         if (this.#airborne && !LAUNCH) {
             this.#VELOCITY.y = this.#BODIES[0].linvel().y;
@@ -607,6 +626,7 @@ class Fighter {
             channels[4] += 0.11 * weight;
             channels[9] += 0.09 * weight;
         }
+        if (burst) channels[3] += ((burst.back ? 0.12 : -0.24) * dashSpeed) / COMBAT.dashSpeed;
         channels[3] += LEAN * 0.1 * (1 - BLEND);
         channels[4] += SIDE * STEPS[0][6] * (1 - BLEND);
         channels[3] += this.#RECOVERY.lean;
@@ -726,7 +746,13 @@ class Fighter {
             PARTS,
             Fighter.#limit(CONTROL([this.#lateral, this.#rate])[0], -10, 10),
             AXIS,
-            turn ? TURN_RIG : this.#action || this.#landing > 0 ? STRIKE_RIG : ACTIVE_RIG,
+            turn
+                ? TURN_RIG
+                : this.#action || this.#landing > 0
+                  ? STRIKE_RIG
+                  : this.#footwork.bracing(this.#clock)
+                    ? DASH_RIG
+                    : ACTIVE_RIG,
         );
         // Pose motors articulate limbs without creating a net horizontal
         // force. Grounded gait supplies a bounded traction impulse.
@@ -734,7 +760,8 @@ class Fighter {
         const supported = [5, 8].some((i) => this.#FLOOR.contactCollider(this.#BODIES[i].collider(0), 0.035));
         if (supported && !this.#airborne) {
             const step = turn?.id === 'round' ? 0.5 * turn.weight : 0;
-            traction.copy(this.#VELOCITY);
+            if (burst) traction.set(burst.x * dashSpeed, 0, burst.z * dashSpeed);
+            else traction.copy(this.#VELOCITY);
             const action = this.#action;
             const technique = TECHNIQUES[action?.technique];
             const advance = technique?.advance;
@@ -752,7 +779,7 @@ class Fighter {
             traction
                 .setY(0)
                 .sub(beforeDrive.divideScalar(this.#MASS))
-                .clampLength(0, COMBAT.traction * DT)
+                .clampLength(0, (burst ? COMBAT.dashTraction : COMBAT.traction) * DT)
                 .multiplyScalar(this.#MASS);
         }
         // While standing or airborne, gravity and floor contacts supply
