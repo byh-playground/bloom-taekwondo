@@ -570,11 +570,6 @@
             body[data-screen='match'] header .brand {
                 display: none;
             }
-            body[data-screen='match'] header button {
-                width: 44px;
-                height: 44px;
-                border-radius: 12px;
-            }
             #match-hud {
                 position: fixed;
                 top: max(12px, env(safe-area-inset-top));
@@ -1140,10 +1135,6 @@
                     transition: none;
                 }
             }
-            body[data-seat] #pause,
-            body[data-seat] #reset {
-                display: none;
-            }
             /* On short courts, keep the hit and the player's eyes above the readout. */
             @media (orientation: landscape) and (max-height: 600px) {
                 body[data-screen='match'] #result,
@@ -1173,8 +1164,7 @@
                 width: 100vw;
                 height: 100dvh;
             }
-            body[data-screen='main'] #strike-fx,
-            body:not([data-seat]) #duel-sound {
+            body[data-screen='main'] #strike-fx {
                 display: none;
             }
             [data-mixer] {
@@ -1217,7 +1207,7 @@
                 top: max(12px, env(safe-area-inset-top));
             }
             #pause-sound {
-                margin: 14px auto 0;
+                margin: 0 0 8px;
                 justify-content: center;
             }
             #pause-sound input {
@@ -1227,11 +1217,6 @@
             @media (max-width: 760px) {
                 #menu-sound input {
                     display: none;
-                }
-            }
-            @media (max-height: 380px) {
-                #pause-sound {
-                    margin-top: 8px;
                 }
             }
             .stamina {
@@ -1509,60 +1494,170 @@
             #open-guide:hover {
                 background: #85f7d72b;
             }
-            #move-guide {
+            #game-menu {
+                border: 1px solid #effaff40;
+                background: #10213be3;
+                border-radius: 13px;
+                width: 44px;
+                height: 44px;
+            }
+            #game-menu:hover {
+                background: #243f60;
+            }
+            #game-menu svg {
+                stroke-width: 2.5;
+            }
+            #pause-panel {
+                place-items: start end;
+                grid-template-rows: minmax(0, 1fr);
+                padding: max(10px, env(safe-area-inset-top)) max(10px, 2.6vw, env(safe-area-inset-right))
+                    max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+            }
+            #pause-panel::backdrop {
+                background: #07132a70;
+            }
+            #pause-panel .dialog {
+                width: min(100%, 356px);
+                max-height: 100%;
+                overflow: auto;
+                overscroll-behavior: contain;
+                text-align: left;
+                padding: 0 10px 10px;
+                border-radius: 18px;
+                background: #102139fa;
+            }
+            #pause-panel .dialog,
+            #pause-panel .dialog :not(input) {
+                touch-action: pan-y;
+            }
+            .game-menu-heading {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                position: sticky;
+                z-index: 1;
+                top: 0;
+                padding: 6px 0;
+                background: #102139;
+                border-bottom: 1px solid #ffffff26;
+            }
+            #pause-title {
+                font-size: 19px;
+                margin: 0 0 0 12px;
+            }
+            #resume {
+                width: 44px;
+                height: 44px;
+                background: #ffffff0e;
+                box-shadow: none;
+                border-radius: 12px;
+            }
+            #pause-panel summary,
+            #pause-home {
+                width: 100%;
+                min-height: 48px;
+                height: auto;
+                display: flex;
+                align-items: center;
+                justify-content: flex-start;
+                gap: 12px;
+                padding: 0 12px;
+                cursor: pointer;
+                border-radius: 10px;
+                color: #f8f6e9;
+                background: transparent;
+                box-shadow: none;
+                list-style: none;
+            }
+            #pause-panel summary::-webkit-details-marker {
                 display: none;
             }
-            body:is([data-screen='practice'], [data-screen='match']) #pause-panel .dialog {
-                display: grid;
-                grid-template-columns: minmax(164px, 0.75fr) minmax(310px, 1fr);
-                grid-template-rows: auto auto auto;
-                column-gap: 20px;
-                align-items: center;
-                width: min(100%, 720px);
+            #pause-panel summary svg,
+            #pause-home svg {
+                width: 20px;
+                height: 20px;
+                fill: none;
+                stroke: currentColor;
+                stroke-width: 2;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+                color: #92eeda;
+                pointer-events: none;
             }
-            body:is([data-screen='practice'], [data-screen='match']) #pause-panel .dialog > * {
-                min-width: 0;
-                width: 100%;
+            #pause-panel summary::after {
+                content: '';
+                margin-left: auto;
+                margin-right: 4px;
+                width: 7px;
+                height: 7px;
+                border-right: 2px solid #b3c6df;
+                border-bottom: 2px solid #b3c6df;
+                transform: rotate(45deg) translate(-1px, -1px);
             }
-            body:is([data-screen='practice'], [data-screen='match']) #move-guide {
+            #pause-panel details[open] summary::after {
+                transform: rotate(225deg) translate(-1px, -1px);
+            }
+            #pause-panel details[open] summary {
+                color: #92eeda;
+            }
+            #pause-panel summary:hover,
+            #pause-home:hover,
+            #resume:hover {
+                background: #ffffff14;
+            }
+            #pause-panel :focus-visible,
+            #game-menu:focus-visible {
+                outline: 2px solid #ffce67;
+                outline-offset: -2px;
+            }
+            #pause-panel details {
+                border-bottom: 1px solid #ffffff1c;
+            }
+            #pause-home svg {
+                color: #ffce67;
+            }
+            #online-menu-note {
+                display: none;
+                color: #ffda85;
+                font-size: 13px;
+                margin: 8px 10px;
+            }
+            body[data-seat] #online-menu-note {
                 display: block;
-                grid-column: 2;
-                grid-row: 1/4;
-                text-align: left;
-            }
-            #move-guide h3 {
-                color: #85f7d7;
-                margin: 0 0 12px;
             }
             #move-list {
                 display: grid;
                 grid-template-columns: repeat(2, max-content);
                 justify-content: space-between;
-                gap: 8px;
-                font-size: clamp(11px, 1.6vw, 14px);
+                gap: 8px 4px;
+                padding: 4px 8px 12px;
+                font-size: clamp(10px, 3.3vw, 13px);
             }
-            @media (max-width: 560px) {
-                body:is([data-screen='practice'], [data-screen='match']) #pause-panel .dialog {
-                    display: block;
-                    width: min(100%, 370px);
-                    padding: 14px;
-                    max-height: 100%;
-                    overflow: auto;
-                    touch-action: pan-y;
+            @media (max-width: 360px) {
+                #move-list {
+                    grid-template-columns: 1fr;
+                    font-size: 13px;
                 }
-                #move-guide,
-                #move-guide * {
-                    touch-action: pan-y;
+            }
+            @media (max-height: 400px) {
+                #pause-panel .dialog {
+                    padding-bottom: 4px;
                 }
-                #move-guide {
-                    margin-top: 14px;
+                .game-menu-heading {
+                    padding: 1px 0;
                 }
-                #move-guide h3 {
-                    margin-bottom: 8px;
+                #pause-panel summary,
+                #pause-home {
+                    min-height: 44px;
                 }
                 #move-list {
-                    gap: 6px;
-                    font-size: clamp(10px, 3vw, 12px);
+                    font-size: 12px;
+                    line-height: 15px;
+                    gap: 2px 6px;
+                    padding: 1px 4px 4px;
+                }
+                #move-list b {
+                    padding-block: 1px;
                 }
             }
             #result[data-kind='technique'] {
@@ -1727,33 +1822,22 @@
             </div>
             <nav>
                 <div class="score" id="practice-score">적중<b id="hits">00</b></div>
-                <div id="duel-sound" data-mixer hidden>
-                    <button type="button" aria-pressed="false" aria-label="음소거" aria-keyshortcuts="M">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor" stroke-width="1.5" />
-                            <path class="sound-on" d="M16 9a4.4 4.4 0 0 1 0 6M19 6a8.5 8.5 0 0 1 0 12" />
-                            <path class="sound-off" d="m16 10 5 5m0-5-5 5" />
-                        </svg>
-                    </button>
-                </div>
-                <button id="home" aria-label="처음으로" title="처음으로">
-                    <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3Z" /></svg>
-                </button>
-                <button id="reset" aria-label="위치와 기록 초기화" title="초기화 (R)">
-                    <svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7" /></svg>
-                </button>
-                <button id="pause" aria-label="일시 정지" title="일시 정지 (P)">
-                    <svg viewBox="0 0 24 24"><path id="icon" d="M8 5v14M16 5v14" style="stroke-width: 4" /></svg>
+                <button
+                    id="game-menu"
+                    type="button"
+                    title="메뉴 (Esc)"
+                    aria-label="메뉴 열기"
+                    aria-controls="pause-panel"
+                    aria-haspopup="dialog"
+                    aria-expanded="false"
+                    aria-keyshortcuts="Escape P"
+                >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
                 </button>
             </nav>
             <aside id="chain-guide" aria-label="발차기 연계">
                 <div id="next-moves"></div>
-                <button
-                    id="open-guide"
-                    type="button"
-                    aria-haspopup="dialog"
-                    aria-label="일시 정지하고 전체 기술표 보기"
-                >
+                <button id="open-guide" type="button" aria-haspopup="dialog" aria-label="전체 기술표 보기">
                     기술표
                 </button>
             </aside>
@@ -1837,32 +1921,50 @@
         </div>
         <dialog class="overlay" id="pause-panel" aria-labelledby="pause-title" hidden>
             <div class="dialog">
-                <h2 id="pause-title">일시 정지</h2>
-                <div class="dialog-actions">
-                    <button class="primary action-button" id="resume" type="button">계속하기</button>
-                    <button class="secondary action-button" id="pause-restart" type="button">다시 시작</button>
-                    <button class="secondary action-button" id="pause-home" type="button">처음으로</button>
+                <div class="game-menu-heading">
+                    <h2 id="pause-title">메뉴</h2>
+                    <button id="resume" type="button" aria-label="메뉴 닫기" title="메뉴 닫기" autofocus>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+                    </button>
                 </div>
-                <div id="pause-sound" data-mixer hidden>
-                    <button type="button" aria-pressed="false" aria-label="음소거" aria-keyshortcuts="M">
+                <p id="online-menu-note">온라인 대전은 메뉴를 열어도 계속됩니다.</p>
+                <details id="sound-details" name="game-options">
+                    <summary>
                         <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor" stroke-width="1.5" />
-                            <path class="sound-on" d="M16 9a4.4 4.4 0 0 1 0 6M19 6a8.5 8.5 0 0 1 0 12" />
-                            <path class="sound-off" d="m16 10 5 5m0-5-5 5" />
-                        </svg></button
-                    ><button type="button" data-music aria-label="배경음악 끄기" aria-pressed="false">
+                            <path d="M3 9h4l5-4v14l-5-4H3ZM16 9a4.4 4.4 0 0 1 0 6M19 6a8.5 8.5 0 0 1 0 12" /></svg
+                        >소리 설정
+                    </summary>
+                    <div id="pause-sound" data-mixer hidden>
+                        <button type="button" aria-pressed="false" aria-label="음소거" aria-keyshortcuts="M">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor" stroke-width="1.5" />
+                                <path class="sound-on" d="M16 9a4.4 4.4 0 0 1 0 6M19 6a8.5 8.5 0 0 1 0 12" />
+                                <path class="sound-off" d="m16 10 5 5m0-5-5 5" />
+                            </svg></button
+                        ><button type="button" data-music aria-label="배경음악 끄기" aria-pressed="false">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M9 17V6l11-2v11M9 10l11-2" />
+                                <ellipse cx="6" cy="17" rx="3" ry="2.5" fill="currentColor" />
+                                <ellipse cx="17" cy="15" rx="3" ry="2.5" fill="currentColor" />
+                                <path class="sound-off" d="M3 3l18 18" />
+                            </svg></button
+                        ><input type="range" aria-label="전체 볼륨" min="0" max="100" step="1" value="78" />
+                    </div>
+                </details>
+                <details id="guide-details" name="game-options">
+                    <summary>
                         <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M9 17V6l11-2v11M9 10l11-2" />
-                            <ellipse cx="6" cy="17" rx="3" ry="2.5" fill="currentColor" />
-                            <ellipse cx="17" cy="15" rx="3" ry="2.5" fill="currentColor" />
-                            <path class="sound-off" d="M3 3l18 18" />
-                        </svg></button
-                    ><input type="range" aria-label="전체 볼륨" min="0" max="100" step="1" value="78" />
-                </div>
-                <section id="move-guide">
-                    <h3>연계 기술표</h3>
-                    <div id="move-list"></div>
-                </section>
+                            <path d="M4 4h16v16H4zM8 4v16M12 9h5M12 13h4" /></svg
+                        >연계 기술표
+                    </summary>
+                    <div id="move-guide">
+                        <div id="move-list"></div>
+                    </div>
+                </details>
+                <button id="pause-home" type="button">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3Z" /></svg
+                    >처음으로
+                </button>
             </div>
         </dialog>
         <dialog class="overlay" id="match-result" aria-labelledby="match-result-title" hidden>

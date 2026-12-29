@@ -17,7 +17,6 @@ export class DojangHud {
         this.#id = element;
         this.#result = element('result');
         this.#actionLabel = element('action-label');
-        element('open-guide').onclick = () => element('pause').click();
         this.#guide = new ActionHints({
             root: element('next-moves'),
             caption: element('chain-hint'),
@@ -324,8 +323,6 @@ export class DojangHud {
         this.#id('cue').hidden = true;
         this.#id('cue').firstElementChild.textContent = mode === 'practice' ? '샌드백을 눌러요' : '상대를 눌러요';
         this.#id('aim').hidden = true;
-        this.#id('icon').setAttribute('d', 'M8 5v14M16 5v14');
-        this.#id('pause').setAttribute('aria-label', '일시 정지');
         this.action(mode === 'main' ? '' : '도장 준비 중…');
     }
     charge(point, duration) {
@@ -364,10 +361,18 @@ export class DojangHud {
             panel.hidden = true;
         }
     }
-    modal({ inGame, paused, closing, ended, loading }) {
-        const blocked = paused || closing || ended || (inGame && loading);
+    modal({ inGame, menuOpen, closing, ended, loading }) {
+        const blocked = menuOpen || closing || ended || (inGame && loading);
         const wasBlocked = this.#canvas.inert;
-        this.#dialog('pause-panel', paused && inGame && !closing && !ended);
+        const visible = menuOpen && inGame && !closing && !ended;
+        const panel = this.#id('pause-panel');
+        if (visible !== panel.open) {
+            this.#id('game-menu').setAttribute('aria-expanded', String(visible));
+            this.#id('sound-details').open = false;
+            this.#id('guide-details').open = false;
+            this.#dialog('pause-panel', visible);
+            if (visible) panel.querySelector('.dialog').scrollTop = 0;
+        }
         this.#dialog('match-result', ended);
         for (const node of [
             this.#canvas,

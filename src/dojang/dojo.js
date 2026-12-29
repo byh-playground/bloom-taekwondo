@@ -30,7 +30,7 @@ class DojangApplication {
     #reducedMotion;
     #version;
     #state;
-    #paused;
+    #menuOpen;
     #failed;
     #epoch;
     #mark;
@@ -70,7 +70,7 @@ class DojangApplication {
         this.#version = document.querySelector('meta[name="bloom-version"]')?.content;
         this.#element('version').textContent = this.#version ? 'v' + this.#version : '';
         this.#state = null;
-        this.#paused = false;
+        this.#menuOpen = false;
         this.#failed = false;
         this.#epoch = 0;
         this.#screen = () => document.body.dataset.screen;
@@ -116,15 +116,14 @@ class DojangApplication {
         this.#inGame = () => this.#screen() !== 'main';
         this.#ending = () => this.#state?.match?.phase === 'ending';
         this.#result = () => this.#state?.match?.phase === 'result';
-        this.#canStep = () => this.#inGame() && !this.#paused && !this.#failed && !this.#result() && !document.hidden;
+        this.#canStep = () => this.#inGame() && !this.#menuOpen && !this.#failed && !this.#result() && !document.hidden;
         this.#active = () =>
             this.#canStep() && !this.#ending() && !!this.#state && (this.#online.active || this.#local.active);
         this.#inPractice = () => this.#screen() === 'practice';
         this.#input = new DojangInput(this.#canvas, this.#element('stick'), {
             active: this.#active,
             inGame: () => this.#inGame() && !this.#result(),
-            pause: () => this.#pause(!this.#paused),
-            reset: () => this.#element('reset').click(),
+            menu: () => this.#setMenu(!this.#menuOpen),
             shove: this.#shove,
             clear: this.#clear,
             aim: this.#aimAttack,
@@ -146,28 +145,17 @@ class DojangApplication {
         this.#run();
     }
     #bindControls() {
-        for (const id of ['home', 'pause-home', 'result-home']) this.#element(id).onclick = this.#goHome;
-        for (const id of ['reset', 'pause-restart', 'restart-match']) {
-            this.#element(id).onclick = () => {
-                if (
-                    id === 'restart-match' &&
-                    this.#stage !== undefined &&
-                    this.#result() &&
-                    this.#state.match.winner === 'player'
-                ) {
-                    this.#navigation.replace({ screen: 'tour' });
-                    return;
-                }
-                if (this.#online.active) {
-                    if (this.#result()) {
-                        this.#navigation.navigate({ screen: 'main' });
-                        this.#online.join(this.#version ?? '0.4.6');
-                    }
-                    return;
-                }
-                if (this.#inGame() && !this.#ending()) this.#activate(this.#screen());
-            };
-        }
+        this.#element('pause-home').onclick = this.#goHome;
+        this.#element('result-home').onclick = this.#goHome;
+        this.#element('restart-match').onclick = () => {
+            if (!this.#result()) return;
+            if (this.#stage !== undefined && this.#state.match.winner === 'player') {
+                this.#navigation.replace({ screen: 'tour' });
+            } else if (this.#online.active) {
+                this.#navigation.navigate({ screen: 'main' });
+                this.#online.join(this.#version ?? '0.4.6');
+            } else this.#activate(this.#screen());
+        };
         window.addEventListener('offline', this.#syncOnlineButton);
         window.addEventListener('online', this.#syncOnlineButton);
         this.#syncOnlineButton();
@@ -185,11 +173,30 @@ class DojangApplication {
             this.#online.leave();
             this.#navigation.navigate({ screen: 'practice' });
         };
-        this.#element('pause').onclick = () => this.#pause(!this.#paused);
-        this.#element('resume').onclick = () => this.#pause(false);
+        const menu = this.#element('game-menu');
+        menu.onclick = () => this.#setMenu(true);
+        // A stick drag followed by rotation can suppress the browser's synthetic
+        // click. Consume touchend once, before the close button appears beneath it.
+        menu.addEventListener(
+            'touchend',
+            (event) => {
+                const touch = event.changedTouches[0];
+                event.preventDefault();
+                if (touch && menu.contains(document.elementFromPoint(touch.clientX, touch.clientY))) menu.click();
+            },
+            { passive: false },
+        );
+        this.#element('open-guide').onclick = () => {
+            this.#setMenu(true);
+            if (this.#menuOpen) this.#element('guide-details').open = true;
+        };
+        this.#element('pause-panel').onclick = (event) => {
+            if (event.target === event.currentTarget) this.#setMenu(false);
+        };
+        this.#element('resume').onclick = () => this.#setMenu(false);
         this.#element('pause-panel').oncancel = (event) => {
             event.preventDefault();
-            this.#pause(false);
+            this.#setMenu(false);
         };
         this.#element('match-result').oncancel = (event) => {
             event.preventDefault();
@@ -199,7 +206,7 @@ class DojangApplication {
         document.addEventListener('click', (e) => {
             if (
                 e.target.closest(
-                    '#tour-stamps button, #tour-photo, #online-start, #online-cancel, #resume, #home, #result-home, #pause-home, #tour-close, #show',
+                    '#tour-stamps button, #tour-photo, #online-start, #online-cancel, #resume, #game-menu, #result-home, #pause-home, #tour-close, #show',
                 )
             )
                 this.#sound.play('select', 0.63);
@@ -232,7 +239,7 @@ class DojangApplication {
             if (document.hidden) {
                 this.#local.pause(true);
                 if (this.#online.active) this.#online.leave('disconnected');
-                else if (this.#inGame()) this.#pause(true);
+                else if (this.#inGame()) this.#setMenu(true);
             } else {
                 this.#pacer.rebase();
                 this.#startPreview();
@@ -278,25 +285,24 @@ class DojangApplication {
     #updateModal = () => {
         this.#hud.modal({
             inGame: this.#inGame(),
-            paused: this.#paused,
+            menuOpen: this.#menuOpen,
             closing: this.#inGame() && this.#ending(),
             ended: this.#inGame() && this.#result(),
             loading: !this.#state,
         });
     };
 
-    #pause = (on) => {
-        if (this.#online.active) return;
-        if (!this.#inGame() || this.#ending() || this.#result()) return;
+    #setMenu = (on) => {
+        if (!this.#inGame() || this.#ending() || this.#result() || on === this.#menuOpen) return;
+        this.#menuOpen = on;
         this.#clear();
-        this.#paused = on;
-        if (on) this.#sound.stop();
-        this.#sound.score(on ? 'pause' : 'fight');
-        this.#local.pause(on || document.hidden);
-        if (!on) this.#submitInput();
-        this.#element('icon').setAttribute('d', on ? 'M8 5L18 12L8 19Z' : 'M8 5v14M16 5v14');
-        this.#element('pause').setAttribute('aria-label', on ? '계속하기' : '일시 정지');
-        this.#hud.action(on ? '일시 정지' : '');
+        if (!this.#online.active) {
+            if (on) this.#sound.stop();
+            this.#sound.score(on ? 'pause' : 'fight');
+            this.#local.pause(on || document.hidden);
+        }
+        // In a live duel the other fighter keeps playing. Release held movement immediately.
+        if (!on || this.#online.active) this.#submitInput();
         this.#updateModal();
     };
 
@@ -312,7 +318,7 @@ class DojangApplication {
         this.#local.start(
             this.#screen() === 'main' ? 'preview' : this.#screen(),
             this.#epoch,
-            this.#paused || document.hidden || (this.#screen() === 'main' && this.#reducedMotion.matches),
+            this.#menuOpen || document.hidden || (this.#screen() === 'main' && this.#reducedMotion.matches),
             this.#stage,
         );
     };
@@ -349,7 +355,7 @@ class DojangApplication {
         this.#feel.reset();
         this.#state = null;
         this.#failed = false;
-        this.#paused = false;
+        this.#menuOpen = false;
         this.#input.resetCycle();
         this.#mark = null;
         this.#clear();
@@ -405,7 +411,7 @@ class DojangApplication {
     #displayMatch = (match, previousPhase) => {
         if (match.phase !== previousPhase && match.phase !== 'fighting') {
             this.#clear();
-            this.#paused = false;
+            this.#menuOpen = false;
             this.#mark = null;
             this.#hud.action('');
             this.#element('cue').hidden = this.#element('aim').hidden = true;
@@ -499,7 +505,7 @@ class DojangApplication {
         this.#feel.confirmed(f, view?.presented?.clock ?? f.clock, f.redSeat);
         // 처리 중 이미 끝난 경기가 있었다면 일시정지 오버레이 대신 결과를 표시한다.
         if (f.match) this.#displayMatch(f.match, previousMatchPhase);
-        if (this.#paused) return;
+        if (this.#menuOpen && !this.#online.active) return;
         this.#hud.frame(f, this.#inPractice(), this.#mark);
     };
 

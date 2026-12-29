@@ -35,9 +35,8 @@ export class DojangInput {
                 KeyW: 'forward',
                 KeyS: 'back',
                 Space: 'jump',
-                Escape: 'pause',
-                KeyP: 'pause',
-                KeyR: 'reset',
+                Escape: 'menu',
+                KeyP: 'menu',
                 KeyQ: 'shove',
                 KeyE: 'strong-shove',
             },
@@ -72,8 +71,7 @@ export class DojangInput {
             if (['left', 'right', 'forward', 'back', 'jump'].includes(action)) queueMicrotask(() => ports.changed());
             if (kind !== 'pressed') return;
             // Avoid mutating ActionState reentrantly from its observer.
-            if (action === 'pause') queueMicrotask(() => ports.pause());
-            if (action === 'reset') queueMicrotask(() => ports.reset());
+            if (action === 'menu') queueMicrotask(() => ports.menu());
             if (action === 'shove') queueMicrotask(() => ports.shove(4.4));
             if (action === 'strong-shove') queueMicrotask(() => ports.shove(10));
         });

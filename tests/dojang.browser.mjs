@@ -115,6 +115,7 @@ try {
                         window.__pointerTrace.push({
                             now: performance.now(),
                             stamp: event.timeStamp,
+                            target: event.target.id,
                             ...window.__authorityPhase,
                         });
                 },
@@ -160,6 +161,13 @@ try {
                             combo: f.combo,
                         });
                         if (window.__physicalFrames.length > 2048) window.__physicalFrames.shift();
+                        if (window.__comboArmed && f.last?.id === 1) {
+                            const receipt = window.__openingReceipt;
+                            const mark = { clock: f.clock, phase: f.phase, hit: f.last.hit, combo: f.combo };
+                            receipt.started ??= mark;
+                            if (f.last.hit) receipt.contact ??= mark;
+                            if (!f.phase) receipt.recovered ??= mark;
+                        }
                         if (
                             window.__comboArmed &&
                             window.__firstPoise &&
@@ -277,6 +285,17 @@ try {
             await PAGE.waitForFunction(() => window.demoTransitions.length === 2, null, { polling: 20 });
             assert.deepEqual(await PAGE.evaluate(() => window.demoTransitions), [name, '']);
         }
+        const press = (selector) => PAGE.locator(selector)[MOBILE ? 'tap' : 'click']();
+        const leaveGame = async () => {
+            await press('#game-menu');
+            await press('#pause-home');
+            await PAGE.waitForSelector('#main-menu');
+        };
+        const reenterPractice = async () => {
+            await leaveGame();
+            await press('#practice-start');
+            await PAGE.waitForSelector('canvas[data-last-id="0"][data-x]');
+        };
         // Rapid input at the beginning of a kick must expire before the
         // recovery window, including clicks while the Worker is busy.
         const attack = () => (MOBILE ? PAGE.touchscreen.tap(252, 416) : PAGE.mouse.click(561, 291));
@@ -338,10 +357,20 @@ try {
         assert.equal(await PAGE.locator('#arena').getAttribute('data-last-id'), '1');
         await attack();
         await PAGE.waitForSelector('canvas[data-last-id="2"]');
-        await PAGE.locator('#reset')[MOBILE ? 'tap' : 'click']();
-        await PAGE.waitForSelector('canvas[data-last-id="0"]');
+        const runClock = Number(await PAGE.locator('#arena').getAttribute('data-simulation-clock'));
+        await PAGE.keyboard.press('r');
+        await PAGE.waitForFunction(
+            (previous) => Number(document.querySelector('#arena').dataset.simulationClock) > previous,
+            runClock,
+        );
+        assert.equal(
+            await PAGE.locator('#arena').getAttribute('data-last-id'),
+            '2',
+            'R must not clear the current run',
+        );
+        await reenterPractice();
         assert.equal(await PAGE.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-        // A fresh real click after reset must reach the idle Worker even if
+        // A fresh real click after re-entry must reach the idle Worker even if
         // rendering is throttled for longer than the 150 ms input lifetime.
         // This suspends only RAF callbacks, not DOM events or Worker replies.
         await holdPresentation(PAGE);
@@ -369,7 +398,7 @@ try {
                 ? PAGE.touchscreen.tap(pushPoint.x + pushPoint.width / 2, pushPoint.y + pushPoint.height / 2)
                 : PAGE.keyboard.press('q'),
         );
-        await PAGE.locator('#reset')[MOBILE ? 'tap' : 'click']();
+        await reenterPractice();
         await PAGE.waitForSelector('canvas[data-x][data-jumps="0"]');
         if (!MOBILE) {
             await PAGE.keyboard.down('w');
@@ -385,7 +414,7 @@ try {
             await PAGE.waitForFunction(() => +document.querySelector('canvas').dataset.z > 0.05);
             await PAGE.keyboard.up('s');
             await PAGE.keyboard.up('d');
-            await PAGE.keyboard.press('r');
+            await reenterPractice();
             await PAGE.waitForSelector('canvas[data-x][data-jumps="0"]');
             await PAGE.waitForFunction(() => document.querySelector('#hits').textContent === '00');
             // Real jump + aimed click without stalling the independent Worker.
@@ -460,7 +489,7 @@ try {
         }
         await PAGE.waitForSelector('canvas[data-jumps="1"][data-height="0.000"]');
         if (!MOBILE) {
-            await PAGE.keyboard.press('r');
+            await reenterPractice();
             await PAGE.waitForSelector('canvas[data-jumps="0"]');
             await pushAndRecover(PAGE, () => PAGE.keyboard.press('e'));
             // Return to range manually after knockback, just as in a duel.
@@ -469,9 +498,8 @@ try {
             await PAGE.waitForFunction(() => Number(document.querySelector('canvas').dataset.x) > -0.85);
             await PAGE.keyboard.up('d');
         }
-        // Main -> actual collision -> health loss and physical fall -> pause/retry -> KO.
-        const press = (selector) => PAGE.locator(selector)[MOBILE ? 'tap' : 'click']();
-        await press('#home');
+        // Main -> actual collision -> health loss and physical fall -> menu/re-entry -> KO.
+        await leaveGame();
         // Arm the first normal pointer input before navigation. The first
         // rendered pose publishes its target coordinates atomically; do not let
         // several slow automation/layout reads choose a later moving guard.
@@ -507,6 +535,7 @@ try {
                     x,
                     y,
                     presentedClock: Number(data.presentedClock),
+                    observedAt: performance.now(),
                     authorityClock: window.__authorityPhase?.clock,
                     playerHealth: data.playerHealth,
                     opponentHealth: data.opponentHealth,
@@ -550,6 +579,7 @@ try {
                 JSON.stringify(
                     await PAGE.evaluate(() => ({
                         opening: window.__openingReceipt,
+                        pointers: window.__pointerTrace.slice(-3),
                         firstPoise: window.__firstPoise,
                         input: window.__localInputTrace.slice(-3),
                         frames: window.__physicalFrames.slice(-6),
@@ -574,10 +604,15 @@ try {
         assert.equal(poise.diagnostic, poise.value);
         assert.equal(poise.diagnosticBroken, poise.broken);
         await checkMenuSuppressed(PAGE, '#arena');
-        await press('#pause');
+        assert.equal(await PAGE.locator('header nav button:visible').count(), 1);
+        await press('#game-menu');
         await PAGE.waitForTimeout(100);
         await checkMenuSuppressed(PAGE, '#resume');
+        assert.equal(await PAGE.locator('#guide-details').getAttribute('open'), null);
+        await press('#guide-details > summary');
+        await PAGE.waitForSelector('#move-list');
         assert.equal(await PAGE.locator('#move-list div').count(), 10);
+        await press('#guide-details > summary');
         const time = await PAGE.locator('#match-time').textContent();
         const physicsClock = await PAGE.locator('#arena').getAttribute('data-simulation-clock');
         await PAGE.waitForTimeout(1100);
@@ -592,7 +627,8 @@ try {
         const resume = await PAGE.evaluate(() => window.__resumeWitness);
         assert.ok(resume.first - resume.frozen <= 0.11, 'no paused backlog: ' + JSON.stringify(resume));
         await PAGE.waitForSelector('canvas[data-opponent-recovery=""]');
-        await press('#reset');
+        await leaveGame();
+        await press('#match-start');
         await PAGE.waitForSelector('canvas[data-player-health="200"][data-opponent-health="200"]');
         if (!MOBILE) {
             await PAGE.waitForSelector('#match-result:not([hidden])', { timeout: 120_000 });
@@ -603,13 +639,11 @@ try {
             await checkMenuSuppressed(PAGE, '#restart-match');
             await press('#restart-match');
             await PAGE.waitForSelector('canvas[data-player-health="200"][data-opponent-health="200"]');
-            await press('#home');
-            await PAGE.waitForSelector('#main-menu');
+            await leaveGame();
             await PAGE.goBack();
             await PAGE.waitForSelector('body[data-screen="match"] canvas[data-player-health="200"]');
         } else {
-            await press('#home');
-            await PAGE.waitForSelector('#main-menu');
+            await leaveGame();
         }
         assert.deepEqual(ERRORS, []);
         console.log(MOBILE ? 'touch passed' : 'keyboard and mouse passed');

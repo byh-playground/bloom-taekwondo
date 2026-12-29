@@ -236,14 +236,16 @@ try {
             } finally {
                 if (holdingDraw) await page.evaluate(() => window.resumeRender());
             }
-            await page.locator('#reset')[mobile ? 'tap' : 'click']();
+            for (const selector of ['#game-menu', '#pause-home', '#practice-start']) {
+                await page.locator(selector)[mobile ? 'tap' : 'click']();
+            }
             await page.waitForSelector('canvas[data-last-id="0"]');
             assert.deepEqual(errors, []);
             console.log(
                 'Actual practice host adapter',
                 label,
                 mode,
-                mode === 'inline' ? 'normal paint + draw-held hit/reset passed' : 'normal hit/reset passed',
+                mode === 'inline' ? 'normal paint + draw-held hit/re-entry passed' : 'normal hit/re-entry passed',
             );
         } finally {
             await page.close();
