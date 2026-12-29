@@ -485,8 +485,10 @@ class DojangApplication {
         this.#paintFrame(frame);
         if (first) {
             this.#presentLocal(now);
+            // A fresh local world has no queued attack to cancel. Sending the loading
+            // clear before admission would occupy the edge lane until its ACK.
+            this.#input.consume();
             this.#updateModal();
-            this.#submitInput();
         }
     };
 
