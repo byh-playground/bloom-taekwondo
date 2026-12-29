@@ -1,3 +1,4 @@
+import { TurnPose } from './turn-pose.js';
 import { flight, orbit, chamber, takeoff, shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
 import { RechargingPool } from '../../sdk/behavior.js';
 import { STAMINA, ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, CombatRules } from './combat.js';
@@ -78,6 +79,12 @@ const STRIKE_RIG = Object.freeze({
     ...ACTIVE_RIG,
     legs: PhysicalRig.motorProfile(43, 96, 0.6, 0.65, 12),
     core: PhysicalRig.motorProfile(35, 76, 0.42, 0.4, 6),
+});
+const TURN_RIG = Object.freeze({
+    ...STRIKE_RIG,
+    neck: PhysicalRig.motorProfile(30, 95, 0.35, 0.52, 4),
+    arm: PhysicalRig.motorProfile(30, 70, 0.3, 0.32, 4),
+    hand: PhysicalRig.motorProfile(26, 58, 0.25, 0.28, 3),
 });
 const COMBAT = Object.freeze({
     lead: 0.025,
@@ -433,7 +440,16 @@ class Fighter {
             const delta =
                 this.#VELOCITY.y -
                 (this.#jump > 0 ? 0 : this.#BODIES.reduce((sum, b) => sum + b.mass() * b.linvel().y, 0) / this.#MASS);
-            for (const B of this.#BODIES) B.applyImpulse(new Vector3(0, delta * B.mass(), 0), true);
+            const push = new Vector3(0, delta, 0);
+            // Set forward momentum at takeoff. There is no midair target tracking.
+            if (hop && this.#jump <= 0 && ['hook', 'tornado'].includes(this.#action.technique)) {
+                const forward = new Vector3(Math.cos(this.#yaw), 0, -Math.sin(this.#yaw));
+                push.addScaledVector(
+                    forward,
+                    (this.#action.technique === 'hook' ? 0.34 : 0.02) - this.#momentum().dot(forward) / this.#MASS,
+                );
+            }
+            for (const B of this.#BODIES) B.applyImpulse(push.clone().multiplyScalar(B.mass()), true);
             this.#landing = 0;
             this.#jump = 0;
             this.#airCount++;
@@ -621,7 +637,11 @@ class Fighter {
                 PARTS[i].rotation.slerp(q, BLEND * brain.guard);
             }
         }
-        if (this.#action?.technique) shapePose(this.#action, PARTS, style);
+        // A turn and its fitted reach form one target. The base pace/aim
+        // calibration runs before any chamber candidates have been fitted.
+        const turn = fit && TurnPose.sample(this.#action);
+        if (turn) TurnPose.apply(this.#action, PARTS, turn, this.#ROOT);
+        else if (this.#action?.technique) shapePose(this.#action, PARTS, style);
         const AXIS = this.#axis();
         for (const P of PARTS) {
             P.center.applyQuaternion(ROT).add(ORIGIN);
@@ -650,15 +670,17 @@ class Fighter {
             PARTS,
             Fighter.#limit(CONTROL([this.#lateral, this.#rate])[0], -10, 10),
             AXIS,
-            this.#action || this.#landing > 0 ? STRIKE_RIG : ACTIVE_RIG,
+            turn ? TURN_RIG : this.#action || this.#landing > 0 ? STRIKE_RIG : ACTIVE_RIG,
         );
         // Pose motors articulate limbs without creating a net horizontal
         // force. Grounded gait supplies a bounded traction impulse.
         const traction = new Vector3();
         const supported = [5, 8].some((i) => this.#FLOOR.contactCollider(this.#BODIES[i].collider(0), 0.035));
         if (supported && !this.#airborne) {
+            const step = turn?.id === 'round' ? 0.5 * turn.weight : 0;
+            traction.copy(this.#VELOCITY);
+            if (step) traction.addScaledVector(new Vector3(Math.cos(this.#yaw), 0, -Math.sin(this.#yaw)), step);
             traction
-                .copy(this.#VELOCITY)
                 .setY(0)
                 .sub(beforeDrive.divideScalar(this.#MASS))
                 .clampLength(0, COMBAT.traction * DT)
