@@ -206,11 +206,20 @@ try {
     step();
     for (let i = 0; i < 5; i++) step();
     assert.equal(peers[0].adapter.frame.last, null);
+    // Both peers must keep fighting past the old 30-second boundary.
     for (let i = 0; i < 600; i++) step();
+    for (const peer of peers) {
+        const { match } = peer.adapter.frame;
+        assert.equal(match.duration, 60);
+        assert.equal(match.phase, 'fighting');
+        assert.ok(match.remaining > 25 && match.remaining < 30);
+    }
+    for (let i = 0; i < 600 && !peers.every((p) => p.resultConfirmed); i++) step();
     const a = peers[0].adapter.frame,
         b = peers[1].adapter.frame;
     assert.deepEqual(a, b);
     assert.equal(a.match.reason, 'time');
+    assert.equal(a.match.remaining, 0);
     assert.equal(peers[0].resultConfirmed, true);
     assert.equal(DuelPerspective.view(b, true).match.playerHealth, a.match.opponentHealth);
     console.log(

@@ -567,10 +567,6 @@
                 pointer-events: none;
             }
             /* 겨루기 체력 HUD: 실제 전투 체력을 좌우 게이지에 그대로 투영한다. */
-            body[data-screen='match'] header {
-                top: max(84px, calc(env(safe-area-inset-top) + 74px));
-                justify-content: flex-end;
-            }
             body[data-screen='match'] header .brand {
                 display: none;
             }
@@ -592,8 +588,7 @@
                 align-items: stretch;
                 pointer-events: none;
             }
-            .fighter-gauge,
-            .match-clock {
+            body[data-screen='practice'] .fighter-gauge {
                 background: #11203af2;
                 border: 1px solid #fff3;
                 border-radius: 13px;
@@ -603,10 +598,17 @@
             }
             .gauge-caption {
                 display: flex;
-                justify-content: space-between;
                 align-items: center;
-                gap: 4px;
-                padding: 0 1px 4px;
+                grid-area: 1/1/2/-1;
+                padding: 0 11px;
+                gap: 6px;
+                z-index: 1;
+                line-height: 1;
+                text-shadow:
+                    0 1px 2px #06122b,
+                    0 0 4px #06122b,
+                    1px 0 1px #06122b,
+                    -1px 0 1px #06122b;
             }
             .gauge-caption b {
                 font-size: clamp(13px, 2vw, 20px);
@@ -628,38 +630,52 @@
                 --base: #eb4536;
                 --edge: #ac292a;
             }
+            body[data-screen='match'] {
+                --hud-y: max(8px, env(safe-area-inset-top));
+                --hp-height: clamp(21px, 2.25vw, 28px);
+                --support-height: 17px;
+                --hud-bottom: calc(var(--hud-y) + var(--hp-height) + var(--support-height));
+            }
+            body[data-screen='match'] header {
+                top: calc(var(--hud-bottom) + 5px);
+                gap: 3px;
+                justify-content: flex-end;
+            }
+            body[data-screen='match'] #match-hud {
+                top: var(--hud-y);
+                gap: 2px;
+                max-width: 1260px;
+                filter: drop-shadow(0 2px 2px #06132980);
+            }
             body[data-screen='match'] .fighter-gauge {
-                background: linear-gradient(180deg, #192d4afc, #0d1930f5);
-                border-top-color: var(--rim);
-                box-shadow:
-                    inset 0 2px 0 #ffffff12,
-                    0 3px 0 #05132866;
+                min-width: 0;
+                display: grid;
+                grid-template-rows: var(--hp-height) var(--support-height);
+                grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.45fr);
+                align-items: center;
+                column-gap: 5px;
+                position: relative;
+            }
+            body[data-screen='match'] .opponent-gauge {
+                grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) auto;
+            }
+            body[data-screen='match'] .fighter-gauge::before {
+                content: '';
+                position: absolute;
+                inset: var(--hp-height) 4px 0;
+                background: linear-gradient(#0c192df5, #101e35e8);
+                clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 6px 100%);
             }
             .gauge-caption span {
-                font-size: 12px;
-                display: flex;
-                align-items: center;
-                gap: 5px;
+                font-size: clamp(11px, 1.3vw, 14px);
+                font-weight: 900;
+                white-space: nowrap;
+                color: white;
                 margin-right: auto;
-                color: #f4f8ff;
-                font-weight: 800;
-                min-width: 0;
-            }
-            .gauge-caption span::before {
-                content: '';
-                width: 7px;
-                height: 10px;
-                transform: skew(-18deg);
-                background: linear-gradient(var(--rim), var(--primary));
-                box-shadow: 3px 0 0 var(--edge);
             }
             .opponent-gauge .gauge-caption span {
                 margin-left: auto;
                 margin-right: 0;
-                flex-direction: row-reverse;
-            }
-            .opponent-gauge .gauge-caption span::before {
-                transform: scaleX(-1) skew(-18deg);
             }
             .hp-loss {
                 opacity: 0;
@@ -667,16 +683,19 @@
                     900 clamp(11px, 1.45vw, 15px)/1.1 system-ui,
                     sans-serif;
                 font-variant-numeric: tabular-nums;
-                color: #ffda78;
-                text-shadow: 0 1px 3px #050d21;
+                color: #ffdf78;
+                background: #0b1735df;
+                border-radius: 3px;
+                padding: 1px 3px;
             }
             .health-track {
-                height: clamp(16px, 2.3vw, 24px);
+                grid-area: 1/1/2/-1;
+                height: 100%;
+                clip-path: polygon(0 0, 100% 0, calc(100% - 7px) 100%, 7px 100%);
                 position: relative;
                 overflow: hidden;
                 background: repeating-linear-gradient(-57deg, #111f32 0 5px, #0c182d 5px 10px);
-                border: 1px solid #020b1b;
-                border-radius: 5px;
+                border: 1px solid var(--rim);
                 box-shadow:
                     0 1px 0 #ffffff47,
                     inset 0 2px 3px #0009;
@@ -703,7 +722,6 @@
             .health-echo {
                 position: absolute;
                 inset: 1px;
-                border-radius: 3px;
                 transform: scaleX(0);
                 transform-origin: left;
             }
@@ -774,24 +792,35 @@
             .match-clock {
                 display: grid;
                 place-items: center;
-                align-content: center;
-                gap: 3px;
-                min-width: 66px;
-                padding: 5px 8px;
+                min-width: clamp(46px, 7vw, 72px);
+                background: linear-gradient(180deg, #fff6be, #ec9c26);
+                clip-path: polygon(0 0, 100% 0, 87% 90%, 50% 100%, 13% 90%);
+                position: relative;
             }
-            .match-clock span {
-                font-size: 11px;
-                letter-spacing: 0.1em;
-                color: #ffca58;
+            .match-clock::before {
+                content: '';
+                position: absolute;
+                inset: 2px;
+                background: linear-gradient(#1c304c, #050e22);
+                clip-path: inherit;
             }
             .match-clock b {
-                font-size: clamp(19px, 2.8vw, 28px);
+                position: relative;
+                color: #fff9e5;
+                font:
+                    1000 clamp(24px, 3.5vw, 34px)/1 system-ui,
+                    sans-serif;
                 font-variant-numeric: tabular-nums;
-                line-height: 1;
+                letter-spacing: -0.055em;
+                padding: 0 2px 3px 0;
+                text-shadow: 0 2px 0 #0007;
+            }
+            .match-clock[data-urgent] b {
+                color: #ffb14a;
             }
             #finish-call {
                 position: fixed;
-                top: max(94px, calc(env(safe-area-inset-top) + 88px));
+                top: calc(var(--hud-bottom) + 10px);
                 left: 50%;
                 transform: translateX(-50%);
                 font-size: clamp(30px, 5vw, 54px);
@@ -806,7 +835,7 @@
                 white-space: nowrap;
             }
             body[data-screen='match'] #result {
-                top: max(94px, calc(env(safe-area-inset-top) + 88px));
+                top: calc(var(--hud-bottom) + 10px);
                 left: 50%;
                 max-width: 65vw;
             }
@@ -900,15 +929,6 @@
                 .score {
                     padding: 0 8px;
                 }
-                body[data-screen='match'] header {
-                    top: max(76px, calc(env(safe-area-inset-top) + 68px));
-                }
-                body[data-screen='match'] #result {
-                    top: max(125px, calc(env(safe-area-inset-top) + 117px));
-                }
-                #finish-call {
-                    top: max(125px, calc(env(safe-area-inset-top) + 117px));
-                }
             }
             @media (max-width: 439px), (max-width: 530px) and (min-height: 491px) {
                 .menu-actions {
@@ -960,22 +980,6 @@
                 #match-result-reason {
                     margin: -3px 0 5px;
                     font-size: 15px;
-                }
-                .health-track {
-                    height: 16px;
-                }
-                .fighter-gauge {
-                    padding: 4px 6px 6px;
-                }
-                .match-clock {
-                    padding: 3px 7px;
-                }
-                body[data-screen='match'] header {
-                    top: max(68px, calc(env(safe-area-inset-top) + 58px));
-                }
-                body[data-screen='match'] #result,
-                #finish-call {
-                    top: max(77px, calc(env(safe-area-inset-top) + 67px));
                 }
             }
             /* 자세 붕괴치는 체력과 함께 읽되, 연습에서도 같은 미터를 사용한다. */
@@ -1047,13 +1051,6 @@
                 top: max(132px, calc(env(safe-area-inset-top) + 118px));
                 left: 50%;
             }
-            body[data-screen='match'] header {
-                top: max(108px, calc(env(safe-area-inset-top) + 98px));
-            }
-            body[data-screen='match'] #result,
-            #finish-call {
-                top: max(114px, calc(env(safe-area-inset-top) + 104px));
-            }
             #result {
                 display: flex;
                 align-items: center;
@@ -1113,13 +1110,6 @@
                 }
             }
             @media (max-width: 530px) {
-                body[data-screen='match'] header {
-                    top: max(100px, calc(env(safe-area-inset-top) + 90px));
-                }
-                body[data-screen='match'] #result,
-                #finish-call {
-                    top: max(151px, calc(env(safe-area-inset-top) + 141px));
-                }
                 #jump {
                     width: 68px;
                     height: 68px;
@@ -1136,13 +1126,6 @@
                 }
             }
             @media (max-height: 490px) {
-                body[data-screen='match'] header {
-                    top: max(91px, calc(env(safe-area-inset-top) + 81px));
-                }
-                body[data-screen='match'] #result,
-                #finish-call {
-                    top: max(98px, calc(env(safe-area-inset-top) + 88px));
-                }
                 .poise-caption {
                     margin-top: 3px;
                 }
@@ -1286,12 +1269,119 @@
             body[data-screen='practice'] #result {
                 top: max(147px, calc(env(safe-area-inset-top) + 133px));
             }
-            body[data-screen='match'] header {
-                margin-top: 15px;
+            body[data-screen='match'] .poise-caption,
+            body[data-screen='match'] .stamina {
+                position: relative;
+                grid-row: 2;
+                margin: 0;
+                line-height: 1;
+                font-size: 11px;
+                font-variant-numeric: tabular-nums;
+                white-space: nowrap;
             }
-            body[data-screen='match'] #result,
-            #finish-call {
-                margin-top: 15px;
+            body[data-screen='match'] .poise-caption {
+                color: #ffda79;
+                gap: 3px;
+                padding-left: 13px;
+                grid-column: 1;
+            }
+            body[data-screen='match'] .opponent-gauge .poise-caption {
+                padding: 0 13px 0 0;
+                grid-column: 3;
+            }
+            body[data-screen='match'] .poise-track {
+                grid-area: 2/2;
+                height: 6px;
+                border: 0;
+                border-radius: 1px;
+                background: #43516b;
+            }
+            body[data-screen='match'] .stamina {
+                grid-column: 3;
+                padding-right: 13px;
+                gap: 3px;
+            }
+            body[data-screen='match'] .opponent-gauge .stamina {
+                padding: 0 0 0 13px;
+                grid-column: 1;
+            }
+            body[data-screen='match'] .stamina div {
+                height: 6px;
+                border-radius: 1px;
+                background: #43516b;
+            }
+            body[data-screen='match'] .poise-caption b {
+                min-width: 2ch;
+            }
+            body[data-screen='match'] .stamina b {
+                min-width: 3ch;
+            }
+            body[data-screen='match'] .player-gauge .stamina b {
+                text-align: right;
+            }
+            @media (max-width: 700px) {
+                body[data-screen='match'] .poise-caption,
+                body[data-screen='match'] .stamina {
+                    font-size: 10px;
+                }
+                body[data-screen='match'] .poise-caption span,
+                body[data-screen='match'] .stamina span {
+                    display: block;
+                    font-size: 0;
+                    width: 9px;
+                    height: 10px;
+                    background: currentColor;
+                    clip-path: polygon(50% 0, 100% 18%, 90% 73%, 50% 100%, 10% 73%, 0 18%);
+                }
+                body[data-screen='match'] .stamina span {
+                    clip-path: polygon(48% 0, 95% 0, 65% 40%, 94% 40%, 18% 100%, 37% 57%, 6% 57%);
+                }
+            }
+            @media (max-width: 530px) {
+                body[data-screen='match'] #result,
+                #finish-call {
+                    top: calc(var(--hud-bottom) + 56px);
+                }
+                .gauge-caption {
+                    gap: 5px;
+                    padding: 0 9px;
+                }
+                .hp-loss {
+                    padding: 1px;
+                }
+            }
+            @media (max-width: 440px) {
+                body[data-screen='match'] .fighter-gauge {
+                    column-gap: 3px;
+                    grid-template-columns: auto minmax(0, 1fr) 53%;
+                }
+                body[data-screen='match'] .opponent-gauge {
+                    grid-template-columns: 53% minmax(0, 1fr) auto;
+                }
+                body[data-screen='match'] .stamina,
+                body[data-screen='match'] .poise-caption {
+                    gap: 2px;
+                }
+                body[data-screen='match'] .stamina b {
+                    min-width: 0;
+                }
+                body[data-screen='match'] .stamina {
+                    padding-right: 10px;
+                }
+                body[data-screen='match'] .opponent-gauge .stamina {
+                    padding-left: 10px;
+                }
+                body[data-screen='match'] .fighter-gauge::before {
+                    left: 1px;
+                    right: 1px;
+                }
+            }
+            @media (max-width: 360px) {
+                #touch span {
+                    font-size: 11px;
+                    padding: 5px 4px;
+                    word-break: keep-all;
+                }
             }
             #chain-hint {
                 display: none;
@@ -1684,7 +1774,7 @@
                 </div>
             </div>
             <div class="match-clock">
-                <span aria-hidden="true">VS</span><b id="match-time" aria-label="남은 시간">—</b>
+                <b id="match-time" aria-label="남은 시간">—</b>
             </div>
             <div class="fighter-gauge opponent-gauge">
                 <div class="gauge-caption">

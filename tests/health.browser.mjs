@@ -28,6 +28,51 @@ try {
         window.hud.health('player', 200, 200);
         window.hud.health('opponent', 200, 200);
     });
+    const clock = async (remaining) =>
+        page.evaluate((remaining) => {
+            window.hud.match(
+                { playerHealth: 200, opponentHealth: 200, maxHealth: 200, phase: 'fighting', remaining },
+                'fighting',
+            );
+            const timer = document.getElementById('match-time');
+            return [timer.textContent, timer.parentElement.hasAttribute('data-urgent')];
+        }, remaining);
+    assert.deepEqual(await clock(60), ['60', false]);
+    assert.deepEqual(await clock(30), ['30', false]);
+    assert.deepEqual(await clock(9.1), ['10', true]);
+    assert.deepEqual(await clock(0), ['00', true]);
+    assert.deepEqual(await clock(60), ['60', false]);
+    await page.evaluate(() => {
+        for (const bar of document.querySelectorAll('.stamina')) {
+            bar.hidden = false;
+            bar.querySelector('b').textContent = '100';
+        }
+        for (const count of document.querySelectorAll('.poise-caption b')) count.textContent = '48';
+    });
+    for (const [width, height] of [
+        [568, 320],
+        [844, 390],
+        [390, 844],
+        [320, 640],
+        [1280, 720],
+    ]) {
+        await page.setViewportSize({ width, height });
+        const bounds = await page.evaluate(() => {
+            const hud = document.getElementById('match-hud').getBoundingClientRect();
+            const meters = Array.from(document.querySelectorAll('.stamina div,.poise-track')).map(
+                (el) => el.getBoundingClientRect().width,
+            );
+            return {
+                height: hud.height,
+                narrowest: Math.min(...meters),
+                overlap: document.querySelector('header').getBoundingClientRect().top < hud.bottom,
+            };
+        });
+        assert.ok(
+            bounds.height <= (width <= 844 ? 44 : 50) && bounds.narrowest >= 16 && !bounds.overlap,
+            JSON.stringify({ width, ...bounds }),
+        );
+    }
     const paint = (hp) => page.evaluate((hp) => window.hud.health('opponent', hp, hp === null ? null : 200), hp);
     const meter = page.locator('#opponent-health-meter');
     const fill = meter.locator('.health-fill'),

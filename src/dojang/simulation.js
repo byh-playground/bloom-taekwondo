@@ -30,7 +30,7 @@ const REST = [0.18, -0.89, 0.155, 0.04, 0, 0, 0, 0, 0, 0.6];
 const GRAVITY = 9.81;
 
 // Each athlete owns the same trained movement, strike and recovery controller.
-const MATCH = Object.freeze({ health: 200, duration: 30, koSeconds: 1.5 });
+const MATCH = Object.freeze({ health: 200, duration: 60, koSeconds: 1.5 });
 // Rivals only choose movement and kicks. The same two athletes resolve every contact.
 // Each beat names the kick and the time before the next attempt on the match clock.
 const QUICK = {
