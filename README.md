@@ -51,6 +51,18 @@ GameKit [input](https://github.com/byh-playground/bloom-gamekit/tree/main/module
 
 Node 24에서 npm ci 후 npm run build를 실행한다. 앱 아이콘과 공유 썸네일은 assets의 PNG 원본에서 GameKit으로 생성한다. 빌드에는 Chrome 또는 Playwright Chromium이 필요하다. Chrome이 없으면 npx playwright install chromium을 먼저 실행한다. 브라우저 경로를 직접 지정하려면 CHROMIUM_EXECUTABLE_PATH를 설정한다. portable.html은 파일로 직접 열 수 있다. 루트 index.html은 빌드 입력이다. Pages는 GameKit 공통 빌드와 로더를 거쳐 site에 생성된 파일만 검증 후 게시한다. npm test는 물리 회귀를 검사한다. npx playwright install chromium 후 npm run test:browser로 site의 로딩 실패, 재시도, 데스크톱 및 터치 조작을 검사한다.
 
+## 나래차기 영상에서 학습 후보 만들기
+
+[Colab 나래차기 추출실](https://colab.research.google.com/github/byh-playground/bloom-taekwondo/blob/main/training/narae/narae.ipynb)에서 사용 권한이 있는 영상과 [공식 SMPL-X](https://smpl-x.is.tue.mpg.de/)의 중립 모델 파일 `SMPLX_NEUTRAL.npz`를 선택한다. 프레임마다 전신과 두 발이 보이는 한 사람의 고정 카메라 영상이 적합하다. 노트북에 파일을 올리거나 선택한 Google Drive 경로에서 불러올 수 있다. [모델 이용 조건](https://smpl-x.is.tue.mpg.de/modellicense.html)을 확인한다. 상업적 학습에는 별도 권한이 필요하다.
+
+시작 시각과 길이를 초 단위로 정하고 두 번째로 차는 발을 선수 기준으로 고른다. 3단계를 실행하고 발끝 표시와 양발 교차, 골반의 도약, 착지를 확인한다. 마무리 발의 최고점과 실제 접촉 시점이 다르면 비교 영상에 표시된 프레임 번호를 `impact_frame`에 넣어 3단계를 다시 실행한다.
+
+- `comparison.mp4`와 `comparison.html`은 원본 구간과 추정된 골격을 동시에 보여 준다. 영상이 담긴 파일이므로 공유할 때 주의한다. HTML은 압축을 풀고 열면 프레임 이동과 배속 변경이 가능하다.
+- `motion.npz`는 초 단위 시간축, 원본 관측점과 신뢰도, SMPL-X의 전역 방향과 몸 자세 회전벡터, 이동량, 22개 관절과 재투영 위치를 담는다. 고정 카메라와 일정한 골반 깊이를 가정한다. 모델 가중치와 메시를 내보내지 않는다.
+- `narae.clip.json`은 GameKit 전신 학습용 후보 한 개다. 101개 자세마다 강체 15개의 중심 좌표와 회전 사원수(xyzw)를 기록한다. 왼발 마무리는 오른발 기준으로 반사한다. `review.json`에 발 높이, 도약 추정, 재투영 오차, 경고와 사용 커밋을 남긴다.
+
+MediaPipe Pose Landmarker의 관측값에 SMPL-X 중립 체형의 관절 구조를 맞춘다. 체형과 얼굴, 손가락, 표면 메시는 최적화하지 않는다. 영상 한 편의 추정 결과는 실측값이 아니다. 기존 학습기의 목표 매칭용 표본 생성, 모델 학습 및 게임 등록은 자동 실행되지 않는다.
+
 ## 모델 재생성
 
 [Google Colab에서 학습 열기](https://colab.research.google.com/github/byh-playground/bloom-taekwondo/blob/main/training/colab.ipynb)
