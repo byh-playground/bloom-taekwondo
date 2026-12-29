@@ -1,11 +1,14 @@
+const DOUBLE_TAP_SECONDS = 0.15;
+const EPSILON = 1e-9;
 // Same axis stream for keyboard, touch and rollback. A held direction is always a walk.
 export class Footwork {
     #press = null;
+    #tap = null;
     #burst = null;
     #readyAt = 0;
     #held = false;
     cancel() {
-        this.#press = this.#burst = null;
+        this.#press = this.#tap = this.#burst = null;
         this.#held = true;
     }
     update(time, input, forward, free, stamina) {
@@ -15,25 +18,32 @@ export class Footwork {
             this.cancel();
             return null;
         }
-        if (length >= 0.8 && !this.#held) {
-            this.#held = true;
+        if (this.#tap && time - this.#tap.released > DOUBLE_TAP_SECONDS + EPSILON) this.#tap = null;
+        if (length >= 0.8) {
             const dot = (x * forward.x + z * forward.z) / length;
-            if (time >= this.#readyAt && Math.abs(dot) >= 0.7)
-                this.#press = { x: x / length, z: z / length, start: time, back: dot < 0 };
+            const back = dot < 0;
+            if (!this.#held) {
+                const tap = this.#tap;
+                this.#tap = null;
+                this.#held = true;
+                if (time >= this.#readyAt && Math.abs(dot) >= 0.7) {
+                    const press = { x: x / length, z: z / length, start: time, back };
+                    if (tap && tap.back === back && press.x * tap.x + press.z * tap.z >= 0.7) {
+                        if (stamina.spend(back ? 12 : 10)) {
+                            this.#burst = { ...press, duration: back ? 0.18 : 0.16 };
+                            this.#readyAt = time + 0.4;
+                        }
+                    } else this.#press = press;
+                }
+            } else if (this.#press && (this.#press.back !== back || Math.abs(dot) < 0.7)) {
+                this.#press = null;
+            }
         }
-        if (length <= 0.2) {
+        if (length <= 0.2 && this.#held) {
             this.#held = false;
             const press = this.#press;
             this.#press = null;
-            if (
-                press &&
-                time - press.start >= 0.025 &&
-                time - press.start <= 0.14 &&
-                stamina.spend(press.back ? 12 : 10)
-            ) {
-                this.#burst = { ...press, start: time, duration: press.back ? 0.18 : 0.16 };
-                this.#readyAt = time + 0.4;
-            }
+            if (press && time - press.start <= DOUBLE_TAP_SECONDS + EPSILON) this.#tap = { ...press, released: time };
         }
         const b = this.#burst;
         if (!b) return null;
@@ -45,9 +55,10 @@ export class Footwork {
         return b;
     }
     capture() {
-        return { press: this.#press, burst: this.#burst, readyAt: this.#readyAt, held: this.#held };
+        return { tap: this.#tap, press: this.#press, burst: this.#burst, readyAt: this.#readyAt, held: this.#held };
     }
     load(d) {
+        this.#tap = d.tap;
         this.#press = d.press;
         this.#burst = d.burst;
         this.#readyAt = d.readyAt;

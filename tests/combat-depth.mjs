@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { READY } from '../src/rig.js';
 import { CombatRules, FINISHERS, TECHNIQUES } from '../src/dojang/combat.js';
+import { Footwork } from '../src/dojang/footwork.js';
 import { Tactics } from '../src/dojang/tactics.js';
 import { Dojang } from '../src/dojang/simulation.js';
 await READY;
@@ -23,17 +24,48 @@ assert.deepEqual(
 );
 assert.equal(CombatRules.counter({ ...kick, hit: true }), null);
 
+// The second press, not its release, triggers the step.
+for (const [gap, dir, expected] of [
+    [149, 1, 10],
+    [150, 1, 10],
+    [151, 1, 0],
+    [100, -1, 0],
+    [250, 1, 0],
+]) {
+    const steps = new Footwork();
+    let spent = 0;
+    const move = (ms, x) =>
+        steps.update(ms / 1000, { x, z: 0 }, { x: 1, z: 0 }, true, {
+            spend(cost) {
+                spent += cost;
+                return true;
+            },
+        });
+    move(0, 1);
+    move(60, 0);
+    assert.equal(spent, 0);
+    move(60 + gap, dir);
+    assert.equal(spent, expected);
+    move(61 + gap, dir);
+    move(82 + gap, 0);
+    assert.equal(spent, expected);
+}
+
 function flick(x, reverse = false, held = 10) {
     const duel = new Dojang({ mode: 'online' });
     try {
-        const start = duel.snapshot().root[0];
+        let start;
         const tick = (i) =>
-            duel.advance({ dt: 1 / 120, x: i < held ? x : reverse && i >= 14 && i < 24 ? -x : 0, z: 0 });
-        for (let i = 0; i < 13; i++) tick(i);
+            duel.advance({
+                dt: 1 / 120,
+                x: i < held || (i >= 16 && i < 19) ? x : reverse && i >= 19 && i < 29 ? -x : 0,
+                z: 0,
+            });
+        for (let i = 0; i < 16; i++) start = tick(i).root[0];
         const checkpoint = duel.checkpoint();
         function finish() {
             let frame;
-            for (let i = 13; i < 42; i++) frame = tick(i);
+            for (let i = 16; i < 48; i++) frame = tick(i);
             return { travel: frame.root[0] - start, stamina: frame.stamina };
         }
         const result = finish();
