@@ -78,6 +78,18 @@ try {
     await page.tap('#resume');
     await focused('canvas');
     const cdp = await page.context().newCDPSession(page);
+    const box = await menu.boundingBox();
+    const inside = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    for (const cancel of [true, false]) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [inside] });
+        if (!cancel)
+            await cdp.send('Input.dispatchTouchEvent', {
+                type: 'touchMove',
+                touchPoints: [{ x: inside.x - 90, y: inside.y }],
+            });
+        await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+        assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+    }
     for (const viewport of [
         { width: 568, height: 320 },
         { width: 390, height: 844 },

@@ -173,7 +173,19 @@ class DojangApplication {
             this.#online.leave();
             this.#navigation.navigate({ screen: 'practice' });
         };
-        this.#element('game-menu').onclick = () => this.#setMenu(true);
+        const menu = this.#element('game-menu');
+        menu.onclick = () => this.#setMenu(true);
+        // A stick drag followed by rotation can suppress the browser's synthetic
+        // click. Consume touchend once, before the close button appears beneath it.
+        menu.addEventListener(
+            'touchend',
+            (event) => {
+                const touch = event.changedTouches[0];
+                event.preventDefault();
+                if (touch && menu.contains(document.elementFromPoint(touch.clientX, touch.clientY))) menu.click();
+            },
+            { passive: false },
+        );
         this.#element('open-guide').onclick = () => {
             this.#setMenu(true);
             if (this.#menuOpen) this.#element('guide-details').open = true;
