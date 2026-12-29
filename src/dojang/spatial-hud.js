@@ -5,6 +5,7 @@ export class SpatialHud {
     #scene;
     #canvas;
     #cue;
+    #cuePlaced;
     #aim;
     #point = {};
     #player = {};
@@ -18,7 +19,8 @@ export class SpatialHud {
     #controls;
     #dirty = true;
 
-    constructor(scene, canvas, element) {
+    constructor(scene, canvas, element, cuePlaced) {
+        this.#cuePlaced = cuePlaced;
         this.#scene = scene;
         this.#canvas = canvas;
         this.#cue = element('cue');
@@ -86,6 +88,7 @@ export class SpatialHud {
         if (point.visible && this.#cue.dataset.placement !== point.placement)
             this.#cue.dataset.placement = point.placement;
         this.#place(this.#cue, point);
+        if (point.visible) this.#cuePlaced();
     }
     #candidate(anchor, x, y, z, offsetX, offsetY) {
         anchor.x = x;

@@ -105,10 +105,6 @@ try {
     const desktop = await browser.newPage();
     await desktop.setContent(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ''));
     await desktop.addScriptTag({ content: code.outputFiles[0].text });
-    await desktop.evaluate(() => {
-        const id = (name) => document.getElementById(name);
-        window.hud = new window.HUD.DojangHud(id('arena'), id);
-    });
     for (const [width, height, mode, selector, reduced] of [
         [844, 390, 'match', '#touch > span', false],
         [390, 844, 'practice', '#touch > span', true],
@@ -119,6 +115,8 @@ try {
         await view.setViewportSize({ width, height });
         await view.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
         await view.evaluate((mode) => {
+            const id = (name) => document.getElementById(name);
+            window.hud = new window.HUD.DojangHud(id('arena'), id);
             document.body.dataset.screen = mode;
             window.hud.reset(mode);
         }, mode);
@@ -167,6 +165,10 @@ try {
         await show(14, '평');
         assert.ok(await view.locator('#next-moves span').first().isVisible());
         await show(15);
+        assert.equal(await hint.boundingBox(), null);
+        // setContent has no storage origin. Re-entry must still be quiet in this window.
+        await view.evaluate((mode) => window.hud.reset(mode), mode);
+        await show(0);
         assert.equal(await hint.boundingBox(), null);
     }
     console.log('Introductory controls fade once. Touch controls and action hints stay available.');

@@ -1380,7 +1380,7 @@
             #chain-hint {
                 display: none;
             }
-            body[data-screen='practice'] #chain-hint {
+            body[data-screen='practice']:is([data-chain-intro], :has(#next-moves span)) #chain-hint {
                 display: block;
                 color: #ffda71;
                 margin-top: 3px;
@@ -1731,10 +1731,11 @@
                 }
             }
             /* Keep the virtual controls and contextual follow-ups independent of the introductory text. */
-            body:not([data-control-hints]) :is(footer, #touch > span, #next-moves:not(:has(span))) {
+            body:not([data-control-hints]) :is(footer, #touch > span),
+            body:not([data-chain-intro]) #next-moves:not(:has(span)) {
                 display: none;
             }
-            body[data-control-hints='fading'] :is(footer, #touch > span, #next-moves:not(:has(span))) {
+            body[data-control-hints='fading'] :is(footer, #touch > span, #cue, #next-moves:not(:has(span))) {
                 opacity: 0;
                 transition: opacity 500ms ease-in-out;
             }
@@ -1748,7 +1749,8 @@
                     opacity 300ms ease-out,
                     max-width 420ms 60ms ease-in-out;
             }
-            body[data-screen='practice']:not([data-control-hints='visible']) #chain-guide:not(:has(#next-moves span)) {
+            body[data-screen='practice']:not([data-chain-intro][data-control-hints='visible'])
+                #chain-guide:not(:has(#next-moves span)) {
                 gap: 0;
                 padding-left: 0;
             }
@@ -1760,7 +1762,7 @@
                 }
             }
             @media (prefers-reduced-motion: reduce) {
-                body[data-control-hints='fading'] :is(footer, #touch > span, #next-moves:not(:has(span))) {
+                body[data-control-hints='fading'] :is(footer, #touch > span, #cue, #next-moves:not(:has(span))) {
                     display: none;
                 }
             }
@@ -1933,7 +1935,7 @@
             <span id="action-label">도장 준비 중…</span>
             <b id="combo" hidden></b>
         </div>
-        <div id="cue" hidden><span>차고 싶은 곳을 눌러봐!</span></div>
+        <div id="cue" hidden><span></span></div>
         <div id="aim" hidden></div>
         <div id="charge" hidden aria-hidden="true">
             <svg viewBox="0 0 72 72" fill="none" stroke-width="5">

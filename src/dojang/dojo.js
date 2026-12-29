@@ -54,7 +54,7 @@ class DojangApplication {
         this.#canvas = this.#element('arena');
         this.#hud = new DojangHud(this.#canvas, this.#element);
         this.#scene = new DojangScene(this.#canvas);
-        this.#spatialHud = new SpatialHud(this.#scene, this.#canvas, this.#element);
+        this.#spatialHud = new SpatialHud(this.#scene, this.#canvas, this.#element, () => this.#hud.cuePlaced());
         this.#host = new DojangHost({ receive: this.#receiveFrame, event: this.#receiveEvent, error: this.#fail });
         this.#local = new LocalDojang(this.#host, this.#receiveLocal, this.#applyLocalConfirmed, this.#fail);
         this.#navigation = createNavigation({
