@@ -6,7 +6,10 @@ export class DuelPerspective {
     }
 
     static #last(last) {
-        return last?.impact ? { ...last, impact: this.#point(last.impact) } : last;
+        if (!last?.impact) return last;
+        const view = { ...last, impact: this.#point(last.impact) };
+        if (last.incoming) view.incoming = this.#point(last.incoming);
+        return view;
     }
     static #match(match) {
         return {

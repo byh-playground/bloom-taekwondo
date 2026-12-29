@@ -345,7 +345,11 @@ export class DojangHud {
             f.clock > 5 ||
             !!mark;
         this.#id('aim').hidden =
-            !mark || mark.end <= f.clock || f.match?.phase === 'ending' || f.match?.phase === 'result';
+            !mark ||
+            (f.last?.hit && f.last.id > mark.afterId) ||
+            mark.end <= f.clock ||
+            f.match?.phase === 'ending' ||
+            f.match?.phase === 'result';
         this.#canvas.dataset.x = f.root[0].toFixed(3);
         this.#canvas.dataset.z = f.root[2].toFixed(3);
         this.#canvas.dataset.recovery = f.recovery;

@@ -7,6 +7,10 @@ export class Footwork {
     #burst = null;
     #readyAt = 0;
     #held = false;
+    #stepId = 0;
+    get stepId() {
+        return this.#stepId;
+    }
     cancel() {
         this.#press = this.#tap = this.#burst = null;
         this.#held = true;
@@ -31,6 +35,7 @@ export class Footwork {
                     if (tap && tap.back === back && press.x * tap.x + press.z * tap.z >= 0.7) {
                         if (stamina.spend(back ? 12 : 10)) {
                             this.#burst = { ...press, duration: back ? 0.18 : 0.16 };
+                            this.#stepId++;
                             this.#readyAt = time + 0.4;
                         }
                     } else this.#press = press;
@@ -55,9 +60,17 @@ export class Footwork {
         return b;
     }
     capture() {
-        return { tap: this.#tap, press: this.#press, burst: this.#burst, readyAt: this.#readyAt, held: this.#held };
+        return {
+            stepId: this.#stepId,
+            tap: this.#tap,
+            press: this.#press,
+            burst: this.#burst,
+            readyAt: this.#readyAt,
+            held: this.#held,
+        };
     }
     load(d) {
+        this.#stepId = d.stepId;
         this.#tap = d.tap;
         this.#press = d.press;
         this.#burst = d.burst;

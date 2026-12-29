@@ -1,3 +1,4 @@
+import { Quaternion, Vector3 } from 'three';
 import { CameraFeel } from '../../sdk/camera-feel.js';
 import { StrikeEffects } from './strike-effects.js';
 
@@ -30,7 +31,20 @@ class FighterCues {
         this.#id = Math.max(this.#id, last.id);
         const broken = !!target?.broken && !this.#broken;
         this.#broken = !!target?.broken;
-        return { clock, kind: last.kind, point: last.impact, speed: last.speed, broken, ko, red };
+        return {
+            clock,
+            kind: last.kind,
+            point: last.impact,
+            speed: last.speed,
+            incoming: last.incoming,
+            counter: last.counter,
+            head: last.head,
+            technique: last.technique,
+            air: last.air,
+            broken,
+            ko,
+            red,
+        };
     }
     paint(body, clock, sound, pan, reduced) {
         this.age = Math.max(0, clock - this.#contact);
@@ -68,6 +82,34 @@ class FighterCues {
     }
 }
 
+// Keep only the contact pose. The simulation, clock, input and HUD keep advancing.
+// Rejoin the live pose over a few frames rather than skipping to the end of the kick.
+class ContactPose {
+    #origin = Array.from({ length: 15 }, () => [new Vector3(), new Quaternion()]);
+    #shown = Array.from({ length: 15 }, () => [new Vector3(), new Quaternion()]);
+    #target = new Quaternion();
+    #captured = false;
+    reset() {
+        this.#captured = false;
+    }
+    sample(body, blend, shake) {
+        for (let i = 0; i < body.parts.length; i++) {
+            const [p, q] = body.parts[i];
+            const [start, rotation] = this.#origin[i];
+            if (!this.#captured) {
+                start.copy(p);
+                rotation.copy(q);
+            }
+            const [out, orientation] = this.#shown[i];
+            out.copy(start).lerp(p, blend);
+            out.x += shake;
+            orientation.copy(rotation).slerp(this.#target.copy(q), blend);
+        }
+        this.#captured = true;
+        return { ...body, parts: this.#shown };
+    }
+}
+
 export class MatchFeel {
     blue = new FighterCues();
     red = new FighterCues();
@@ -88,6 +130,13 @@ export class MatchFeel {
     #clock;
     #projected = {};
     #started = false;
+    #kickAt = -Infinity;
+    #kickX = 0;
+    #kickY = 0;
+    #hold = 0;
+    #sourceRed = false;
+    #ownPose = new ContactPose();
+    #otherPose = new ContactPose();
     #finished = false;
     constructor(scene, canvas, sound, motion) {
         this.#sound = sound;
@@ -122,8 +171,16 @@ export class MatchFeel {
         if (hit.broken) this.#sound.play('break', 0.83, pan);
         this.#effects.hit(hit);
         if (!this.#motion.matches) {
-            this.#camera.addTrauma(ko ? 0.94 : hit.broken ? 0.74 : heavy ? 0.53 : 0.19);
-            this.#camera.punch(ko ? 0.105 : hit.broken ? 0.077 : heavy ? 0.048 : 0.014);
+            const weight = ko ? 1 : hit.broken ? 0.84 : hit.counter ? 0.7 : heavy ? 0.55 : hit.technique ? 0.38 : 0.23;
+            this.#camera.addTrauma(weight * (0.7 + 0.24 * speed));
+            this.#camera.punch(weight * (0.078 + 0.065 * speed));
+            this.#kickAt = clock;
+            this.#hold = ko ? 0.065 : hit.broken ? 0.05 : hit.counter ? 0.042 : heavy || hit.air ? 0.03 : 0;
+            this.#sourceRed = red;
+            this.#ownPose.reset();
+            this.#otherPose.reset();
+            this.#kickX = (hit.incoming?.x ?? 0) * weight;
+            this.#kickY = -(hit.incoming?.y ?? 0) * weight;
         }
     }
     present(frame) {
@@ -147,6 +204,25 @@ export class MatchFeel {
             );
         this.#camera.setEnabled(!this.#motion.matches);
         this.#camera.update(dt, this.#view);
+        const age = clock - this.#kickAt;
+        if (!this.#motion.matches && age >= 0 && age < 0.14) {
+            const recoil = Math.cos(age * 45) * (1 - age / 0.14) ** 2 * Math.min(this.#scene.width * 0.011, 8);
+            this.#view.shakeX += recoil * this.#kickX;
+            this.#view.shakeY += recoil * this.#kickY;
+        }
+        if (
+            this.#hold &&
+            !this.#motion.matches &&
+            age >= 0 &&
+            age < this.#hold + 0.048 &&
+            frame.match?.phase !== 'result'
+        ) {
+            const blend = clamp((age - this.#hold) / 0.048, 0, 1);
+            const shake = Math.sin(age * 185) * 0.022 * (1 - blend);
+            const received = !!frame.redSeat !== this.#sourceRed;
+            frame = this.#ownPose.sample(frame, blend, received ? shake : 0);
+            if (frame.opponent) frame.opponent = this.#otherPose.sample(frame.opponent, blend, received ? 0 : shake);
+        }
         this.#scene.paint(frame, this, this.#view);
         this.#effects.paint(frame, this.#motion.matches);
     }
@@ -162,6 +238,7 @@ export class MatchFeel {
         this.#clock = undefined;
         this.blue = new FighterCues();
         this.red = new FighterCues();
+        this.#kickAt = -Infinity;
         this.#camera.reset();
         this.#effects.reset();
         this.#scene.resetImpact();

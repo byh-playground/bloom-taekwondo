@@ -66,7 +66,7 @@ function flick(x, reverse = false, held = 10) {
         function finish() {
             let frame;
             for (let i = 16; i < 48; i++) frame = tick(i);
-            return { travel: frame.root[0] - start, stamina: frame.stamina };
+            return { travel: frame.root[0] - start, stamina: frame.stamina, stepId: frame.stepId };
         }
         const result = finish();
         duel.restore(checkpoint);
@@ -79,6 +79,9 @@ function flick(x, reverse = false, held = 10) {
 const forward = flick(1),
     back = flick(-1),
     feint = flick(1, true);
+assert.equal(forward.stepId, 1);
+assert.equal(back.stepId, 1);
+assert.equal(feint.stepId, 1);
 assert.equal(forward.stamina, 90);
 assert.equal(back.stamina, 88);
 assert.equal(flick(1, false, 30).stamina, 100);

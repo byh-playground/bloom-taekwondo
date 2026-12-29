@@ -1,3 +1,4 @@
+import { build } from 'esbuild';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
@@ -92,6 +93,67 @@ try {
     await page.waitForFunction(() => window.dojangSound().bySound.bell === 1, null, { timeout: 5000 });
     await page.waitForFunction(() => window.dojangSound().beds.includes('flower'));
     assert.deepEqual(errors, []);
+    // Compare identical contact samples on a real canvas without relying on GPU readback timing.
+    const fxPage = await browser.newPage();
+    const bundle = await build({
+        entryPoints: ['src/dojang/strike-effects.js'],
+        bundle: true,
+        write: false,
+        format: 'iife',
+        globalName: 'TestFX',
+    });
+    await fxPage.addScriptTag({ content: bundle.outputFiles[0].text });
+    const samples = await fxPage.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        const scene = {
+            width: 512,
+            height: 288,
+            worldToScreenInto(x, y, z, out) {
+                out.x = 256 + x * 90;
+                out.y = 144 - y * 90;
+                return out;
+            },
+        };
+        const fx = new window.TestFX.StrikeEffects(canvas, scene);
+        const frame = { clock: 0, root: [0, 0, 0] };
+        const measure = (flags, age, reduced = false) => {
+            fx.reset();
+            fx.hit({
+                point: { x: 0, y: 0, z: 0 },
+                clock: 0,
+                speed: 7,
+                kind: 'heavy',
+                incoming: { x: 1, y: 0, z: 0 },
+                ...flags,
+            });
+            frame.clock = age;
+            fx.paint(frame, reduced);
+            const pixels = canvas.getContext('2d').getImageData(0, 0, 512, 288).data;
+            let ink = 0,
+                core = 0;
+            for (let i = 3; i < pixels.length; i += 4)
+                if (pixels[i] > 48) {
+                    ink++;
+                    const n = i >> 2;
+                    if (Math.hypot((n % 512) - 256, (n >> 9) - 144) < 12) core++;
+                }
+            return { ink, core };
+        };
+        return {
+            main: measure({}, 0.016),
+            break: measure({ broken: true }, 0.016),
+            late: measure({ broken: true }, 0.15),
+            counter: measure({ counter: true }, 0.016),
+            ko: measure({ ko: true }, 0.2),
+            reduced: measure({ ko: true }, 0.016, true),
+            clear: measure({ ko: true }, 0.6),
+        };
+    });
+    assert.ok(samples.main.ink > samples.reduced.ink && samples.reduced.ink > 0);
+    assert.ok(samples.break.ink > samples.main.ink && samples.counter.ink > samples.main.ink);
+    assert.ok(samples.main.core > 0 && samples.late.core === 0 && samples.ko.core === 0);
+    assert.ok(samples.ko.ink > 0 && samples.clear.ink === 0);
+    console.log('Impact coverage and clear centre', samples);
 } finally {
     await browser.close();
 }

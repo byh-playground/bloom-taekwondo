@@ -25,6 +25,7 @@ const frame = (x, clock, sign = 1, hits = 0) => ({
 // Canonical state never changes; both seats see own torso on the left.
 // Screen-right/down are transformed once, to the correct canonical command.
 const canonical = frame(0, 1, 1, 1);
+canonical.last.incoming = { x: 0.8, y: 0.4, z: -0.2 };
 const before = structuredClone(canonical);
 const away = DuelPerspective.view(canonical, true);
 assert.equal(away.redSeat, true);
@@ -34,6 +35,8 @@ assert.equal(away.match.playerHealth, 84);
 assert.equal(away.match.opponentHealth, 93);
 assert.equal(away.match.winner, 'player');
 assert.deepEqual(away.opponent.last.impact, { x: -2, y: 1.5, z: 3 });
+assert.deepEqual(away.opponent.last.incoming, { x: -0.8, y: 0.4, z: 0.2 });
+assert.deepEqual(DuelPerspective.confirmed(canonical, true).opponent.last.incoming, away.opponent.last.incoming);
 assert.deepEqual(away.parts[0][1], { x: 0, y: 1, z: -0, w: -0 });
 assert.deepEqual(canonical, before);
 const input = {
