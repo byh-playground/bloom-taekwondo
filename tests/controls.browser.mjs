@@ -26,6 +26,8 @@ try {
     await focused('#online-start');
     await page.tap('#practice-start');
     await focused('canvas');
+    await page.waitForSelector('#cue[data-placement]:visible');
+    assert.equal(await page.innerText('#cue'), '샌드백을 눌러요');
     await page.keyboard.press('Escape');
     await focused('#resume');
     await page.keyboard.press('Escape');
@@ -96,7 +98,12 @@ try {
     ]) {
         await page.setViewportSize(viewport);
         await practice();
-        await page.waitForFunction(
+        assert.ok(await page.locator('#cue').isHidden(), 're-entering practice must not repeat the bag prompt');
+        // Measure initial cue placement in a new browser profile at each size.
+        const fresh = await browser.newPage({ viewport, isMobile: true, hasTouch: true });
+        await fresh.goto(process.env.SITE || pathToFileURL('portable.html').href);
+        await fresh.tap('#practice-start');
+        await fresh.waitForFunction(
             () => {
                 const cue = document.querySelector('#cue');
                 if (!cue.dataset.placement || cue.hidden || getComputedStyle(cue).visibility === 'hidden') return false;
@@ -125,6 +132,7 @@ try {
             null,
             { timeout: 4000 },
         );
+        await fresh.close();
         const pad = await page.locator('#stick').boundingBox();
         const point = { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2 };
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
@@ -195,6 +203,25 @@ try {
     await page.waitForSelector('canvas[data-last-id="0"]');
     await page.touchscreen.tap(target.x, target.y);
     await page.waitForSelector('canvas[data-last-id="1"][data-last-kind="light"]', { timeout: 4000 });
+    await menu.tap();
+    await page.tap('#pause-home');
+    await page.tap('#match-start');
+    await page.waitForSelector('#cue[data-placement]:visible');
+    assert.equal(await page.innerText('#cue'), '상대를 눌러요');
+    assert.ok(await page.locator('#touch > span').isHidden(), 'touch controls already shown in portrait practice');
+    await menu.tap();
+    await page.tap('#pause-home');
+    await page.tap('#match-start');
+    await focused('canvas');
+    assert.ok(await page.locator('#cue').isHidden());
+    await page.reload();
+    await focused('canvas');
+    assert.ok(await page.locator('#cue').isHidden());
+    assert.ok(await page.locator('#touch > span').isHidden());
+    await practice();
+    assert.ok(await page.locator('#cue').isHidden());
+    assert.ok(await page.locator('#next-moves').isHidden());
+    assert.ok(await page.locator('#open-guide').isVisible());
     console.log('Touch cancel, stick + sustained hold, release and tap passed.');
     console.log('Stable matchmaking layout, pause/resume focus and touch stick bounds passed.');
 } finally {
