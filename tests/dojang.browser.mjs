@@ -130,7 +130,7 @@ try {
                             event?.type === 'local-confirmed' &&
                             window.__comboArmed &&
                             !window.__firstPoise &&
-                            event.stable.match?.opponentHealth < 100 &&
+                            event.stable.match?.opponentHealth < 200 &&
                             event.stable.last?.id === 1
                         ) {
                             const meter = document.querySelector('#target-poise-meter'),
@@ -562,12 +562,12 @@ try {
         }
         const receipt = await PAGE.evaluate(() => window.__openingReceipt);
         console.log('first presented opening receipt', JSON.stringify(receipt));
-        assert.equal(receipt.playerHealth, '100');
-        assert.equal(receipt.opponentHealth, '100');
+        assert.equal(receipt.playerHealth, '200');
+        assert.equal(receipt.opponentHealth, '200');
         assert.equal(await PAGE.locator('#show').isVisible(), false);
         assert.equal(await PAGE.locator('#push').isVisible(), false);
         const poise = await PAGE.evaluate(() => window.__firstPoise);
-        assert.ok(poise.health < 100, JSON.stringify(poise));
+        assert.ok(poise.health < 200, JSON.stringify(poise));
         assert.ok(Number(poise.value) > 0 && Number(poise.value) < POISE_MAX, JSON.stringify(poise));
         assert.equal(poise.broken, 'false');
         assert.equal(poise.aria, poise.value);
@@ -593,20 +593,20 @@ try {
         assert.ok(resume.first - resume.frozen <= 0.11, 'no paused backlog: ' + JSON.stringify(resume));
         await PAGE.waitForSelector('canvas[data-opponent-recovery=""]');
         await press('#reset');
-        await PAGE.waitForSelector('canvas[data-player-health="100"][data-opponent-health="100"]');
+        await PAGE.waitForSelector('canvas[data-player-health="200"][data-opponent-health="200"]');
         if (!MOBILE) {
             await PAGE.waitForSelector('#match-result:not([hidden])', { timeout: 120_000 });
             await PAGE.waitForSelector('#match-result:not([hidden])');
-            assert.ok(Number(await PAGE.locator('#final-player-health').textContent()) < 100);
-            assert.equal(await PAGE.locator('#final-opponent-health').textContent(), '100');
+            assert.equal(await PAGE.locator('#final-player-health').textContent(), '0');
+            assert.equal(await PAGE.locator('#final-opponent-health').textContent(), '200');
             await checkMenuSuppressed(PAGE, '#match-result');
             await checkMenuSuppressed(PAGE, '#restart-match');
             await press('#restart-match');
-            await PAGE.waitForSelector('canvas[data-player-health="100"][data-opponent-health="100"]');
+            await PAGE.waitForSelector('canvas[data-player-health="200"][data-opponent-health="200"]');
             await press('#home');
             await PAGE.waitForSelector('#main-menu');
             await PAGE.goBack();
-            await PAGE.waitForSelector('body[data-screen="match"] canvas[data-player-health="100"]');
+            await PAGE.waitForSelector('body[data-screen="match"] canvas[data-player-health="200"]');
         } else {
             await press('#home');
             await PAGE.waitForSelector('#main-menu');

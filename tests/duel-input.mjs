@@ -139,7 +139,7 @@ for (const local of [0, 1]) {
         assert.deepEqual(pair[0].adapter.frame, pair[1].adapter.frame);
         assert.equal(pair[0].session.getStateHash(), pair[1].session.getStateHash());
         const health = local ? pair[0].adapter.frame.match.playerHealth : pair[0].adapter.frame.match.opponentHealth;
-        assert.ok(health < 100, 'actual opponent damage in both canonical roles');
+        assert.ok(health < pair[0].adapter.frame.match.maxHealth, 'actual opponent damage in both canonical roles');
         console.log('Delayed movement ACK physical witness', { local, health, sent: sent.map((c) => c.lane) });
     } finally {
         pair.forEach((p) => p.close());

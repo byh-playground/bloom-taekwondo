@@ -477,16 +477,16 @@ async function run() {
     await strike(desktop, false);
     await desktop.waitForFunction(() => +document.querySelector('canvas').dataset.phase > 0);
     const desktopMotion = performance.now() - firstSend;
-    await desktop.waitForFunction(() => +document.querySelector('canvas').dataset.opponentHealth < 100);
-    await touch.waitForFunction(() => +document.querySelector('canvas').dataset.playerHealth < 100);
+    await desktop.waitForFunction(() => +document.querySelector('canvas').dataset.opponentHealth < 200);
+    await touch.waitForFunction(() => +document.querySelector('canvas').dataset.playerHealth < 200);
     const firstReceipt = performance.now() - firstSend;
     await touch.waitForTimeout(2000);
     const secondSend = performance.now();
     await strike(touch, true);
     await touch.waitForFunction(() => +document.querySelector('canvas').dataset.phase > 0);
     const touchMotion = performance.now() - secondSend;
-    await touch.waitForFunction(() => +document.querySelector('canvas').dataset.opponentHealth < 100);
-    await desktop.waitForFunction(() => +document.querySelector('canvas').dataset.playerHealth < 100);
+    await touch.waitForFunction(() => +document.querySelector('canvas').dataset.opponentHealth < 200);
+    await desktop.waitForFunction(() => +document.querySelector('canvas').dataset.playerHealth < 200);
     const secondReceipt = performance.now() - secondSend;
     console.log(
         'click to score visible on both pages, includes kick, render, polling and Playwright (ms):',

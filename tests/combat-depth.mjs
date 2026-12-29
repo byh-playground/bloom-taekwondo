@@ -130,6 +130,55 @@ for (const direction of [1, -1]) {
 }
 assert.ok(dashTravel(1, 0, 10, 5, 12) < 0.55, 'Brake before the defender');
 
+// Normalized stick input and keyboard chords share the same 150ms window.
+// Checkpoint between taps to cover a rollback across the change of direction.
+for (const [dx, dz] of [
+    [0, 1],
+    [0, -1],
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+    [-1, -1],
+]) {
+    const duel = new Dojang({ mode: 'online' });
+    try {
+        const tick = (x = 0, z = 0) => duel.advance({ dt: 1 / 20, x, z });
+        for (let i = 0; i < 10; i++) tick();
+        tick(dx, dz);
+        const start = tick().root;
+        const cp = duel.checkpoint();
+        const move = () => {
+            tick(dx, dz);
+            let f;
+            for (let i = 0; i < 5; i++) f = tick();
+            return { id: f.stepId, dx: f.root[0] - start[0], dz: f.root[2] - start[2], recovery: f.recovery };
+        };
+        const result = move();
+        assert.equal(result.id, 1);
+        assert.ok(!result.recovery && result.dz * dz > 0.55 && (!dx || result.dx * dx > 0.55), JSON.stringify(result));
+        duel.restore(cp);
+        assert.deepEqual(move(), result);
+    } finally {
+        duel.free();
+    }
+}
+{
+    const steps = new Footwork();
+    const press = (ms, x, z) => steps.update(ms / 1000, { x, z }, { x: 1, z: 0 }, true, { spend: () => true });
+    press(0, 0, -1);
+    press(16, 1, -1);
+    press(48, 0, -1);
+    press(64, 0, 0);
+    assert.equal(press(110, 1, 0), null);
+    const combo = press(126, 1, -1);
+    assert.ok(combo.x > 0.7 && combo.z < -0.7);
+    steps.cancel();
+    press(700, 0, 0);
+    press(715, 0, 1);
+    press(770, 0, 0);
+    assert.equal(press(840, 1, 0), null);
+}
+
 function third(kind, retreat) {
     const duel = new Dojang({ mode: 'online' });
     try {
@@ -214,7 +263,7 @@ try {
     }
     assert.equal(f.last.counter, '선제');
     assert.equal(f.opponent.hits, 0);
-    assert.equal(f.match.playerHealth, 100);
+    assert.equal(f.match.playerHealth, 200);
 } finally {
     clash.free();
 }

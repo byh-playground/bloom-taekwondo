@@ -30,7 +30,7 @@ const REST = [0.18, -0.89, 0.155, 0.04, 0, 0, 0, 0, 0, 0.6];
 const GRAVITY = 9.81;
 
 // Each athlete owns the same trained movement, strike and recovery controller.
-const MATCH = Object.freeze({ health: 100, duration: 30, koSeconds: 1.5 });
+const MATCH = Object.freeze({ health: 200, duration: 30, koSeconds: 1.5 });
 // Rivals only choose movement and kicks. The same two athletes resolve every contact.
 // Each beat names the kick and the time before the next attempt on the match clock.
 const QUICK = {
@@ -521,11 +521,16 @@ class Fighter {
         let dashSpeed = 0;
         if (burst) {
             const progress = (this.#clock - burst.start) / burst.duration;
-            const gap = Math.hypot(BAG_POS.x - this.#ROOT.x, BAG_POS.z - this.#ROOT.z);
-            const clearance = burst.back
-                ? 1
-                : Fighter.#limit((gap - COMBAT.dashClearance) / COMBAT.dashBrakeDistance, 0, 1);
-            dashSpeed = COMBAT.dashSpeed * Math.min(clearance, (1 - progress) / COMBAT.dashBrakeFraction);
+            dashSpeed = COMBAT.dashSpeed * Math.min(1, (1 - progress) / COMBAT.dashBrakeFraction);
+            // Brake only motion towards the opponent. A sidestep must still clear a close guard.
+            const dx = BAG_POS.x - this.#ROOT.x,
+                dz = BAG_POS.z - this.#ROOT.z;
+            const gap = Math.hypot(dx, dz);
+            const closing = gap > 0 ? (dx * burst.x + dz * burst.z) / gap : 0;
+            if (closing > 0) {
+                const clearance = Fighter.#limit((gap - COMBAT.dashClearance) / COMBAT.dashBrakeDistance, 0, 1);
+                dashSpeed = Math.min(dashSpeed, COMBAT.dashSpeed * (1 - closing * closing * (1 - clearance)));
+            }
             // Keep the learned stride inside its walking range. Only the planted feet
             // drive the faster burst, so the body can brake without pitching over.
             WANT.set(burst.x, 0, burst.z).multiplyScalar(Math.min(MOVE_SPEED, dashSpeed));
@@ -626,7 +631,7 @@ class Fighter {
             channels[4] += 0.11 * weight;
             channels[9] += 0.09 * weight;
         }
-        if (burst) channels[3] += ((burst.back ? 0.12 : -0.24) * dashSpeed) / COMBAT.dashSpeed;
+        if (burst) channels[3] += ((burst.back ? -0.12 : -0.24) * burst.facing * dashSpeed) / COMBAT.dashSpeed;
         channels[3] += LEAN * 0.1 * (1 - BLEND);
         channels[4] += SIDE * STEPS[0][6] * (1 - BLEND);
         channels[3] += this.#RECOVERY.lean;
