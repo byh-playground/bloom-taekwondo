@@ -260,8 +260,8 @@ assert.ok(single.light.duration < single.heavy.duration);
 assert.ok(single.light.damage < single.heavy.damage);
 console.log('single attack timings at 120 Hz', single);
 
-// A real foot has to land every setup kick. A successful command alone is insufficient.
-for (const [sequence, expected] of [...Object.entries(FINISHERS), ['평평강', null]]) {
+// Run every command both on the bag and facing away from it.
+function verifyCommand(sequence, expected, miss) {
     const game = new Dojang();
     try {
         let f,
@@ -277,7 +277,7 @@ for (const [sequence, expected] of [...Object.entries(FINISHERS), ['평평강', 
             if (sent < sequence.length && (!f || (f.last?.id === sent && (!f.phase || f.phase >= 0.85)))) {
                 attack = {
                     kind: sequence[sent] === '평' ? 'light' : 'heavy',
-                    target: { x: 0.328, y: 1.29, z: !expected && sent === 1 ? 2 : 0 },
+                    target: { x: miss ? -3 : 0.328, y: 1.29, z: 0 },
                 };
                 sent++;
             }
@@ -295,8 +295,10 @@ for (const [sequence, expected] of [...Object.entries(FINISHERS), ['평평강', 
             }
         }
         assert.equal(f.last.id, sequence.length);
-        assert.equal(f.last.technique, expected?.id ?? null, sequence);
-        if (expected) {
+        assert.equal(f.last.technique, expected.id, sequence);
+        assert.equal(f.combo, sequence);
+        assert.equal(f.chain, sequence.slice(-2));
+        if (!miss) {
             assert.equal(f.hits, sequence.length, sequence);
             assert.ok(f.last.impulse > 0);
             if (['tornado', 'hook', 'narae'].includes(expected.id)) {
@@ -315,7 +317,65 @@ for (const [sequence, expected] of [...Object.entries(FINISHERS), ['평평강', 
                 assert.ok(air > 5);
                 assert.equal(f.airCount, 1);
             }
-        } else assert.ok(f.hits < sequence.length);
+        } else {
+            assert.equal(f.hits, 0, sequence);
+            assert.equal(f.last.hit, false);
+            assert.equal(f.last.damage, undefined);
+            assert.equal(f.targetPoise.value, 0);
+        }
+    } finally {
+        game.free();
+    }
+}
+for (const [sequence, expected] of Object.entries(FINISHERS)) {
+    verifyCommand(sequence, expected, false);
+    verifyCommand(sequence, expected, true);
+}
+
+// A follow-up reserved before the first miss and a third kick reserved
+// during the second kick survive without a hit, also in both duel modes.
+for (const mode of ['practice', 'match', 'online']) {
+    const game = new Dojang({ mode });
+    try {
+        let f;
+        for (let i = 0; i < 190; i++) {
+            const kind = i === 0 ? 'light' : i === 43 || i === 86 ? 'heavy' : null;
+            f = step(game, kind ? { kind, target: { x: -3, y: 1.29, z: 0 } } : null);
+            if (i === 0) assert.equal(f.chain, '평');
+            if (f.last?.id === 3) break;
+        }
+        assert.equal(f.last?.technique, 'tornado', mode);
+        assert.equal(f.hits, 0);
+        if (mode !== 'practice') assert.equal(f.match.opponentHealth, 100);
+    } finally {
+        game.free();
+    }
+}
+
+// A real opening hit followed by an intentional miss keeps the three-key
+// technique. Only actual contacts count, and the next window starts fresh.
+{
+    const game = new Dojang();
+    try {
+        let f,
+            sent = 0;
+        for (let i = 0; i < 400; i++) {
+            let attack = null;
+            if (sent < 3 && (!f || (!f.phase && f.last.id === sent))) {
+                attack = {
+                    kind: sent === 2 ? 'heavy' : 'light',
+                    target: { x: sent === 0 ? 0.328 : -3, y: 1.29, z: 0 },
+                };
+                sent++;
+            }
+            f = step(game, attack);
+            if (f.last?.id === 3 && !f.phase) break;
+        }
+        assert.equal(f.last.technique, 'pair');
+        assert.equal(f.hits, 1);
+        for (let i = 0; i < HZ; i++) f = step(game);
+        assert.equal(f.chain, '');
+        assert.equal(step(game, command('heavy')).last.technique, null);
     } finally {
         game.free();
     }

@@ -320,7 +320,7 @@ class Fighter {
         const profile = ATTACKS[kind];
         const linked = this.#clock <= this.#comboUntil && this.#previousKick;
         const letter = kind === 'heavy' ? '강' : '평';
-        if (!linked || !this.#last?.hit) this.#chain = '';
+        if (!linked) this.#chain = '';
         const finisher = CombatRules.finisher(this.#chain, letter);
         const timing = flight(finisher?.id, GRAVITY);
         if (!linked) this.#combo = '';
@@ -376,7 +376,9 @@ class Fighter {
             id: ++this.#seq,
             air: this.#ROOT.y > 0.01,
         };
-        this.#combo = (this.#combo + (kind === 'light' ? '평' : '강')).slice(-10);
+        // Only an attack that passed the stamina and readiness checks counts.
+        this.#chain = CombatRules.advanceCommand(this.#chain, letter);
+        this.#combo = (this.#combo + letter).slice(-10);
         this.#comboUntil = this.#clock + (timing?.duration ?? CHOICE.clip.durationMs / profile.rate) + COMBO_WINDOW;
         this.#previousKick = CHOICE;
         this.#last = {
@@ -740,8 +742,6 @@ class Fighter {
                 hit.poiseDamage = CombatRules.damageFor(A.kind, hit.speed);
                 hit.damage = CombatRules.healthDamage(hit.poiseDamage, hit.head);
                 this.#last.head = hit.head;
-                this.#chain = CombatRules.confirmHit(this.#chain, A.kind);
-                this.#buffer.holdForChain(this.#inputClock);
                 A.hit = true;
                 this.#hits++;
                 this.#last.hit = true;
@@ -750,15 +750,11 @@ class Fighter {
                 this.#last.impulse = hit.impulse;
                 this.#last.damage = hit.damage;
             }
-            // Once contact is impossible, an early reserved follow-up cannot
-            // become a delayed ordinary attack on a whiff.
-            if (!A.hit && A.phase >= A.clip.contact + 0.1 && this.#chain) {
-                this.#chain = '';
-                this.#buffer.endChain(this.#inputClock);
-            }
+            // Keep the first kick's early mash filter. As the leg extends,
+            // promote a still-live command even when there is no opponent.
+            if (this.#chain && A.phase >= A.clip.contact - 0.1) this.#buffer.holdForChain(this.#inputClock);
             A.phase += (CombatRules.strikeRate(A) * DT) / A.clip.durationMs;
             if (A.phase >= 1) {
-                if (!A.hit) this.#chain = '';
                 this.#action = null;
             }
         }
@@ -780,7 +776,7 @@ class Fighter {
             input.attack ?? (input.target ? { kind: 'light', target: input.target } : null),
             this.#inputClock,
         );
-        if (this.#action && this.#chain) this.#buffer.holdForChain(this.#inputClock);
+        if (this.#action && this.#chain.length > 1) this.#buffer.holdForChain(this.#inputClock);
     }
     advanceInputTime(seconds) {
         this.#inputClock += seconds;

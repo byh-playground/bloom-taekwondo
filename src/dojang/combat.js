@@ -80,8 +80,8 @@ export class CombatRules {
     static finisher(chain, letter) {
         return SEQUENCES.resolve(chain, letter);
     }
-    static confirmHit(chain, kind) {
-        return SEQUENCES.advance(chain, kind === 'light' ? '평' : '강');
+    static advanceCommand(chain, letter) {
+        return SEQUENCES.advance(chain, letter);
     }
     static cost(kind, height) {
         const lift = Math.min(1, Math.max(0, (height - 1.29) / (1.65 - 1.29)));
