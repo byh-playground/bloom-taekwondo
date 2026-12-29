@@ -280,6 +280,12 @@ class Fighter {
         this.#ROOT.y = 0;
     }
     receiveImpact(hit, knockout, force = false) {
+        // Both contacts have already been collected. Never erase a trade or stop a jump in flight.
+        if (hit.interrupt && !this.#airborne) {
+            this.#action = null;
+            this.#previousKick = null;
+            this.#combo = '';
+        }
         this.#footwork.cancel();
         this.#buffer.clear();
         if (this.#RECOVERY.mode && !knockout) return;
@@ -500,7 +506,10 @@ class Fighter {
             !this.#action && !this.#airborne && !this.#RECOVERY.mode && !input.clearAttack && !this.#landing,
             this.#stamina,
         );
-        if (burst) WANT.set(burst.x, 0, burst.z).multiplyScalar(2.35);
+        if (burst) {
+            const progress = (this.#clock - burst.start) / burst.duration;
+            WANT.set(burst.x, 0, burst.z).multiplyScalar(3.8 * Math.min(1, (1 - progress) * 1.8));
+        }
         const accelerate = (error) => {
             if (Math.abs(error) < 0.01) {
                 return error;
@@ -835,6 +844,7 @@ class Fighter {
         return hit;
     }
     queue(input) {
+        if (input.clearAttack) this.#footwork.cancel();
         if (input.clearAttack || this.#RECOVERY.mode) this.#buffer.clear();
         if (this.#RECOVERY.mode) return;
         if (input.jump) this.#jump = 0.12;
@@ -993,8 +1003,8 @@ class Fighter {
     get root() {
         return this.#ROOT;
     }
-    get completedKick() {
-        return !this.#action ? this.#last : null;
+    get visibleKick() {
+        return this.#action && this.#action.phase >= 0.34 ? this.#last : null;
     }
     get visibleWindup() {
         return this.#action && this.#action.phase >= 0.19 && this.#action.phase < 0.36;
@@ -1130,7 +1140,7 @@ export class Dojang {
         const distance = difference.length();
         const direction = difference.normalize();
         if (this.#rival.adapt)
-            this.#tactics.observe(this.#elapsed, this.#fighter.root, direction, this.#fighter.completedKick);
+            this.#tactics.observe(this.#elapsed, this.#fighter.root, direction, this.#fighter.visibleKick);
         const style = this.#tactics.plan(this.#rival);
         let speed = distance > style.range ? style.approach : distance < 0.82 ? -0.5 : 0;
         if (style.retreat && this.#nextAttack - this.#elapsed > 0.48) speed = distance < style.retreat ? -0.6 : 0;
@@ -1230,8 +1240,14 @@ export class Dojang {
                     if (this.#ending >= MATCH.koSeconds) this.#result();
                     continue;
                 }
-                if (playerHit) this.#fighter.announceCounter(opponentHit ? '맞받기' : redOpening);
-                if (opponentHit) this.#opponent.announceCounter(playerHit ? '맞받기' : blueOpening);
+                if (playerHit) {
+                    playerHit.interrupt = !opponentHit && redOpening === '선제';
+                    this.#fighter.announceCounter(opponentHit ? '맞받기' : redOpening);
+                }
+                if (opponentHit) {
+                    opponentHit.interrupt = !playerHit && blueOpening === '선제';
+                    this.#opponent.announceCounter(playerHit ? '맞받기' : blueOpening);
+                }
                 // Both contacts resolve from the same physics step before evaluating KO.
                 if (playerHit && !this.#opponent.recovering)
                     this.#opponentHealth = Math.max(0, this.#opponentHealth - playerHit.damage);

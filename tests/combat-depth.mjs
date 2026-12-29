@@ -97,5 +97,47 @@ assert.ok(ai.plan(style).evade);
 assert.equal(ai.plan({ adapt: false }).evade, undefined);
 for (let i = 4; i < 10; i++) ai.observe(i * 0.7, { x: i, z: 0 }, { x: 1, z: 0 }, null);
 assert.equal(ai.plan(style).press, 1);
-assert.equal(ai.plan(style).evade, undefined);
+assert.equal(ai.plan(style).evade, 1);
+for (let i = 0; i < 3; i++) ai.observe(8 + i, { x: 10, z: 0 }, { x: 1, z: 0 }, { id: 5 + i, kind: 'light' });
+assert.equal(ai.plan(style).evade, 0.8);
+const rival = new Dojang({ mode: 'match', tourStage: 3 });
+try {
+    for (let i = 0; i < 420; i++)
+        rival.advance({
+            dt: 1 / 120,
+            x: 0,
+            z: 0,
+            attack: i % 9 === 0 ? { kind: 'light', target: { x: -1.5, y: 1.27, z: 0 } } : null,
+        });
+    const checkpoint = rival.checkpoint();
+    const size = new DataView(checkpoint.buffer, checkpoint.byteOffset).getUint32(0, true);
+    const { tactics } = JSON.parse(new TextDecoder().decode(checkpoint.subarray(4, 4 + size)));
+    assert.ok(tactics.kicks.length >= 3 && tactics.kicks.length <= 5);
+    assert.ok(tactics.kicks.every((kind) => kind === 'light'));
+} finally {
+    rival.free();
+}
+
+const clash = new Dojang({ mode: 'online' });
+try {
+    let f = clash.snapshot();
+    for (let i = 0; i < 100; i++) {
+        f = clash.advance({
+            dt: 1 / 120,
+            x: 0,
+            z: 0,
+            attack: i === 0 ? { kind: 'light', target: { x: f.bag.x - 0.14, y: 1.29, z: 0 } } : null,
+            remote: {
+                x: 0,
+                z: 0,
+                attack: i === 34 ? { kind: 'heavy', target: { x: f.opponent.bag.x + 0.14, y: 1.29, z: 0 } } : null,
+            },
+        });
+    }
+    assert.equal(f.last.counter, '선제');
+    assert.equal(f.opponent.hits, 0);
+    assert.equal(f.match.playerHealth, 100);
+} finally {
+    clash.free();
+}
 console.log('Combat depth: footwork, rollback, kick roles, counter windows, spacing and rival memory passed.');
