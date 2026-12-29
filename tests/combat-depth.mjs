@@ -111,6 +111,11 @@ function dashTravel(direction, lead, gap = 6, tap = 10, idle = 60) {
                             : 0;
             frame = game.advance({ dt: 1 / 120, x, z: 0 });
             assert.ok(!frame.recovery && !frame.opponent.recovery, 'Dash should not knock either athlete down');
+            if (i >= 35) {
+                const hip = frame.parts[0][0],
+                    chest = frame.parts[1][0];
+                assert.ok(chest.y - hip.y > 0.12, 'Keep the torso above the hips while braking');
+            }
             if (i === 35) travel = (frame.root[0] - start) * direction;
         }
         assert.equal(frame.stepId, 1);

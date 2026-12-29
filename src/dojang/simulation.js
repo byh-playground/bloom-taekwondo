@@ -84,6 +84,12 @@ const STRIKE_RIG = Object.freeze({
     legs: PhysicalRig.motorProfile(43, 96, 0.6, 0.65, 12),
     core: PhysicalRig.motorProfile(35, 76, 0.42, 0.4, 6),
 });
+const DASH_RIG = Object.freeze({
+    ...ACTIVE_RIG,
+    core: PhysicalRig.motorProfile(42, 98, 0.48, 0.55, 6),
+    neck: PhysicalRig.motorProfile(30, 80, 0.38, 0.45, 3),
+    arm: PhysicalRig.motorProfile(22, 55, 0.28, 0.29, 2),
+});
 const TURN_RIG = Object.freeze({
     ...STRIKE_RIG,
     neck: PhysicalRig.motorProfile(30, 95, 0.35, 0.52, 4),
@@ -620,6 +626,7 @@ class Fighter {
             channels[4] += 0.11 * weight;
             channels[9] += 0.09 * weight;
         }
+        if (burst) channels[3] += ((burst.back ? 0.12 : -0.24) * dashSpeed) / COMBAT.dashSpeed;
         channels[3] += LEAN * 0.1 * (1 - BLEND);
         channels[4] += SIDE * STEPS[0][6] * (1 - BLEND);
         channels[3] += this.#RECOVERY.lean;
@@ -739,7 +746,13 @@ class Fighter {
             PARTS,
             Fighter.#limit(CONTROL([this.#lateral, this.#rate])[0], -10, 10),
             AXIS,
-            turn ? TURN_RIG : this.#action || this.#landing > 0 ? STRIKE_RIG : ACTIVE_RIG,
+            turn
+                ? TURN_RIG
+                : this.#action || this.#landing > 0
+                  ? STRIKE_RIG
+                  : this.#footwork.bracing(this.#clock)
+                    ? DASH_RIG
+                    : ACTIVE_RIG,
         );
         // Pose motors articulate limbs without creating a net horizontal
         // force. Grounded gait supplies a bounded traction impulse.
