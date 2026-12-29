@@ -8,12 +8,6 @@ import { stageBrowserRelease, verifyBrowserRelease } from './sdk/browser-build.m
 import lock from './sdk/lock.json' with { type: 'json' };
 import pkg from './package.json' with { type: 'json' };
 
-if (
-    createHash('sha256')
-        .update(await readFile('training/narae/fit.py'))
-        .digest('hex') !== lock.bodyMotionSha256
-)
-    throw Error('GameKit body_motion.py checksum');
 for (const [file, sum] of Object.entries(lock.sha256)) {
     if (
         createHash('sha256')

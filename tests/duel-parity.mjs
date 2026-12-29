@@ -10,7 +10,14 @@ const sha = process.argv[2],
 if (!/^[0-9a-f]{40}$/.test(sha)) throw Error('Expected exact previously checked-out commit');
 const files = [];
 try {
-    for (const name of ['rig', 'taekwondo', 'dojang/combat', 'dojang/recovery', 'dojang/simulation']) {
+    for (const name of [
+        'rig',
+        'taekwondo',
+        'dojang/combat',
+        'dojang/recovery',
+        'dojang/advanced-motion',
+        'dojang/simulation',
+    ]) {
         const source = execFileSync('git', ['show', sha + ':src/' + name + '.js'], { encoding: 'utf8' });
         const segments = name.split('/');
         const path = 'src/' + (segments.length > 1 ? segments[0] + '/' : '') + '.comparison-' + segments.at(-1) + '.js';
@@ -19,6 +26,7 @@ try {
             path,
             source
                 .replaceAll("'./combat.js'", "'./.comparison-combat.js'")
+                .replaceAll("'./advanced-motion.js'", "'./.comparison-advanced-motion.js'")
                 .replaceAll("'./recovery.js'", "'./.comparison-recovery.js'")
                 .replaceAll("'../rig.js'", "'../.comparison-rig.js'")
                 .replaceAll("'../taekwondo.js'", "'../.comparison-taekwondo.js'")

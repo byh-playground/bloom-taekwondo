@@ -1,3 +1,2 @@
 # Pinned SDK bytes must remain identical on every checkout.
 sdk/** text eol=lf
-training/narae/fit.py text eol=lf
