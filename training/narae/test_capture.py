@@ -9,7 +9,7 @@ import numpy as np
 import torch
 
 from capture import KickCapture
-from fit import BODY, MP, BodyMotion
+from gamekit import BODY, MP, BodyMotion
 from test_retarget import sample
 
 
