@@ -201,8 +201,23 @@ for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0
         game.free();
     }
 }
-const sequences = ['평강', '평강강', '평평강', '평평강강', '평평평강강', '강평강평', '강강', '평평평평'];
-for (const chain of sequences) {
+const sequences = [
+    '평강',
+    '평강강',
+    '평평강',
+    '평평강 강',
+    '평평평 강강',
+    '강평강 평',
+    '강강',
+    '평평평 평',
+    '평강강 평',
+    '평강강 강강평',
+];
+for (const exchange of sequences) {
+    // Spaces mark expected command boundaries, without an idle gap.
+    const groups = exchange.split(' ');
+    const chain = groups.join('');
+    const prefixes = groups.flatMap((group) => Array.from(group, (_, i) => group.slice(0, i + 1)));
     const game = new Dojang();
     try {
         const seen = [];
@@ -219,11 +234,16 @@ for (const chain of sequences) {
                 };
             }
             f = step(game, attack);
-            if (f.last && f.last.id > seen.length) seen.push(f.last.kind === 'light' ? '평' : '강');
+            if (f.last && f.last.id > seen.length) {
+                seen.push(f.last.kind === 'light' ? '평' : '강');
+                const command = prefixes[seen.length - 1];
+                assert.equal(f.combo, command, chain);
+                assert.equal(f.last.technique, FINISHERS[command]?.id ?? null, chain);
+            }
             if (seen.length === chain.length && !f.phase) break;
         }
         assert.equal(seen.join(''), chain);
-        assert.equal(f.combo, chain);
+        assert.equal(f.combo, groups.at(-1));
         assert.ok(f.hits <= chain.length);
         console.log('sequence', chain, 'contacts', f.hits, 'target poise', f.targetPoise.value);
     } finally {
@@ -297,7 +317,7 @@ function verifyCommand(sequence, expected, miss) {
         assert.equal(f.last.id, sequence.length);
         assert.equal(f.last.technique, expected.id, sequence);
         assert.equal(f.combo, sequence);
-        assert.equal(f.chain, sequence.slice(-2));
+        assert.equal(f.chain, sequence.length === 3 ? '' : sequence);
         if (!miss) {
             assert.equal(f.hits, sequence.length, sequence);
             assert.ok(f.last.impulse > 0);
@@ -345,6 +365,17 @@ for (const mode of ['practice', 'match', 'online']) {
             if (f.last?.id === 3) break;
         }
         assert.equal(f.last?.technique, 'tornado', mode);
+        assert.equal(f.chain, '');
+        assert.equal(f.combo, '평강강');
+        if (mode !== 'match') {
+            while (f.phase && f.phase < 0.85) f = step(game);
+            f = step(game, { kind: 'light', target: { x: -3, y: 1.29, z: 0 } });
+            for (let i = 0; i < 60 && f.last.id === 3; i++) f = step(game);
+            assert.equal(f.last.id, 4);
+            assert.equal(f.last.technique, null);
+            assert.equal(f.combo, '평');
+            assert.equal(f.chain, '평');
+        }
         assert.equal(f.hits, 0);
         if (mode !== 'practice') assert.equal(f.match.opponentHealth, 100);
     } finally {

@@ -24,7 +24,7 @@ export class DojangHud {
                 { id: 'light', key: '평' },
                 { id: 'heavy', key: '강' },
             ],
-            emptyText: '첫 발을 차면 다음 기술이 보여요',
+            emptyText: '평타나 강타로 새 연계를 시작하세요',
             pendingText: '입력 대기',
             describeContext: (chain) => (chain ? chain + ' → 평/강' : '커맨드 연계'),
             describe: (chain, _id, key) => CombatRules.finisher(chain, key)?.label ?? '연계 준비',

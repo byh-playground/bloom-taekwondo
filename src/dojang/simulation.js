@@ -318,7 +318,7 @@ class Fighter {
     }
     #begin({ target: point, kind }) {
         const profile = ATTACKS[kind];
-        const linked = this.#clock <= this.#comboUntil && this.#previousKick;
+        const linked = this.#chain.length > 0 && this.#clock <= this.#comboUntil && this.#previousKick;
         const letter = kind === 'heavy' ? '강' : '평';
         if (!linked) this.#chain = '';
         const finisher = CombatRules.finisher(this.#chain, letter);
@@ -380,7 +380,7 @@ class Fighter {
         this.#chain = CombatRules.advanceCommand(this.#chain, letter);
         this.#combo = (this.#combo + letter).slice(-10);
         this.#comboUntil = this.#clock + (timing?.duration ?? CHOICE.clip.durationMs / profile.rate) + COMBO_WINDOW;
-        this.#previousKick = CHOICE;
+        this.#previousKick = this.#chain ? CHOICE : null;
         this.#last = {
             kind,
             id: this.#seq,

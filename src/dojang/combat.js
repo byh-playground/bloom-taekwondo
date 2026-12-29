@@ -81,6 +81,9 @@ export class CombatRules {
         return SEQUENCES.resolve(chain, letter);
     }
     static advanceCommand(chain, letter) {
+        // A completed three-key move consumes all its keys. Two-key moves
+        // can still grow into a longer command on the next attack.
+        if (chain.length === 2 && Object.hasOwn(FINISHERS, chain + letter)) return '';
         return SEQUENCES.advance(chain, letter);
     }
     static cost(kind, height) {
