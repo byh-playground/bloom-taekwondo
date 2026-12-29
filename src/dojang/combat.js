@@ -91,7 +91,27 @@ export class CombatRules {
         return head ? Math.round(base * HEAD_MULTIPLIER) : base;
     }
 
+    static timeToContact(clip, profile, phase, flight) {
+        if (!flight) return Math.max(0, ((clip.contact - phase) * clip.durationMs) / profile.rate);
+        const { launch, preparation, toStrike } = flight;
+        const windup = preparation * Math.max(0, 1 - phase / launch);
+        return windup + toStrike * Math.max(0, (clip.contact - Math.max(phase, launch)) / (clip.contact - launch));
+    }
+
     static strikeRate(action) {
+        if (action.flight) {
+            const { launch, preparation, toStrike, toLand, recovery } = action.flight;
+            const { phase, clip } = action;
+            const rate =
+                phase < launch
+                    ? launch / preparation
+                    : phase < clip.contact
+                      ? (clip.contact - launch) / toStrike
+                      : phase < 0.86
+                        ? (0.86 - clip.contact) / toLand
+                        : 0.14 / recovery;
+            return rate * clip.durationMs;
+        }
         return action.phase > action.clip.contact + 0.12 ? action.profile.recoveryRate : action.profile.rate;
     }
 

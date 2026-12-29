@@ -8,7 +8,7 @@ import {
     CombatRules,
     POISE_MAX,
 } from '../src/dojang/combat.js';
-import { READY } from '../src/rig.js';
+import { READY, HZ } from '../src/rig.js';
 import { InputTiming } from '../src/dojang/input-timing.js';
 import { Dojang } from '../src/dojang/simulation.js';
 await READY;
@@ -266,7 +266,12 @@ for (const [sequence, expected] of [...Object.entries(FINISHERS), ['평평강', 
     try {
         let f,
             sent = 0,
-            air = 0;
+            air = 0,
+            start,
+            takeoff,
+            hit,
+            landing;
+        const heights = [];
         for (let i = 0; i < 420; i++) {
             let attack = null;
             if (sent < sequence.length && (!f || (f.last?.id === sent && (!f.phase || f.phase >= 0.85)))) {
@@ -278,6 +283,13 @@ for (const [sequence, expected] of [...Object.entries(FINISHERS), ['평평강', 
             }
             f = game.advance({ dt: 1 / 120, x: 0, z: 0, attack });
             if (f.last?.id === sequence.length) {
+                start ??= i;
+                if (f.airborne) {
+                    takeoff ??= i;
+                    // Same 15-body mass distribution as PhysicalRig, not just pelvis height.
+                    heights.push(f.parts.reduce((total, [p], index) => total + p.y * (index < 2 ? 8 : 2), 0) / 42);
+                } else if (takeoff !== undefined) landing ??= i;
+                if (f.last.hit) hit ??= i;
                 if (Math.min(f.parts[5][0].y, f.parts[8][0].y) > 0.15) air++;
                 if (!f.phase) break;
             }
@@ -287,7 +299,19 @@ for (const [sequence, expected] of [...Object.entries(FINISHERS), ['평평강', 
         if (expected) {
             assert.equal(f.hits, sequence.length, sequence);
             assert.ok(f.last.impulse > 0);
-            if (expected.id === 'tornado' || expected.id === 'narae') {
+            if (['tornado', 'hook', 'narae'].includes(expected.id)) {
+                const peak = heights.indexOf(Math.max(...heights));
+                const acceleration = (heights[3] + heights[23] - 2 * heights[13]) * (HZ / 10) ** 2;
+                assert.ok(Math.abs(acceleration + 9.81) < 2, sequence + ' must follow gravity before impact');
+                assert.ok(
+                    takeoff - start >= 0.18 * HZ && landing - takeoff > 0.4 * HZ,
+                    sequence + ' must show windup and flight',
+                );
+                assert.ok(
+                    Math.abs(hit - takeoff - peak) < 0.11 * HZ && landing - hit > 0.08 * HZ,
+                    sequence + ' must strike near apex',
+                );
+                assert.ok(heights[peak] - heights[0] > 0.18, sequence + ' must leave the floor');
                 assert.ok(air > 5);
                 assert.equal(f.airCount, 1);
             }

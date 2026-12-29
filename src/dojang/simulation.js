@@ -1,4 +1,4 @@
-import { orbit, chamber, takeoff, shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
+import { flight, orbit, chamber, takeoff, shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
 import { RechargingPool } from '../../sdk/behavior.js';
 import { STAMINA, ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, CombatRules } from './combat.js';
 import { Recovery } from './recovery.js';
@@ -315,6 +315,7 @@ class Fighter {
         const letter = kind === 'heavy' ? '강' : '평';
         if (!linked || !this.#last?.hit) this.#chain = '';
         const finisher = CombatRules.finisher(this.#chain, letter);
+        const timing = flight(finisher?.id, GRAVITY);
         if (!linked) this.#combo = '';
         this.#yaw = Math.atan2(this.#ROOT.z - point.z, point.x - this.#ROOT.x);
         const LOAD = Fighter.#limit(
@@ -327,7 +328,7 @@ class Fighter {
         const OPTIONS = [];
         for (const SIDE of [1, -1]) {
             for (const [I, C] of CLIPS.entries()) {
-                const Q = this.#aim(point, SIDE, I, (C.durationMs * C.contact) / profile.rate);
+                const Q = this.#aim(point, SIDE, I, CombatRules.timeToContact(C, profile, 0, timing));
                 const M = LMM.project([...Q, SIDE === 1 ? 1 - LOAD : LOAD, this.#lateral * SIDE, this.#rate * SIDE]);
                 const variety = linked
                     ? (SIDE !== this.#previousKick.side ? 0.045 : 0) +
@@ -360,6 +361,7 @@ class Fighter {
             technique: finisher?.id ?? null,
             profile,
             duration: motion.durationMs,
+            flight: timing,
             ...CHOICE,
             phase: 0,
             hit: false,
@@ -368,7 +370,7 @@ class Fighter {
             air: this.#ROOT.y > 0.01,
         };
         this.#combo = (this.#combo + (kind === 'light' ? '평' : '강')).slice(-10);
-        this.#comboUntil = this.#clock + CHOICE.clip.durationMs / profile.rate + COMBO_WINDOW;
+        this.#comboUntil = this.#clock + (timing?.duration ?? CHOICE.clip.durationMs / profile.rate) + COMBO_WINDOW;
         this.#previousKick = CHOICE;
         this.#last = {
             kind,
@@ -416,7 +418,7 @@ class Fighter {
         }
         const RUN = Math.min(1, Math.hypot(this.#VELOCITY.x, this.#VELOCITY.z) / MOVE_SPEED);
         const SUPPORT = Fighter.#limit(this.#lateral * 10, -1, 1);
-        const hop = takeoff(this.#action, GRAVITY, this.#ROOT);
+        const hop = takeoff(this.#action);
         const LAUNCH =
             (this.#jump > 0 ||
                 (hop > 0 && [5, 8].some((i) => this.#FLOOR.contactCollider(this.#BODIES[i].collider(0), 0.035)))) &&
@@ -427,7 +429,11 @@ class Fighter {
             this.#VELOCITY.y = this.#jump > 0 ? Fighter.#limit(DRIVE([0, 0, 1, RUN, SUPPORT])[1], 4, 5.3) : hop;
             if (this.#action) this.#action.air = true;
             this.#airborne = true;
-            for (const B of this.#BODIES) B.applyImpulse(new Vector3(0, this.#VELOCITY.y * B.mass(), 0), true);
+            // Set the launch speed of the whole body even when the wind-up is descending.
+            const delta =
+                this.#VELOCITY.y -
+                (this.#jump > 0 ? 0 : this.#BODIES.reduce((sum, b) => sum + b.mass() * b.linvel().y, 0) / this.#MASS);
+            for (const B of this.#BODIES) B.applyImpulse(new Vector3(0, delta * B.mass(), 0), true);
             this.#landing = 0;
             this.#jump = 0;
             this.#airCount++;
@@ -483,7 +489,7 @@ class Fighter {
             const A = this.#action;
             A.air ||= this.#ROOT.y > 0.01;
             this.#last.air = A.air;
-            const T = Math.max(0, ((A.clip.contact - A.phase) * A.clip.durationMs) / A.profile.rate);
+            const T = CombatRules.timeToContact(A.clip, A.profile, A.phase, A.flight);
             const Q = this.#aim(A.point, SIDE, A.index, T);
             A.state = LMM.advance(A.state, Q);
             channels = LMM.sample(A.state);
