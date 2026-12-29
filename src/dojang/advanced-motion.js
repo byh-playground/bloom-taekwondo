@@ -6,17 +6,37 @@ import { HEIGHT } from '../rig.js';
 const { smoothstep: ease, lerp: mix, clamp } = MathUtils;
 const tracks = new Map(Object.entries(KICK_CURVES).map(([id, rows]) => [id, new MotionTrack(rows)]));
 const spin = new Set(['tornado', 'hook']);
-const airborne = new Set(['narae', 'tornado']);
+const jumpingThrust = new Set(['narae', 'tornado']);
+
+// Launch is clip phase, preparation and recovery are seconds, rise is in metres.
+const jumps = {
+    tornado: { launch: 0.23, preparation: 0.31, rise: 0.37, recovery: 0.21 },
+    hook: { launch: 0.26, preparation: 0.32, rise: 0.26, recovery: 0.22 },
+    narae: { launch: 0.18, preparation: 0.21, rise: 0.32, recovery: 0.18 },
+};
 
 class KickMotion {
-    // A single take-off from the mat, timed to reach the captured hip rise before contact.
-    static takeoff(a, gravity, root) {
-        if (!a || a.air || !airborne.has(a.technique) || a.phase < 0.1 || a.phase >= 0.24) return 0;
-        const rise = tracks.get(a.technique).sample(0.375, 0.5).rise;
-        const range = Math.hypot(a.point.x - root.x, a.point.z - root.z);
-        const forward = ease(range, 0.85, 1);
-        const high = ease(a.point.y, 1.05, 1.65);
-        return Math.sqrt(2 * gravity * (rise + 0.12)) * (1 - forward * (0.48 - 0.18 * high));
+    static flight(id, gravity) {
+        const beat = jumps[id];
+        if (!beat) return null;
+        const { launch, preparation, rise, recovery } = beat;
+        const speed = Math.sqrt(2 * gravity * rise);
+        const seconds = (2 * speed) / gravity;
+        // Aim slightly past the apex. Collision and landing are still physical events.
+        return {
+            launch,
+            preparation,
+            speed,
+            toStrike: seconds * 0.62,
+            toLand: seconds * 0.38,
+            recovery,
+            duration: preparation + seconds + recovery,
+        };
+    }
+
+    static takeoff(a) {
+        if (!a?.flight || a.air || a.phase < a.flight.launch || a.phase >= a.flight.launch + 0.1) return 0;
+        return a.flight.speed;
     }
 
     // The same phase drives the policy, contact gate, and captured performance.
@@ -103,7 +123,7 @@ class KickMotion {
     static shapeAnkle(a, ankle, attack, m) {
         const { id, u, blend, range, high } = m;
         if (!attack) {
-            if (airborne.has(id)) {
+            if (jumpingThrust.has(id) && a.air) {
                 const lift = clamp(m.lift - 0.13, 0, 1) * blend;
                 ankle.y += lift * 0.86;
                 ankle.x = mix(ankle.x, m.sx, Math.min(1, lift * 1.65));
@@ -134,9 +154,9 @@ class KickMotion {
             ankle.x += 0.45 * fall;
             ankle.y -= (0.15 + 0.46 * clamp((1.29 - m.targetY) / 0.29, 0, 1)) * fall;
         }
-        if (airborne.has(id)) {
+        if (jumpingThrust.has(id)) {
             const thrust = MotionTrack.weight(u, 0.57, 0.89, 1.03, 1.25);
-            ankle.x += 0.12 * thrust - 0.13 * (ease(u, 0.45, 0.67) - ease(u, 0.68, 0.92));
+            ankle.x += (id === 'narae' ? 0.29 : 0.12) * thrust - 0.13 * (ease(u, 0.45, 0.67) - ease(u, 0.68, 0.92));
             ankle.y = mix(ankle.y + 0.1 * thrust, clamp(m.targetY - 0.05, 0.35, 1.92), 0.82 * thrust);
             ankle.z *= 1 - 0.83 * thrust;
         }
@@ -162,4 +182,4 @@ class KickMotion {
         );
     }
 }
-export const { orbit, chamber, takeoff, shapeChannels, shapeAnkle, shapePose } = KickMotion;
+export const { flight, orbit, chamber, takeoff, shapeChannels, shapeAnkle, shapePose } = KickMotion;
