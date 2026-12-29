@@ -47,7 +47,7 @@ try {
     }
     brain.gain = winner;
     save();
-    for (const name of ['combat', 'dojang', 'footwork.bench', 'reaction.bench', 'recovery.bench'])
+    for (const name of ['combat', 'dojang', 'footwork.bench', 'reaction.bench', 'recovery.bench', 'targets'])
         console.log(String(run('tests/' + name + '.mjs', [], undefined, dir)));
     renameSync(asset, 'src/controller.json');
 } finally {

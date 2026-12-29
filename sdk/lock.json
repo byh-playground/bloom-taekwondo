@@ -1,12 +1,12 @@
 {
     "repository": "byh-playground/bloom-gamekit",
-    "version": "0.83.0",
-    "source": "53586c26bd15e20b2ddd3d9ad69d3b53dedd3256",
-    "dist": "201eae416e9f70772bd34c5c455cf1fbdabe7844",
+    "version": "0.84.0",
+    "source": "32cf3e2e2cbc08c7c65c34f94e07269a0aa2625c",
+    "dist": "142a1772d0d1edc73c80ceb426b7f11bba12de23",
     "sha256": {
-        "motion-training.js": "8ef40142e61e822c5763727567585aca5d2a6c2862088b5f219563d2f0527acb",
+        "motion-training.js": "c09a75a8d5136f492378ff134bf0a21a91581011660da48ba309b9839d57cdcc",
         "kinematics.js": "df75cae52017cc183a38c9fafaaf11b407fc60e09c80652d59ae9ae82d7fd3bd",
-        "motion-matching.js": "49ceec419177729931b46841d45c0eae2eb2936e014b13e6e1615be76a07569b",
+        "motion-matching.js": "e3d71b8e2a9c4a8fe7b802f064c0aaad3d3fdd23c43c09b68e70ca3e22a8a524",
         "motion_trainer.py": "7b549594a0920bcf56da7e7f3ca9a35e7c7ac388b2f3b4b37ec4ca059951f666",
         "browser-loader.js": "fa121a276a8804d54c6995df0fd156051403b77597d94b89963d1968caaf1e44",
         "browser-build.mjs": "75563a89b3393da6a7df7aac6b8c828b48949695aff84821523a246a5ae3ed7a",
@@ -15,7 +15,7 @@
         "transport.js": "156ff606bedea36ea98607f12fc611438aa652699b144b0720bd49b97dab635d",
         "interpolation.js": "23c5b6acf57e759447f8c68360a1e20ec6d082545860bd79fa5b5154b0db1618",
         "deterministic.js": "a71297486a84dd489be59dd7ad532831bb9f55c902e0a384b694ff237fb48df6",
-        "rollback.js": "02f3d8879a20af64f6767ced8ce300ca84242a8485acbf6cb587cbd18b525025",
+        "rollback.js": "ed654b2a952151cf652b095dd3a0c5454e0f98a369eaf8ec65ced62836f3cdd8",
         "simulation-host.js": "0dd91924995e4b06bf97b477215c94ca06e2960ddf126c86c39a7e802e2655fe",
         "simulation-host-worker.js": "c8f7a940bf2bedccb46ede1908ab139cdd24a0b87b0c256ea9896a7f10ba7739",
         "input.js": "379cfeb9da8d88566781a152de4eef4fa57ac5d92883fe766a2d09cc85ae352a",
@@ -28,5 +28,6 @@
         "camera-feel.js": "cd4333d266bda159d7f91461f6cb848fc24ec7f2072226140e39f6903092708b"
     },
     "trainerSource": "8c3f14210b0dc86134c4af61e304f4a4800a7421",
-    "tag": "v0.83.0"
+    "tag": "v0.84.0",
+    "bodyMotionSha256": "418107732133cbe9ac577cd77202f77b6d707f656d6b6febc9fbff847703551b"
 }

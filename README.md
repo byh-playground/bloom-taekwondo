@@ -61,15 +61,15 @@ Node 24에서 npm ci 후 npm run build를 실행한다. 앱 아이콘과 공유 
 
 ## 나래차기 영상에서 학습 후보 만들기
 
-[Colab 나래차기 추출실](https://colab.research.google.com/github/byh-playground/bloom-taekwondo/blob/main/training/narae/narae.ipynb)에서 사용 권한이 있는 영상과 [공식 SMPL-X](https://smpl-x.is.tue.mpg.de/)의 중립 모델 파일 `SMPLX_NEUTRAL.npz`를 선택한다. 프레임마다 전신과 두 발이 보이는 한 사람의 고정 카메라 영상이 적합하다. 노트북에 파일을 올리거나 선택한 Google Drive 경로에서 불러올 수 있다. [모델 이용 조건](https://smpl-x.is.tue.mpg.de/modellicense.html)을 확인한다. 상업적 학습에는 별도 권한이 필요하다.
+[Colab 나래차기 추출실](https://colab.research.google.com/github/byh-playground/bloom-taekwondo/blob/main/training/narae/narae.ipynb)에서 사용 권한이 있는 영상을 선택한다. 기본 자체 골격은 영상만 받는다. 선택형 GNM은 gnm_body.npz, SMPL-X는 사용 허가를 받은 SMPLX_NEUTRAL.npz가 필요하다. [여섯 동작 학습과 물리 재생 비교](docs/motion.md)에서 재현 절차를 확인할 수 있다.
 
 시작 시각과 길이를 초 단위로 정하고 두 번째로 차는 발을 선수 기준으로 고른다. 3단계를 실행하고 발끝 표시와 양발 교차, 골반의 도약, 착지를 확인한다. 마무리 발의 최고점과 실제 접촉 시점이 다르면 비교 영상에 표시된 프레임 번호를 `impact_frame`에 넣어 3단계를 다시 실행한다.
 
 - `comparison.mp4`와 `comparison.html`은 원본 구간과 추정된 골격을 동시에 보여 준다. 영상이 담긴 파일이므로 공유할 때 주의한다. HTML은 압축을 풀고 열면 프레임 이동과 배속 변경이 가능하다.
-- `motion.npz`는 초 단위 시간축, 원본 관측점과 신뢰도, SMPL-X의 전역 방향과 몸 자세 회전벡터, 이동량, 22개 관절과 재투영 위치를 담는다. 고정 카메라와 일정한 골반 깊이를 가정한다. 모델 가중치와 메시를 내보내지 않는다.
+- `motion.npz`는 초 단위 시간축, 원본 관측점과 신뢰도, 피팅한 골격의 전역 방향과 몸 자세 회전벡터, 이동량, 22개 관절과 재투영 위치를 담는다. 고정 카메라와 일정한 골반 깊이를 가정한다. 모델 가중치와 메시를 내보내지 않는다.
 - `narae.clip.json`은 GameKit 전신 학습용 후보 한 개다. 101개 자세마다 강체 15개의 중심 좌표와 회전 사원수(xyzw)를 기록한다. 왼발 마무리는 오른발 기준으로 반사한다. `review.json`에 발 높이, 도약 추정, 재투영 오차, 경고와 사용 커밋을 남긴다.
 
-MediaPipe Pose Landmarker의 관측값에 SMPL-X 중립 체형의 관절 구조를 맞춘다. 체형과 얼굴, 손가락, 표면 메시는 최적화하지 않는다. 영상 한 편의 추정 결과는 실측값이 아니다. 기존 학습기의 목표 매칭용 표본 생성, 모델 학습 및 게임 등록은 자동 실행되지 않는다.
+어깨·골반·다리 등 필수 관절을 검사하고 팔꿈치·손목이 가려진 구간은 해당 관측을 제외한다. GNM은 체형과 자세를 함께 피팅한다. 단안 추정 결과는 검토한 뒤 별도로 학습한다.
 
 ## 모델 재생성
 
@@ -81,7 +81,7 @@ PC 자원을 쓰지 않으려면 Colab의 호스팅 런타임에서 **런타임 
 
 로컬에서 실행하려면 Python 3.12에 python -m pip install numpy==2.3.5로 의존성을 설치한다. npm run train을 실행한 후 npm run build로 새 모델을 반영한다. PYTHON 환경변수로 인터프리터를 지정할 수 있다.
 
-- [공통 학습기](https://github.com/byh-playground/bloom-gamekit/pull/420)와 [GameKit 배포본](https://github.com/byh-playground/bloom-gamekit/tree/v0.83.0)을 sdk에 고정했다. 실제 발행된 태그는 v0.83.0이다. 빌드에서 파일 해시를 검사한다.
+- [공통 학습기](https://github.com/byh-playground/bloom-gamekit/pull/428)와 [GameKit 배포본](https://github.com/byh-playground/bloom-gamekit/tree/v0.84.0)을 sdk에 고정했다. 실제 발행된 태그는 v0.84.0이다. 빌드에서 파일 해시를 검사한다.
 - [학습 진입점](training/all.mjs)이 기존 가중치 없이 시범·연습용 src/controller.json을 생성한다. 몸 전체의 자세 모델, 연속 목표 매칭, 보행·점프·착지, 발 고정과 전환, 피격·기상·재접근, 타격 오차 보정을 학습한다. 별도 후보 디렉터리에서 물리 검사를 통과한 모델만 교체한다.
 - 시범은 15개 강체를 직접 구동한다. 자유 연습은 같은 자세 모델로 상체 회전을 보완하고 연속 목표용 잠재 모델로 기술과 발을 고른다. 태권도 표본과 보상, IK, 물리 및 상태 전환 조건은 게임이 소유한다. GameKit SimulationHost가 동일한 권위 런타임을 Worker(SAB → Transferable)로 실행한다. inline 환경 폴백은 진단에 기록한다. 창에는 입력·카메라·렌더·HUD·WebRTC 연결만 둔다.
 - [비교 기록](BENCHMARK.md)
