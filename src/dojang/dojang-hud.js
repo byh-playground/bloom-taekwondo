@@ -1,4 +1,4 @@
-import { FINISHERS, STAMINA_MAX } from './combat.js';
+import { CombatRules, FINISHERS, STAMINA_MAX } from './combat.js';
 
 // DOM presentation owner. All rendering/labels are read-only views of game
 // authority; this class never decides a hit, movement, pause or result.
@@ -7,7 +7,7 @@ export class DojangHud {
     #canvas;
     #result;
     #actionLabel;
-    #guide;
+    #lastChain;
     #announced = 0;
     #until = 0;
     constructor(canvas, element) {
@@ -15,14 +15,15 @@ export class DojangHud {
         this.#id = element;
         this.#result = element('result');
         this.#actionLabel = element('action-label');
-        this.#guide = Object.entries(FINISHERS).map(([sequence, technique]) => {
+        element('open-guide').onclick = () => element('pause').click();
+        // Build the full reference and next-input options from the same combat rules.
+        for (const [sequence, technique] of Object.entries(FINISHERS)) {
             const row = document.createElement('div');
             const keys = document.createElement('b');
             keys.textContent = sequence;
             row.append(keys, technique.label);
-            element('chain-guide').append(row);
-            return { sequence, id: technique.id, row };
-        });
+            element('move-list').append(row);
+        }
     }
     action(label, combo = '', kind = '') {
         if (this.#actionLabel.textContent !== label) this.#actionLabel.textContent = label;
@@ -120,14 +121,23 @@ export class DojangHud {
         track.firstElementChild.style.transform = 'scaleX(' + value / STAMINA_MAX + ')';
         bar.lastElementChild.textContent = value;
     }
-    #updateGuide(chain, technique) {
-        const next = this.#guide.find((item) => chain?.length === 2 && item.sequence.startsWith(chain));
-        const hint = next ? chain + ' → ' + next.sequence.at(-1) : chain ? chain + ' → ?' : '두 발 적중';
-        const caption = this.#id('chain-hint');
-        if (caption.textContent !== hint) caption.textContent = hint;
-        for (const item of this.#guide) {
-            const state = technique === item.id ? 'done' : chain && item.sequence.startsWith(chain) ? 'ready' : '';
-            if (item.row.className !== state) item.row.className = state;
+    #updateGuide(chain = '') {
+        if (this.#lastChain === chain) return;
+        this.#lastChain = chain;
+        const guide = this.#id('next-moves');
+        guide.replaceChildren();
+        this.#id('chain-hint').textContent = chain ? chain + ' → 평/강' : '연속 적중';
+        if (!chain) {
+            guide.textContent = '첫 발을 맞히면 다음 기술이 보여요';
+            return;
+        }
+        for (const input of ['평', '강']) {
+            const name = CombatRules.finisher(chain, input)?.label ?? '연계 준비';
+            const row = document.createElement('span');
+            const key = document.createElement('b');
+            key.textContent = input;
+            row.append(key, name);
+            guide.append(row);
         }
     }
     match(match, previousPhase) {
@@ -319,7 +329,7 @@ export class DojangHud {
     frame(f, practice, mark) {
         this.#stamina('player', f);
         this.#stamina('target', f.opponent);
-        if (practice) this.#updateGuide(f.chain, f.phase ? f.last?.technique : null);
+        if (practice) this.#updateGuide(f.chain);
         this.poise('player', f.poise, practice);
         this.poise('target', f.targetPoise, practice);
         this.#canvas.dataset.combo = f.combo ?? '';
@@ -360,7 +370,7 @@ export class DojangHud {
     confirmed(f, practice) {
         this.#stamina('player', f);
         this.#stamina('target', f.opponent);
-        if (practice) this.#updateGuide(f.chain, f.phase ? f.last?.technique : null);
+        if (practice) this.#updateGuide(f.chain);
         this.poise('player', f.poise, practice);
         this.poise('target', f.targetPoise, practice);
         this.#canvas.dataset.lastId = String(f.last?.id ?? 0);
