@@ -87,6 +87,7 @@ PC 자원을 쓰지 않으려면 Colab의 호스팅 런타임에서 **런타임 
 
 - [공통 학습기](https://github.com/byh-playground/bloom-gamekit/pull/429)와 [GameKit 배포본](https://github.com/byh-playground/bloom-gamekit/tree/v0.85.0)을 sdk에 고정했다. 실제 발행된 태그는 v0.85.0이다. 브라우저와 Node 파일은 배포 태그에서, Python 5개 파일은 그 태그가 가리키는 소스 커밋에서 가져온다. 두 종류 모두 sdk/lock.json에 있는 SHA-256과 대조한다.
 - [학습 진입점](training/all.mjs)이 기존 가중치 없이 시범·연습용 src/controller.json을 생성한다. 몸 전체의 자세 모델, 연속 목표 매칭, 보행·점프·착지, 발 고정과 전환, 피격·기상·재접근, 타격 오차 보정을 학습한다. 별도 후보 디렉터리에서 물리 검사를 통과한 모델만 교체한다.
+- [발차기 방향 학습](training/chamber.mjs)은 기본 옆차기와 연속기 8종을 연습 모드에서 120Hz로 실행한다. 몸통 표적 높이 1.18m와 1.40m에서 시험하고 기본 옆차기는 1.29m도 검사한다. 발을 뻗는 구간의 이동을 정면·45도·측면으로 투영해 목표 궤적과 비교하고 타격 높이와 정강이 기울기를 함께 평가한다. 이 세 시점은 게임 물리에서 계산한 합성 관측이다. 선택한 무릎 방향과 발목 보정값은 같은 모델의 `chamber`에 저장한다. `node tests/kick-aim.mjs`로 실제 타격과 궤적을 확인한다.
 - 시범은 15개 강체를 직접 구동한다. 자유 연습은 같은 자세 모델로 상체 회전을 보완하고 연속 목표용 잠재 모델로 기술과 발을 고른다. 태권도 표본과 보상, IK, 물리 및 상태 전환 조건은 게임이 소유한다. GameKit SimulationHost가 동일한 권위 런타임을 Worker(SAB → Transferable)로 실행한다. inline 환경 폴백은 진단에 기록한다. 창에는 입력·카메라·렌더·HUD·WebRTC 연결만 둔다.
 - [비교 기록](BENCHMARK.md)
 

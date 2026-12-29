@@ -103,3 +103,57 @@ for (const [sequence, technique] of [
         assert.equal(s.impact, undefined, technique + ' must not home in on missed targets');
     for (const s of misses) assert.ok(s.sideways > 0.3, technique + ' must turn towards the requested side');
 }
+
+// Measure the published rigid bodies, including IK, drive lag and actual bag contact.
+for (const sequence of ['H', 'L', 'LL', 'LH', 'LHH', 'HHL']) {
+    const game = new Dojang();
+    try {
+        let frame,
+            sent = 0,
+            delay = 0,
+            slope,
+            start,
+            end;
+        const lateral = [];
+        for (let tick = 0; tick < 4 * HZ; tick++) {
+            let attack = null;
+            if (
+                sent < sequence.length &&
+                (!frame || (frame.last?.id === sent && (!frame.phase || frame.phase >= 0.85))) &&
+                (sent !== 2 || delay++ >= Math.round(0.18 * HZ))
+            ) {
+                attack = {
+                    kind: sequence[sent++] === 'H' ? 'heavy' : 'light',
+                    target: { x: frame ? frame.bag.x - 0.252 : 0.328, y: 1.29, z: frame ? frame.bag.z : 0 },
+                };
+            }
+            frame = game.advance({ dt: 1 / HZ, x: 0, z: 0, attack });
+            if (frame.last?.id !== sequence.length) continue;
+            const i = frame.last.side === 1 ? 5 : 8,
+                foot = frame.parts[i][0],
+                shin = frame.parts[i - 1][0];
+            if (frame.phase >= 0.4 && frame.phase < 0.72) {
+                lateral.push(frame.last.side * (foot.z - frame.parts[0][0].z));
+                start ??= { x: foot.x - frame.root[0], y: foot.y };
+                if (frame.phase >= 0.6) end ??= { x: foot.x - frame.root[0], y: foot.y };
+            }
+            if (frame.last.hit)
+                slope ??= (Math.atan2(foot.y - shin.y, Math.hypot(foot.x - shin.x, foot.z - shin.z)) * 180) / Math.PI;
+            if (!frame.phase) break;
+        }
+        assert.ok(Number.isFinite(slope), sequence + ' must hit');
+        const width = Math.max(...lateral) - Math.min(...lateral);
+        if (['H', 'L', 'LL'].includes(sequence)) {
+            assert.ok(Math.abs(slope) < 25 && width < 0.3, sequence + ' side kick must extend level');
+            assert.ok(end.x - start.x > Math.abs(end.y - start.y), sequence + ' must drive forward');
+        } else {
+            const direction = sequence === 'HHL' ? -1 : 1;
+            assert.ok(
+                width > 0.45 && direction * (lateral[0] - lateral.at(-1)) > 0.25,
+                sequence + ' must sweep across the target',
+            );
+        }
+    } finally {
+        game.free();
+    }
+}
