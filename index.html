@@ -1625,6 +1625,53 @@
             body[data-seat] #online-menu-note {
                 display: block;
             }
+            #controls-guide {
+                margin: 0 4px 10px;
+                border-radius: 10px;
+                background: #07162b99;
+                padding: 3px 9px 8px;
+                font-size: clamp(11px, 3.1vw, 13px);
+                line-height: 1.4;
+            }
+            #controls-guide table {
+                width: 100%;
+                border-collapse: collapse;
+                text-align: center;
+                white-space: nowrap;
+            }
+            #controls-guide :is(th, td) {
+                padding: 5px 0;
+                border-bottom: 1px solid #bce2ff1c;
+            }
+            #controls-guide th:first-child {
+                text-align: left;
+            }
+            #controls-guide thead {
+                color: #aabed7;
+                font-size: 0.92em;
+            }
+            #controls-guide tbody th {
+                color: #ffda79;
+            }
+            #controls-guide p {
+                color: #cee1f5;
+                font-size: 0.94em;
+                margin: 8px 0 0;
+                word-break: keep-all;
+            }
+            @media (max-height: 400px) {
+                #controls-guide {
+                    margin-bottom: 5px;
+                    padding: 1px 8px 4px;
+                    font-size: 12px;
+                }
+                #controls-guide :is(th, td) {
+                    padding: 2px 0;
+                }
+                #controls-guide p {
+                    margin-top: 4px;
+                }
+            }
             #move-list {
                 display: grid;
                 grid-template-columns: repeat(2, max-content);
@@ -1658,6 +1705,49 @@
                 }
                 #move-list b {
                     padding-block: 1px;
+                }
+            }
+            /* Keep all menu actions within reach on short landscape displays. */
+            @media (min-width: 540px) and (max-height: 520px) {
+                #pause-panel .dialog:has(:is(#controls-details, #guide-details)[open]) {
+                    position: relative;
+                    width: min(100%, 540px);
+                    padding-bottom: 6px;
+                    --action-width: 178px;
+                }
+                #pause-panel
+                    .dialog:has(:is(#controls-details, #guide-details)[open])
+                    > :is(details, #pause-home, #online-menu-note) {
+                    width: var(--action-width);
+                    margin-inline: auto 0;
+                }
+                #pause-panel :is(#controls-guide, #move-guide) {
+                    position: absolute;
+                    top: 50px;
+                    left: 10px;
+                    right: calc(var(--action-width) + 20px);
+                    margin: 0;
+                    padding: 3px 8px;
+                    font-size: 12px;
+                    background: #07162b99;
+                    border-radius: 10px;
+                }
+                #controls-guide :is(th, td) {
+                    padding: 2px 0;
+                }
+                #controls-guide p {
+                    margin-top: 4px;
+                }
+                #move-list {
+                    font-size: 12px;
+                    gap: 8px 2px;
+                    padding: 10px 2px;
+                }
+                #pause-panel .dialog:has(:is(#controls-details, #guide-details)[open]) .game-menu-heading {
+                    padding: 1px 0;
+                }
+                #online-menu-note {
+                    font-size: 11px;
                 }
             }
             #result[data-kind='technique'] {
@@ -1964,6 +2054,55 @@
                     </button>
                 </div>
                 <p id="online-menu-note">온라인 대전은 메뉴를 열어도 계속됩니다.</p>
+                <details id="controls-details" name="game-options">
+                    <summary>
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path
+                                d="M7 6h10c2 0 3.1 1.8 3.6 4l1.1 6.2c.5 3-2.4 4.4-4.2 2.2L15.4 16H8.6l-2.1 2.4c-1.8 2.2-4.7.8-4.2-2.2L3.4 10C3.9 7.8 5 6 7 6Z"
+                            />
+                            <path d="M6 11h4M8 9v4m7-1h.2m2.3-2h.2" /></svg
+                        >조작법
+                    </summary>
+                    <div id="controls-guide">
+                        <table aria-label="기기별 조작법">
+                            <thead>
+                                <tr>
+                                    <th scope="col">동작</th>
+                                    <th scope="col">터치</th>
+                                    <th scope="col">키보드·마우스</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <th scope="row">이동</th>
+                                    <td>스틱 밀기</td>
+                                    <td>W A S D</td>
+                                </tr>
+                                <tr>
+                                    <th scope="row">대시</th>
+                                    <td>스틱 두 번 밀기</td>
+                                    <td>이동 키 두 번</td>
+                                </tr>
+                                <tr>
+                                    <th scope="row">점프</th>
+                                    <td>점프 버튼</td>
+                                    <td>Space</td>
+                                </tr>
+                                <tr>
+                                    <th scope="row">평타</th>
+                                    <td>짧게 탭</td>
+                                    <td>왼쪽 클릭</td>
+                                </tr>
+                                <tr>
+                                    <th scope="row">강타</th>
+                                    <td>길게 누르기</td>
+                                    <td>오른쪽 클릭</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p>차고 싶은 곳을 직접 누르세요.<br />대시는 같은 방향으로 빠르게 두 번 입력하세요.</p>
+                    </div>
+                </details>
                 <details id="sound-details" name="game-options">
                     <summary>
                         <svg viewBox="0 0 24 24" aria-hidden="true">
