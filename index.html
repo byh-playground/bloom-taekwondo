@@ -1730,6 +1730,40 @@
                     visibility: hidden;
                 }
             }
+            /* Keep the virtual controls and contextual follow-ups independent of the introductory text. */
+            body:not([data-control-hints]) :is(footer, #touch > span, #next-moves:not(:has(span))) {
+                display: none;
+            }
+            body[data-control-hints='fading'] :is(footer, #touch > span, #next-moves:not(:has(span))) {
+                opacity: 0;
+                transition: opacity 500ms ease-in-out;
+            }
+            body[data-screen='practice'] #next-moves:not(:has(span)) {
+                overflow: hidden;
+                max-width: 19em;
+            }
+            body[data-screen='practice'][data-control-hints='fading'] #next-moves:not(:has(span)) {
+                max-width: 0;
+                transition:
+                    opacity 300ms ease-out,
+                    max-width 420ms 60ms ease-in-out;
+            }
+            body[data-screen='practice']:not([data-control-hints='visible']) #chain-guide:not(:has(#next-moves span)) {
+                gap: 0;
+                padding-left: 0;
+            }
+            @media (prefers-reduced-motion: no-preference) {
+                body[data-screen='practice'][data-control-hints='fading'] #chain-guide:not(:has(#next-moves span)) {
+                    transition:
+                        gap 400ms 60ms ease-in-out,
+                        padding-left 400ms 60ms ease-in-out;
+                }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                body[data-control-hints='fading'] :is(footer, #touch > span, #next-moves:not(:has(span))) {
+                    display: none;
+                }
+            }
         </style>
         <link rel="stylesheet" href="./src/dojang/tour.css" />
     </head>

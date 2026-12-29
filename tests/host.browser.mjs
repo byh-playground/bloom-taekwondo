@@ -91,6 +91,7 @@ try {
                     held = false;
                 window.__practiceClocks = [];
                 window.__admitCount = 0;
+                window.__preAdmissionInputs = 0;
                 window.__attackCount = 0;
                 window.Worker = class extends NativeWorker {
                     constructor(...args) {
@@ -111,6 +112,8 @@ try {
                         if (command?.type === 'local-start' && command.mode === 'practice')
                             practiceEpoch = command.epoch;
                         if (command?.type === 'local-admit' && command.epoch === practiceEpoch) window.__admitCount++;
+                        if (command?.type === 'local-input' && command.epoch === practiceEpoch && !window.__admitCount)
+                            window.__preAdmissionInputs++;
                         if (
                             command?.type === 'local-input' &&
                             command.epoch === practiceEpoch &&
@@ -153,6 +156,11 @@ try {
                 'first admission cannot catch up unseen match time',
             );
             assert.equal(witness.admit, 1);
+            assert.equal(
+                await page.evaluate(() => window.__preAdmissionInputs),
+                0,
+                'no loading input ahead of the first tap',
+            );
             assert.equal(witness.attacks, 1);
             console.log(
                 'Actual first pose held: local clock frozen, no loading edge replay, one admission then fresh touch hit',
