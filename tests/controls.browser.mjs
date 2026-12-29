@@ -54,6 +54,7 @@ try {
     assert.equal(await page.locator('#online-menu-note').isVisible(), false);
     assert.equal(await details.count(), 0);
     for (const [id, content] of [
+        ['controls', '#controls-guide'],
         ['guide', '#move-list'],
         ['sound', '#pause-sound'],
     ]) {
@@ -69,8 +70,13 @@ try {
     await focused('canvas');
     await page.tap('#open-guide');
     await page.waitForSelector('#guide-details[open] #move-list');
+    await page.tap('#controls-details > summary');
+    await page.waitForSelector('#controls-details[open] #controls-guide');
+    assert.equal(await page.locator('#controls-guide tbody tr').count(), 5);
+    assert.equal(await page.locator('#move-list').isVisible(), false);
     await page.tap('#sound-details > summary');
     await page.waitForSelector('#sound-details[open] #pause-sound');
+    assert.equal(await page.locator('#controls-guide').isVisible(), false);
     assert.equal(await details.count(), 1);
     assert.equal(await page.locator('#move-list').isVisible(), false);
     await page.tap('#resume');
@@ -214,6 +220,15 @@ try {
     await page.tap('#match-start');
     await focused('canvas');
     assert.ok(await page.locator('#cue').isHidden());
+    await menu.tap();
+    const seen = await page.evaluate(() => localStorage.getItem('bloom-taekwondo/hints'));
+    await page.tap('#controls-details > summary');
+    await page.waitForSelector('#controls-guide');
+    await page.tap('#resume');
+    await menu.tap();
+    assert.equal(await details.count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem('bloom-taekwondo/hints')), seen);
+    await page.tap('#resume');
     await page.reload();
     await focused('canvas');
     assert.ok(await page.locator('#cue').isHidden());

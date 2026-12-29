@@ -375,8 +375,7 @@ export class DojangHud {
         const panel = this.#id('pause-panel');
         if (visible !== panel.open) {
             this.#id('game-menu').setAttribute('aria-expanded', String(visible));
-            this.#id('sound-details').open = false;
-            this.#id('guide-details').open = false;
+            for (const section of panel.querySelectorAll('details[open]')) section.open = false;
             this.#dialog('pause-panel', visible);
             if (visible) {
                 this.#hints.dismiss();
