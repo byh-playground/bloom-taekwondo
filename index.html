@@ -1353,14 +1353,23 @@
             @media (max-width: 440px) {
                 body[data-screen='match'] .fighter-gauge {
                     column-gap: 3px;
-                    grid-template-columns: auto minmax(0, 1fr) 53%;
+                    grid-template-columns: auto minmax(20px, 1fr) 50%;
                 }
                 body[data-screen='match'] .opponent-gauge {
-                    grid-template-columns: 53% minmax(0, 1fr) auto;
+                    grid-template-columns: 50% minmax(20px, 1fr) auto;
                 }
                 body[data-screen='match'] .stamina,
                 body[data-screen='match'] .poise-caption {
                     gap: 2px;
+                }
+                body[data-screen='match'] .poise-caption {
+                    padding-left: 10px;
+                }
+                body[data-screen='match'] .opponent-gauge .poise-caption {
+                    padding-right: 10px;
+                }
+                body[data-screen='match'] .stamina div {
+                    min-width: 18px;
                 }
                 body[data-screen='match'] .stamina b {
                     min-width: 0;
