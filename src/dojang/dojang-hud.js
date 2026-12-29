@@ -9,6 +9,7 @@ export class DojangHud {
     #result;
     #actionLabel;
     #guide;
+    #fadeAt;
     #damageAnimations = new Map();
     #announced = 0;
     #until = 0;
@@ -259,7 +260,29 @@ export class DojangHud {
             broke ? 'break' : special ? 'technique' : HIT ? 'hit' : '',
         );
     }
+    #dismissHints() {
+        this.#fadeAt = null;
+        delete document.body.dataset.controlHints;
+    }
+    #introHints(f) {
+        if (this.#fadeAt === null) return;
+        if (f.demo || (f.match && f.match.phase !== 'fighting')) {
+            this.#dismissHints();
+            return;
+        }
+        if (this.#fadeAt === undefined) {
+            this.#fadeAt = f.clock + 3;
+            document.body.dataset.controlHints = 'visible';
+        }
+        if (f.last || f.recovery) this.#fadeAt = Math.min(this.#fadeAt, f.clock);
+        if (f.clock >= this.#fadeAt + 0.5) this.#dismissHints();
+        else if (f.clock >= this.#fadeAt && document.body.dataset.controlHints !== 'fading') {
+            document.body.dataset.controlHints = 'fading';
+        }
+    }
     reset(mode) {
+        this.#dismissHints();
+        if (mode !== 'main') this.#fadeAt = undefined;
         this.#announced = this.#until = 0;
         this.#stamina('player');
         this.#stamina('target');
@@ -371,7 +394,10 @@ export class DojangHud {
             this.#id('sound-details').open = false;
             this.#id('guide-details').open = false;
             this.#dialog('pause-panel', visible);
-            if (visible) panel.querySelector('.dialog').scrollTop = 0;
+            if (visible) {
+                this.#dismissHints();
+                panel.querySelector('.dialog').scrollTop = 0;
+            }
         }
         this.#dialog('match-result', ended);
         for (const node of [
@@ -389,6 +415,7 @@ export class DojangHud {
         if (inGame && wasBlocked && !blocked) this.#canvas.focus({ preventScroll: true });
     }
     frame(f, practice, mark) {
+        this.#introHints(f);
         this.#stamina('player', f);
         this.#stamina('target', f.opponent);
         this.#guide.update(practice || f.match?.phase === 'fighting' ? f.chain || null : null, f.queuedKind);

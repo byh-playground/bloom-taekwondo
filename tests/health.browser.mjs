@@ -100,6 +100,76 @@ try {
     assert.equal(await page.locator('.opponent-gauge').getAttribute('data-critical'), null);
     assert.equal(await page.locator('#opponent-health').textContent(), '200');
     console.log('Health: full, damage, confirmed duplicate, critical, reduced motion, KO and reset passed.');
+
+    // Drive the introductory hint with the actual HUD clock, independent of GPU speed.
+    const desktop = await browser.newPage();
+    await desktop.setContent(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ''));
+    await desktop.addScriptTag({ content: code.outputFiles[0].text });
+    await desktop.evaluate(() => {
+        const id = (name) => document.getElementById(name);
+        window.hud = new window.HUD.DojangHud(id('arena'), id);
+    });
+    for (const [width, height, mode, selector, reduced] of [
+        [844, 390, 'match', '#touch > span', false],
+        [390, 844, 'practice', '#touch > span', true],
+        [1280, 720, 'match', 'footer', false],
+        [844, 390, 'practice', '#next-moves', false],
+    ]) {
+        const view = width === 1280 ? desktop : page;
+        await view.setViewportSize({ width, height });
+        await view.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
+        await view.evaluate((mode) => {
+            document.body.dataset.screen = mode;
+            window.hud.reset(mode);
+        }, mode);
+        const show = (clock, chain = '') =>
+            view.evaluate(
+                ({ clock, chain, mode }) => {
+                    window.hud.frame(
+                        {
+                            clock,
+                            chain,
+                            root: [0, 0, 0],
+                            hits: 0,
+                            phase: 0,
+                            match: mode === 'match' ? { phase: 'fighting' } : null,
+                        },
+                        mode === 'practice',
+                        null,
+                    );
+                },
+                { clock, chain, mode },
+            );
+        const hint = view.locator(selector);
+        await show(10);
+        assert.equal(await hint.isVisible(), true, mode + ' ' + width + ' ' + selector);
+        await show(12.99);
+        assert.equal(await hint.evaluate((el) => getComputedStyle(el).opacity), '1');
+        await show(13);
+        if (reduced) assert.equal(await hint.isVisible(), false);
+        else {
+            const midway = await hint.evaluate((el) => {
+                const fade = el.getAnimations().find((a) => a.transitionProperty === 'opacity');
+                if (!fade) return null;
+                fade.pause();
+                fade.currentTime = 250;
+                return +getComputedStyle(el).opacity;
+            });
+            assert.ok(midway > 0 && midway < 1);
+        }
+        await show(13.51);
+        assert.equal(await hint.boundingBox(), null);
+        if (width < 1000) {
+            assert.ok(await view.locator('#stick').isVisible());
+            assert.ok(await view.locator('#jump').isVisible());
+        }
+        if (mode === 'practice') assert.ok(await view.locator('#open-guide').isVisible());
+        await show(14, '평');
+        assert.ok(await view.locator('#next-moves span').first().isVisible());
+        await show(15);
+        assert.equal(await hint.boundingBox(), null);
+    }
+    console.log('Introductory controls fade once. Touch controls and action hints stay available.');
 } finally {
     await browser.close();
 }
