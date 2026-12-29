@@ -80,8 +80,11 @@ export class CombatRules {
     static finisher(chain, letter) {
         return SEQUENCES.resolve(chain, letter);
     }
-    static confirmHit(chain, kind) {
-        return SEQUENCES.advance(chain, kind === 'light' ? '평' : '강');
+    static advanceCommand(chain, letter) {
+        // A completed three-key move consumes all its keys. Two-key moves
+        // can still grow into a longer command on the next attack.
+        if (chain.length === 2 && Object.hasOwn(FINISHERS, chain + letter)) return '';
+        return SEQUENCES.advance(chain, letter);
     }
     static cost(kind, height) {
         const lift = Math.min(1, Math.max(0, (height - 1.29) / (1.65 - 1.29)));
