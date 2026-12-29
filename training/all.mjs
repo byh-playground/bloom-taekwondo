@@ -17,7 +17,8 @@ try {
     const body = dir + '/body.json',
         raw = dir + '/raw.json',
         tuned = dir + '/tuned.json';
-    console.log(String(run('training/train.mjs', ['0', '0', body])));
+    // Sample correction and pace against a stable continuous controller, independent of playback tuning.
+    console.log(String(run('training/train.mjs', ['128', '12', body, '--calibration'])));
     const brain = { ...JSON.parse(readFileSync(body)), guard: 0.28, gain: 0 };
     writeFileSync(raw, JSON.stringify(fit('target', run('training/samples.mjs'), ['80', '12000'])));
     console.log(String(run('training/policy.mjs', [raw, tuned])));
@@ -45,9 +46,12 @@ try {
             winner = gain;
         }
     }
+    // Only the phase network ships. Validate the assembled model before replacing the game asset.
+    console.log(String(run('training/train.mjs', ['128', '12', body])));
+    Object.assign(brain, JSON.parse(readFileSync(body)));
     brain.gain = winner;
     save();
-    for (const name of ['combat', 'dojang', 'footwork.bench', 'reaction.bench', 'recovery.bench', 'targets'])
+    for (const name of ['combat', 'dojang', 'footwork.bench', 'reaction.bench', 'recovery.bench', 'targets', 'rivals'])
         console.log(String(run('tests/' + name + '.mjs', [], undefined, dir)));
     renameSync(asset, 'src/controller.json');
 } finally {

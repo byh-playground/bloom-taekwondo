@@ -25,9 +25,11 @@ class KickTraining {
             };
         });
 
-        const clips = paths.length
-            ? await Promise.all(paths.map(async (path) => JSON.parse(await readFile(path, 'utf8'))))
-            : canonical;
+        const calibration = paths.length === 1 && paths[0] === '--calibration';
+        const clips =
+            paths.length && !calibration
+                ? await Promise.all(paths.map(async (path) => JSON.parse(await readFile(path, 'utf8'))))
+                : canonical;
         const rig = RigPose.fromChannels(reference({ ...CLIPS[0], x: 0, y: 0, z: 0 }, 0), 1).map((p, i) => ({
             name: 'body' + i,
             rest: KickTraining.flat(p),
@@ -39,25 +41,27 @@ class KickTraining {
         }));
         let model = trainMotionController(
             { rig, goals: ['x', 'y', 'z'], clips },
-            { phaseLocked: true, width: width || clips.length * 50, latentSize: latentSize || 32 },
+            { phaseLocked: !calibration, width: width || clips.length * 50, latentSize: latentSize || 32 },
         );
         const result = tuneMotionDrive(model, {
             rapier,
             three,
             createActor: createMotionActor,
             clips,
-            candidates: [
-                {},
-                { positionGain: 62, leadMs: 21 },
-                ...[95, 115].map((positionGain) => ({
-                    positionGain,
-                    damping: 1,
-                    maxSpeed: 38,
-                    rotationGain: 200,
-                    maxAngularSpeed: 60,
-                    angularBlend: 1,
-                })),
-            ],
+            candidates: calibration
+                ? undefined
+                : [
+                      {},
+                      { positionGain: 62, leadMs: 21 },
+                      ...[95, 115].map((positionGain) => ({
+                          positionGain,
+                          damping: 1,
+                          maxSpeed: 38,
+                          rotationGain: 200,
+                          maxAngularSpeed: 60,
+                          angularBlend: 1,
+                      })),
+                  ],
         });
         model = JSON.parse(JSON.stringify(result.model));
         console.log('scores', result.scores, 'drive', model.drive);
