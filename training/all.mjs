@@ -17,7 +17,7 @@ try {
     const body = dir + '/body.json',
         raw = dir + '/raw.json',
         tuned = dir + '/tuned.json';
-    console.log(String(run('training/train.mjs', ['128', '12', body])));
+    console.log(String(run('training/train.mjs', ['0', '0', body])));
     const brain = { ...JSON.parse(readFileSync(body)), guard: 0.28, gain: 0 };
     writeFileSync(raw, JSON.stringify(fit('target', run('training/samples.mjs'), ['80', '12000'])));
     console.log(String(run('training/policy.mjs', [raw, tuned])));
