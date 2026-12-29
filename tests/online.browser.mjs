@@ -606,6 +606,18 @@ async function run() {
         scored = await Promise.all(pages.map(snap));
         console.log('Android emulation role/light/heavy/non-primary touch verified', seats[1], androidViewport);
     }
+    await touch.tap('#game-menu');
+    await touch.waitForSelector('#pause-panel[open]');
+    await touch.waitForSelector('#online-menu-note');
+    const openingTick = +(await snap(touch)).netTick;
+    await touch.tap('#sound-details > summary');
+    await touch.waitForSelector('#pause-sound');
+    await touch.waitForFunction((tick) => +document.querySelector('#arena').dataset.netTick > tick + 3, openingTick, {
+        timeout: 5000,
+    });
+    await touch.tap('#resume');
+    await touch.waitForSelector('#pause-panel', { state: 'hidden' });
+    assert.equal((await snap(touch)).lastId, scored[1].lastId, 'opening the peer menu must not kick');
     if (!quick) {
         await Promise.all(pages.map((p) => p.waitForSelector('canvas[data-match-phase="result"]', { timeout: 65000 })));
         const results = await Promise.all(pages.map(snap));

@@ -50,7 +50,9 @@ try {
         }),
         false,
     );
-    await page.click('#reset');
+    await page.click('#game-menu');
+    await page.click('#pause-home');
+    await page.click('#practice-start');
     await page.waitForSelector('#arena[data-last-id="0"]');
     await page.mouse.click(154, 245);
     await page.waitForSelector('#arena[data-last-id="1"]');
@@ -58,7 +60,8 @@ try {
     assert.equal(await page.innerText('#hits'), '00');
     const miss = (await state()).bySound;
     assert(!miss.bag && !miss.pad && !miss.crack && miss.bagHeavy === 1);
-    await page.click('#pause');
+    await page.click('#game-menu');
+    await page.click('#sound-details > summary');
     assert.deepEqual((await state()).beds, []);
     await page.click('#pause-sound [data-music]');
     assert.equal((await state()).categoryVolumes.music, 0);

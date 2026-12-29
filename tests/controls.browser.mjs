@@ -30,8 +30,52 @@ try {
     await focused('#resume');
     await page.keyboard.press('Escape');
     await focused('canvas');
-    await page.tap('#pause');
-    await page.tap('#pause-restart');
+    const menu = page.locator('#game-menu');
+    const details = page.locator('#pause-panel details[open]');
+    const practice = async () => {
+        await menu.tap();
+        await page.tap('#pause-home');
+        await page.tap('#practice-start');
+        await focused('canvas');
+    };
+    assert.equal(await page.locator('header nav button:visible').count(), 1);
+    assert.equal(await page.locator('#home, #reset, #pause, #pause-restart, #duel-sound').count(), 0);
+    assert.equal(await menu.getAttribute('aria-controls'), 'pause-panel');
+    assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+    await page.keyboard.press('p');
+    await focused('#resume');
+    await page.keyboard.press('p');
+    await focused('canvas');
+    await menu.tap();
+    await focused('#resume');
+    assert.equal(await menu.getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.locator('#online-menu-note').isVisible(), false);
+    assert.equal(await details.count(), 0);
+    for (const [id, content] of [
+        ['guide', '#move-list'],
+        ['sound', '#pause-sound'],
+    ]) {
+        const summary = page.locator('#' + id + '-details > summary');
+        assert.equal(await page.locator(content).isVisible(), false);
+        await summary.tap();
+        await page.waitForSelector(content);
+        assert.equal(await details.count(), 1);
+        await summary.tap();
+        await page.waitForSelector(content, { state: 'hidden' });
+    }
+    await page.tap('#resume');
+    await focused('canvas');
+    await page.tap('#open-guide');
+    await page.waitForSelector('#guide-details[open] #move-list');
+    await page.tap('#sound-details > summary');
+    await page.waitForSelector('#sound-details[open] #pause-sound');
+    assert.equal(await details.count(), 1);
+    assert.equal(await page.locator('#move-list').isVisible(), false);
+    await page.tap('#resume');
+    await focused('canvas');
+    await menu.tap();
+    assert.equal(await details.count(), 0, 'reopening the menu starts collapsed');
+    await page.tap('#resume');
     await focused('canvas');
     const cdp = await page.context().newCDPSession(page);
     for (const viewport of [
@@ -39,8 +83,7 @@ try {
         { width: 390, height: 844 },
     ]) {
         await page.setViewportSize(viewport);
-        await page.tap('#reset');
-        await focused('canvas');
+        await practice();
         await page.waitForFunction(
             () => {
                 const cue = document.querySelector('#cue');
@@ -86,9 +129,8 @@ try {
     assert.equal(await canvas.getAttribute('data-last-id'), '0', 'stick motion must not start an attack');
     // Full deflection during the travel test moves the fighter away from the
     // starting stance on a slow renderer. Start the aim checks at the same range.
-    await page.tap('#reset');
+    await practice();
     await page.waitForSelector('canvas[data-last-id="0"][data-x]');
-    await focused('canvas');
     // Send cancellation in the same input burst, not after a slow GPU round trip.
     await holdPresentation(page);
     try {
@@ -137,7 +179,7 @@ try {
     } finally {
         await page.evaluate(() => window.resumeRender());
     }
-    await page.tap('#reset');
+    await practice();
     await page.waitForSelector('canvas[data-last-id="0"]');
     await page.touchscreen.tap(target.x, target.y);
     await page.waitForSelector('canvas[data-last-id="1"][data-last-kind="light"]', { timeout: 4000 });

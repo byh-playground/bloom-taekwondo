@@ -11,6 +11,11 @@ try {
     page.on('pageerror', (error) => errors.push(error.message));
     const url = process.env.SITE || pathToFileURL('portable.html').href;
     await page.goto(url);
+    const leaveMatch = async () => {
+        await page.tap('#game-menu');
+        await page.tap('#pause-home');
+        await page.waitForSelector('#main-menu');
+    };
     await page.tap('#tour-start');
     await page.waitForSelector('#tour[open][data-page="visit"]');
     assert.equal(await page.locator('#tour-film').isVisible(), false);
@@ -21,15 +26,17 @@ try {
     await page.tap('#tour-action');
     await page.waitForSelector('canvas[data-player-health="200"]');
     assert.equal(await page.innerText('#opponent-name'), '민재');
-    await page.tap('#pause');
-    await page.tap('#pause-restart');
+    await leaveMatch();
+    await page.tap('#tour-start');
+    await page.waitForSelector('#tour[open][data-page="visit"]');
+    await page.tap('#tour-action');
     await page.waitForSelector('canvas[data-player-health="200"]');
     assert.equal(await page.innerText('#opponent-name'), '민재');
-    await page.tap('#home');
+    await leaveMatch();
     await page.tap('#match-start');
     await page.waitForSelector('canvas[data-player-health="200"]');
     assert.equal(await page.innerText('#opponent-name'), '상대');
-    await page.tap('#home');
+    await leaveMatch();
     // Reopen an existing invitation. Physical win conditions are exercised in rivals.mjs.
     await page.evaluate(() =>
         localStorage.setItem('bloom-taekwondo/tour/invitation', JSON.stringify({ schema: 1, revision: 3, cleared: 3 })),
@@ -45,7 +52,7 @@ try {
     await page.tap('#tour-action');
     await page.waitForSelector('canvas[data-player-health="200"]');
     assert.equal(await page.innerText('#opponent-name'), '서진');
-    await page.tap('#home');
+    await leaveMatch();
     await page.evaluate(() =>
         localStorage.setItem('bloom-taekwondo/tour/invitation', JSON.stringify({ schema: 1, revision: 4, cleared: 4 })),
     );
@@ -57,7 +64,7 @@ try {
     assert.equal(await page.innerText('#tour-roster'), '관원 16명');
     assert.equal(await page.locator('#tour-stamps button:disabled').count(), 0);
     assert.deepEqual(errors, []);
-    console.log('Tour invitation, locked stages, restart, quick match isolation and saved final passed.');
+    console.log('Tour invitation, locked stages, menu re-entry, quick match isolation and saved final passed.');
 } finally {
     await browser.close();
 }
