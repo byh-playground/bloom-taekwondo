@@ -307,29 +307,107 @@ try {
     for (let tick = 0; tick < 95 && !f.last?.hit; tick++)
         f = headMatch.advance({ dt: 1 / 120, x: 0, z: 0, attack: tick ? null : { kind: 'heavy', target } });
     assert.equal(f.last.head, true);
-    assert.equal(f.stamina, 55);
+    assert.equal(f.stamina, 70);
     assert.equal(f.last.damage, Math.round(f.opponent.poise.value * 1.3));
     assert.equal(f.match.opponentHealth, 100 - f.last.damage);
 } finally {
     headMatch.free();
 }
 
+assert.deepEqual(
+    ['light', 'heavy'].flatMap((k) => [1.29, 1.65].map((y) => CombatRules.cost(k, y))),
+    [10, 15, 20, 30],
+);
 const tired = new Dojang();
 try {
     const high = command('heavy');
     high.target.y = 1.65;
     let f;
-    for (let i = 0; i < 225; i++) {
+    for (let i = 0; i <= 270; i++) {
         f = step(tired, i % 90 === 0 ? high : null);
-        if (i === 180) {
-            assert.equal(f.exhausted, true);
-            assert.equal(f.stamina, 10);
-        }
+        if (i === 60) assert.equal(f.stamina, 70);
+        if (i === 120) assert.equal(f.stamina, 45);
+        if (i === 180) assert.equal(f.last.id, 3);
     }
-    assert.equal(f.last.id, 2);
-    for (let i = 0; i < 600; i++) f = step(tired);
+    assert.equal(f.exhausted, true);
+    assert.equal(f.last.id, 3);
+    assert.ok(f.stamina < 30);
+    for (let i = 0; i < 450; i++) f = step(tired);
     assert.equal(f.stamina, 100);
-    assert.equal(f.last.id, 2);
+    assert.equal(f.last.id, 3);
 } finally {
     tired.free();
 }
+
+// Aim anew at the moving opponent. A quick third input must still come out,
+// even when the defender has moved out of the original striking line.
+for (const sequence of ['평강평', '평강강', '강강평']) {
+    const duel = new Dojang({ mode: 'match' });
+    try {
+        let f = duel.snapshot(),
+            sent = 0;
+        for (let i = 0; i < 240; i++) {
+            let attack = null;
+            if (sent < 3 && i === sent * 43) {
+                const chest = f.opponent.parts[1][0];
+                attack = {
+                    kind: sequence[sent++] === '평' ? 'light' : 'heavy',
+                    target: { x: chest.x - 0.145, y: chest.y, z: chest.z },
+                };
+            }
+            f = step(duel, attack);
+            if (f.last?.id === 3) break;
+        }
+        assert.equal(f.last?.technique, FINISHERS[sequence].id, sequence);
+        assert.equal(f.combo, sequence);
+    } finally {
+        duel.free();
+    }
+}
+
+// Same 30 s at high aim. A brief reset between three-kick exchanges
+// should clear the cost of even light-heavy-heavy; relentless attacks should not.
+for (const [name, gaps, shouldBlock] of [
+    ['paced', [0.75, 0.75, 1.75], false],
+    ['continuous', [0.75], true],
+]) {
+    const game = new Dojang();
+    try {
+        let next = 0,
+            attempts = 0,
+            blocked = 0,
+            f;
+        for (let i = 0; i < 30 / tick; i++) {
+            let attack = null;
+            if (i === next) {
+                attack = command(attempts % 3 === 0 ? 'light' : 'heavy');
+                attack.target.y = 1.65;
+                next += Math.round(gaps[attempts % gaps.length] / tick);
+                attempts++;
+            }
+            const previous = f;
+            f = step(game, attack);
+            if (!previous?.exhausted && f.exhausted) blocked++;
+        }
+        console.log(name, { attempts, started: f.last.id, blocked });
+        assert.equal(blocked > 0, shouldBlock);
+        if (!shouldBlock) assert.equal(f.last.id, attempts);
+    } finally {
+        game.free();
+    }
+}
+
+// Reservations preserve the latest exact aim, expire and cannot be revived.
+slot.put(command(), 0);
+slot.holdForChain(0.12);
+assert.equal(slot.peek(0.4).kind, 'light');
+slot.put(command('heavy'), 0.4);
+slot.holdForChain(0.4);
+assert.equal(slot.peek(0.65).kind, 'heavy');
+slot.endChain(0.65);
+assert.equal(slot.peek(0.65), null);
+slot.put(command(), 1);
+slot.holdForChain(1.2);
+assert.equal(slot.peek(1.2), null);
+assert.equal(CombatRules.staminaGain(0, 1), 10);
+assert.equal(CombatRules.staminaGain(1, 1), 80);

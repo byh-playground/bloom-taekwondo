@@ -3,6 +3,15 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { holdPresentation } from './presentation-fixture.mjs';
+async function checkMenuSuppressed(page, selector) {
+    const cancelled = await page
+        .locator(selector)
+        .evaluate(
+            (node) =>
+                !node.dispatchEvent(new MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true })),
+        );
+    assert.ok(cancelled, 'unexpected context menu on ' + selector);
+}
 const BROWSER = await chromium.launch({
     args: ['--enable-unsafe-swiftshader'],
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
@@ -564,8 +573,11 @@ try {
         assert.equal(poise.aria, poise.value);
         assert.equal(poise.diagnostic, poise.value);
         assert.equal(poise.diagnosticBroken, poise.broken);
+        await checkMenuSuppressed(PAGE, '#arena');
         await press('#pause');
         await PAGE.waitForTimeout(100);
+        await checkMenuSuppressed(PAGE, '#resume');
+        assert.equal(await PAGE.locator('#move-list div').count(), 10);
         const time = await PAGE.locator('#match-time').textContent();
         const physicsClock = await PAGE.locator('#arena').getAttribute('data-simulation-clock');
         await PAGE.waitForTimeout(1100);
@@ -587,6 +599,8 @@ try {
             await PAGE.waitForSelector('#match-result:not([hidden])');
             assert.ok(Number(await PAGE.locator('#final-player-health').textContent()) < 100);
             assert.equal(await PAGE.locator('#final-opponent-health').textContent(), '100');
+            await checkMenuSuppressed(PAGE, '#match-result');
+            await checkMenuSuppressed(PAGE, '#restart-match');
             await press('#restart-match');
             await PAGE.waitForSelector('canvas[data-player-health="100"][data-opponent-health="100"]');
             await press('#home');

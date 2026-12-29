@@ -20,7 +20,10 @@ export class DojangInput {
     #show = false;
     #cancelAttack = false;
     #clearing = false;
+    #suppressMenu = (event) => event.preventDefault();
     constructor(canvas, stick, ports) {
+        // The release can land on a result dialog instead of the original canvas.
+        document.addEventListener('contextmenu', this.#suppressMenu, true);
         this.#ports = ports;
         this.#stick = stick;
         this.#device = createDOMInput({
@@ -171,6 +174,7 @@ export class DojangInput {
     }
     dispose() {
         this.#clearing = true;
+        document.removeEventListener('contextmenu', this.#suppressMenu, true);
         this.#unsubscribe();
         this.#device.dispose();
         this.#stickDevice.dispose();
