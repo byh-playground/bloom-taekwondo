@@ -338,6 +338,7 @@ export class DojangScene {
     #tour;
     #aspect = 1;
     #cameraHeight = 0;
+    #backWall;
     constructor(canvas, { film = false } = {}) {
         const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
         canvas.dataset.renderer = context ? 'webgl2' : 'canvas';
@@ -378,6 +379,7 @@ export class DojangScene {
         for (let i = -17; i <= 17; i++) {
             builder.box(SCENE, 0.012, 0.005, 13, 0x663733, i * 0.5, -0.007, 0);
         }
+        const wallStart = SCENE.children.length;
         for (const X of [-8, -6, -4, -2, 2, 4, 6, 8]) {
             builder.box(SCENE, 0.21, 6, 0.27, 0x743232, X, 2.3, -4.5);
             builder.box(SCENE, 0.09, 4, 0.025, 0xbc5c36, X + 0.035, 2, -4.34);
@@ -420,6 +422,7 @@ export class DojangScene {
                 }
             }
         }
+        this.#backWall = SCENE.children.slice(wallStart);
         const [edge, field, grid, circle] = TourAppearance.home.mat;
         const matStart = SCENE.children.length;
         const MAT = builder.disc(SCENE, 4.62, 4.62, 0.054, 8, 0x164567, 0, -0.024, 0);
@@ -661,6 +664,10 @@ export class DojangScene {
         }
         const blue = f.redSeat ? opponent : f;
         const red = f.redSeat ? f : opponent;
+        // The original court is open on three sides. Cut away the rear
+        // pillars and roof when looking into the court from behind them.
+        const showWall = !f.boards?.moving || this.#cameraOffset.z > 0;
+        if (this.#backWall[0].visible !== showWall) for (const part of this.#backWall) part.visible = showWall;
         this.#camera.position.copy(this.#focus).add(this.#cameraOffset);
         this.#camera.lookAt(this.#focus);
         this.#camera.updateMatrixWorld();
@@ -723,14 +730,46 @@ export class DojangScene {
         out.y = ((1 - point.y) * this.height) / 2;
         return out;
     }
+    get pixelsPerMeter() {
+        return (this.height * this.#display.zoom) / this.#cameraHeight;
+    }
+    boardObscured(f) {
+        const b = f.boards;
+        const { x, z } = this.#cameraOffset;
+        // An edge-on stack can hide the bullseye until the orbit catches up.
+        if ((Math.sin(b.yaw) * z - Math.cos(b.yaw) * x) / Math.hypot(x, z) < 0.32) return true;
+        const point = this.#projected.set(b.x, b.y, b.z).project(this.#display);
+        const u = point.x,
+            v = point.y;
+        const scale = this.#display.zoom / this.#cameraHeight;
+        for (let i = 0; i < 3; i++) {
+            point.copy(f.parts[i][0]).project(this.#display);
+            if (Math.hypot((point.x - u) * this.#aspect, point.y - v) < 0.58 * scale) return true;
+        }
+        return false;
+    }
+    chaseMovement(command) {
+        return this.#chase.movement(command);
+    }
     target(x, y, f) {
         this.#ray.setFromCamera(new T.Vector2((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight), this.#camera);
         if (f.boards) {
             const b = f.boards;
+            if (b.moving) {
+                const center = new T.Vector3(b.x, b.y, b.z);
+                const normal = new T.Vector3(Math.cos(b.yaw), 0, -Math.sin(b.yaw));
+                const ray = this.#ray.ray;
+                // Avoid an unbounded aim distance when the face turns edge-on.
+                // At grazing angles use the plane through the target parallel
+                // to the screen, preserving the player's off-centre tap.
+                const alignment = Math.abs(normal.dot(ray.direction));
+                if (alignment < 0.34) {
+                    if (normal.dot(ray.direction) < 0) normal.negate();
+                    normal.lerp(ray.direction, 1 - T.MathUtils.smoothstep(alignment, 0, 0.34)).normalize();
+                }
+                return ray.intersectPlane(new T.Plane().setFromNormalAndCoplanarPoint(normal, center), new T.Vector3());
+            }
             const front = this.#ray.ray.intersectPlane(new T.Plane(new T.Vector3(-1, 0, 0), b.x), new T.Vector3());
-            // The entire moving lane is aimable, including empty space where the
-            // next contact could occur. Never snap this point to the current board.
-            if (b.moving) return front;
             // The exposed edges are part of the same target. For a side tap,
             // project back to the corresponding point on the striking face.
             const half = b.width / 2;

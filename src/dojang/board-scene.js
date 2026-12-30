@@ -81,8 +81,13 @@ function pine() {
     return result;
 }
 
+const UP = new T.Vector3(0, 1, 0);
+
 class Planks extends T.InstancedMesh {
     #object = new T.Object3D();
+    #turn = new T.Quaternion();
+    #order = Array.from({ length: LIMIT * 6 }, (_, index) => ({ index, depth: 0 }));
+    #visible = [];
     #tints = new Uint8Array(LIMIT * 6);
     #transform = new T.Matrix4();
     #pixels = Array.from({ length: 4 }, () => new T.Vector3());
@@ -93,10 +98,11 @@ class Planks extends T.InstancedMesh {
         this.instanceMatrix.setUsage(T.DynamicDrawUsage);
         this.count = 0;
     }
-    half(index, x, y, z, sign, scale, tilt, spin, flip = 0) {
+    half(index, x, y, z, sign, scale, tilt, spin, flip = 0, yaw = 0) {
         const obj = this.#object;
         obj.position.set(x, y, z);
         obj.rotation.set(flip + (sign > 0 ? 0 : Math.PI), spin, tilt, 'ZYX');
+        if (yaw) obj.quaternion.premultiply(this.#turn.setFromAxisAngle(UP, yaw));
         obj.scale.copy(scale);
         obj.updateMatrix();
         const tint = index % TIMBER.length;
@@ -109,7 +115,15 @@ class Planks extends T.InstancedMesh {
     paintInstances(ctx, view, width, height) {
         const { position } = this.geometry.attributes;
         const pt = this.#pixels;
+        this.#visible.length = this.count;
         for (let i = 0; i < this.count; i++) {
+            this.getMatrixAt(i, this.#transform);
+            const slot = this.#order[i];
+            slot.depth = this.#transform.premultiply(this.matrixWorld).premultiply(view).elements[14];
+            this.#visible[i] = slot;
+        }
+        this.#visible.sort((a, b) => b.depth - a.depth);
+        for (const { index: i } of this.#visible) {
             this.getMatrixAt(i, this.#transform);
             this.#transform.premultiply(this.matrixWorld).premultiply(view);
             for (const { index, tones, seam } of this.geometry.userData.quads) {
@@ -265,6 +279,11 @@ export class BoardScene {
         // Broken halves keep the frame in which they were struck, even while
         // the empty carrier is moving toward a new challenge.
         const centre = last.center ?? b;
+        const yaw = centre.yaw ?? 0;
+        const nx = Math.cos(yaw),
+            nz = -Math.sin(yaw);
+        const offsetX = centre.x - this.#root.position.x;
+        const offsetZ = centre.z - this.#root.position.z;
         for (let i = 0; i < last.score; i++) {
             const t = clock - fractureTime(last, i);
             if (t < 0 || t > 0.73) continue;
@@ -272,7 +291,6 @@ export class BoardScene {
             // independently so coincident physical hits do not look like a single slab.
             const speed = 1.85 + ((i * 5) % 8) * 0.36 + last.score * 0.058;
             const side = i % 2 ? 1 : -1;
-            const x = last.marks[i].x - (b.x + b.spacing * (b.count - 1) * 0.5);
             const scale = this.#scale.set(0.72 * spacing, height, width).multiplyScalar(1 - ease((t - 0.53) / 0.2));
             for (const sign of [-1, 1]) {
                 const y0 = centre.y + sign * height * 0.25;
@@ -287,16 +305,19 @@ export class BoardScene {
                     (vy - (gravity * flight) / 2) * flight +
                     Math.max(0, (0.18 * (gravity * land - vy) - (gravity * bounce) / 2) * bounce);
                 const travel = flight + 0.18 * bounce;
+                const along = spacing * (i + 0.36) + speed * travel;
+                const across = side * travel * (0.36 + ((i * 3) % 5) * 0.52);
                 this.#batch.half(
                     i,
-                    x + speed * travel,
-                    y,
-                    centre.z - b.z + side * travel * (0.36 + ((i * 3) % 5) * 0.52),
+                    offsetX + nx * along - nz * across,
+                    y - this.#root.position.y,
+                    offsetZ + nz * along + nx * across,
                     sign,
                     scale,
                     sign * travel * (4.2 + ((i * 7) % 11) * 0.84),
                     side * travel * (1.2 + ((i * 5) % 9) * 0.7),
                     travel * sign * (3.4 + ((i * 3) % 5) * 1.41),
+                    yaw,
                 );
             }
         }
@@ -318,16 +339,19 @@ export class BoardScene {
             return;
         }
         const { x, y, z, count, width, height, spacing, last } = b;
-        const midpoint = x + spacing * (count - 1) * 0.5;
+        const yaw = b.yaw ?? 0;
+        const nx = Math.cos(yaw),
+            nz = -Math.sin(yaw);
+        const mid = spacing * (count - 1) * 0.5;
+        const midpoint = this.#root.position.set(x + nx * mid, y, z + nz * mid);
         this.#root.visible = true;
         this.#base.visible = this.#floor.visible = !b.moving;
         if (b.moving) this.#sliding.paint(b, clock, midpoint, this.#reduced.matches, playerRoot);
         else {
             this.#sliding.hide();
-            this.#base.position.set(midpoint, 0, z);
+            this.#base.position.set(midpoint.x, 0, midpoint.z);
+            this.#floor.position.copy(this.#base.position);
         }
-        this.#root.position.set(midpoint, 0, z);
-        this.#floor.position.set(midpoint, 0, z);
         if (last?.id !== this.#last?.id) {
             this.#previous = last ? this.#last : null;
             this.#resetAt = null;
@@ -353,10 +377,21 @@ export class BoardScene {
             const refill = last?.score === last?.total ? count : (last?.score ?? 0);
             const appear = reloading && i < refill ? ease((restoreAge - (refill - i - 1) * 0.008) / 0.1) : 1;
             if (!appear) continue;
-            const sx = x + i * spacing + spacing * 0.36 - midpoint + shake;
+            const sx = i * spacing + spacing * 0.36 - mid + shake;
             const scale = this.#scale.set(spacing * 0.72, height * appear, width);
             for (const sign of [-1, 1])
-                this.#batch.half(i, sx, y - height * (0.5 - appear * (0.5 + sign * 0.25)), 0, sign, scale, 0, 0);
+                this.#batch.half(
+                    i,
+                    nx * sx,
+                    -height * (0.5 - appear * (0.5 + sign * 0.25)),
+                    nz * sx,
+                    sign,
+                    scale,
+                    0,
+                    0,
+                    0,
+                    yaw,
+                );
         }
         this.#pieces(this.#previous, clock, b);
         this.#pieces(last, clock, b);
@@ -365,7 +400,9 @@ export class BoardScene {
         const open = broken === count;
         const loaded = restoreAge >= 0.06 + (last?.score ?? 0) * 0.008;
         this.#guide.visible = !open && loaded;
-        this.#guide.position.set(front + shake - 0.003, y, z);
+        const guideDepth = spacing * broken + shake - 0.003;
+        this.#guide.rotation.y = yaw - Math.PI / 2;
+        this.#guide.position.set(x + nx * guideDepth, y, z + nz * guideDepth);
         this.#goal.visible = !b.moving && loaded && b.best < count && broken <= b.best;
         this.#goal.position.set(x + spacing * (b.best + 0.36) + shake, y, z + width / 2 + 0.023);
         const stop = last?.stop ?? (reloading && last.score < last.total ? last.point : null);
@@ -380,8 +417,14 @@ export class BoardScene {
         if (this.#prints.visible) this.#prints.position.set(last.origin.x, 0, last.origin.z);
         this.#badge.visible = open || !!(last?.finished && last.score === last.total && !loaded);
         const badgeCentre = last?.center ?? b;
-        const badgeX = last?.center ? last.center.x + spacing * last.total : front;
-        this.#badge.position.set(badgeX - 0.008, badgeCentre.y, badgeCentre.z);
+        const badgeDepth = spacing * (last?.center ? last.total : broken) - 0.008;
+        const bearing = badgeCentre.yaw ?? 0;
+        this.#badge.rotation.y = bearing;
+        this.#badge.position.set(
+            badgeCentre.x + Math.cos(bearing) * badgeDepth,
+            badgeCentre.y,
+            badgeCentre.z - Math.sin(bearing) * badgeDepth,
+        );
         this.#badge.scale.setScalar(!last || this.#reduced.matches ? 1 : 0.35 + 0.75 * ease((clock - last.time) / 0.1));
     }
 }

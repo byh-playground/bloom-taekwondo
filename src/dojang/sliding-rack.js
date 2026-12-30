@@ -92,11 +92,15 @@ export class SlidingRack {
         this.#dolly.visible = this.#fork.visible = true;
         this.#marker.paint(b, clock, playerRoot, reduced);
         this.#trim.color.setHex(b.travelling ? 0xffc144 : 0x76ffdb);
-        this.#dolly.position.set(midpoint, 0, z);
+        const yaw = b.yaw ?? 0;
+        const nx = Math.cos(yaw),
+            nz = -Math.sin(yaw);
+        this.#dolly.rotation.y = this.#fork.rotation.y = yaw;
+        this.#dolly.position.set(midpoint.x, 0, midpoint.z);
         const bottom = SLEEVE_TOP - 0.01;
         this.#piston.scale.y = baseY - bottom;
         this.#piston.position.y = (bottom + baseY) * 0.5;
-        this.#fork.position.set(midpoint, baseY, z);
+        this.#fork.position.set(midpoint.x, baseY, midpoint.z);
         if (this.#lastClock === clock) return;
         const dt = clock - this.#lastClock;
         const dx = x - this.#lastX,
@@ -106,25 +110,32 @@ export class SlidingRack {
         this.#lastY = y;
         this.#lastZ = z;
         this.#lastClock = clock;
-        const length = Math.hypot(dy, dz);
+        const forward = nx * dx + nz * dz;
+        const lateral = nx * dz - nz * dx;
+        const length = Math.hypot(dy, lateral);
         if (dt > 0 && dt < 0.16)
             for (const wheel of this.#wheels) {
-                wheel.rotation.x += dz / 0.082;
-                wheel.rotation.z -= dx / 0.082;
+                wheel.rotation.x += lateral / 0.082;
+                wheel.rotation.z -= forward / 0.082;
             }
         const visible = b.ready && !b.travelling && dt > 0 && dt < 0.16 && length / dt > 0.08;
         this.#arrow.visible = visible;
         this.#wake.visible = visible && !reduced;
         if (!visible) return;
         const up = dy / length,
-            across = dz / length;
+            across = lateral / length;
         const edge = 0.5 / Math.max(Math.abs(up) / height, Math.abs(across) / width);
-        const angle = Math.atan2(dz, dy);
-        this.#wake.rotation.x = this.#arrow.rotation.x = angle;
+        const angle = Math.atan2(lateral, dy);
+        this.#wake.rotation.set(angle, yaw, 0, 'YXZ');
+        this.#arrow.rotation.copy(this.#wake.rotation);
         // The lower edge has a moving shoe. Leave space for the pointer below it.
         const lead = edge + 0.135 + 0.08 * Math.max(0, -up);
-        this.#arrow.position.set(x - 0.055, y + lead * up, z + lead * across);
-        this.#wake.position.set(x - 0.02, y - edge * up, z - edge * across);
+        this.#arrow.position.set(
+            x - 0.055 * nx - lead * across * nz,
+            y + lead * up,
+            z - 0.055 * nz + lead * across * nx,
+        );
+        this.#wake.position.set(x - 0.02 * nx + edge * across * nz, y - edge * up, z - 0.02 * nz - edge * across * nx);
         const strength = Math.min(1, length / dt);
         this.#wake.scale.y = 0.22 + 0.78 * strength;
     }

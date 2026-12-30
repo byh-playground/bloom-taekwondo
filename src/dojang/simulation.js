@@ -1306,7 +1306,7 @@ export class Dojang {
                         .addScaledVector(this.#bag.linvel(), -180 * DT),
                     true,
                 );
-            this.#boards?.advance(DT, this.#arcade?.stage);
+            this.#boards?.advance(DT, this.#arcade?.stage, this.#fighter.root);
             this.#world.step();
             const redOpening = this.#opponent?.opening;
             const blueOpening = this.#fighter.opening;

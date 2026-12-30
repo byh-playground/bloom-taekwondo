@@ -7,6 +7,7 @@ export class SpatialHud {
     #cue;
     #cuePlaced;
     #aim;
+    #bullseye;
     #point = {};
     #player = {};
     #layout = {
@@ -25,8 +26,9 @@ export class SpatialHud {
         this.#canvas = canvas;
         this.#cue = element('cue');
         this.#aim = element('aim');
+        this.#bullseye = element('board-sight');
         this.#controls = document.querySelectorAll(
-            'header > *, #board-hud, #match-hud, #result, #show, #push, #heavy, #touch > *, footer',
+            'header > *, #arcade-hud, #board-hud, #match-hud, #result, #show, #push, #heavy, #touch > *, footer',
         );
         // One HUD for the document lifetime. Cache only layout geometry, never moving poses.
         const resize = new ResizeObserver(() => {
@@ -53,6 +55,18 @@ export class SpatialHud {
     #protectPlayer(frame) {
         const head = frame.parts[2][0],
             torso = frame.parts[1][0];
+        if (frame.boards?.moving) {
+            // Project first: world left and right exchange places mid-orbit.
+            const scale = this.#scene.pixelsPerMeter;
+            const { x: hx, y: hy } = this.#scene.worldToScreenInto(head.x, head.y, head.z, this.#point);
+            const { x: tx, y: ty } = this.#scene.worldToScreenInto(torso.x, torso.y, torso.z, this.#point);
+            const { x: fx, y: fy } = this.#scene.worldToScreenInto(...frame.root, this.#point);
+            this.#player.x = Math.min(hx, tx, fx) - 0.32 * scale;
+            this.#player.y = Math.min(hy, ty, fy) - 0.3 * scale;
+            this.#player.width = Math.max(hx, tx, fx) + 0.32 * scale - this.#player.x;
+            this.#player.height = Math.max(hy, ty, fy) - this.#player.y;
+            return;
+        }
         this.#scene.worldToScreenInto(Math.min(head.x, torso.x) - 0.32, head.y + 0.3, head.z, this.#point);
         this.#player.x = this.#point.x;
         this.#player.y = this.#point.y;
@@ -71,15 +85,16 @@ export class SpatialHud {
         const center = practice || frame.boards ? frame.bag : frame.opponent.parts[1][0];
         const { width, height, placements } = this.#layout;
         const [above, right, left, below] = placements;
-        const radius = practice ? 0.3 : 0.35;
+        const radius = frame.boards?.moving ? 0 : practice ? 0.3 : 0.35;
+        const pad = frame.boards?.moving ? 0.35 * this.#scene.pixelsPerMeter : 0;
         const clearance = frame.boards
             ? frame.boards.y + frame.boards.height / 2 + 0.13
             : practice
               ? top.y + 0.91
               : Math.max(top.y, frame.parts[2][0].y) + 0.36;
         this.#candidate(above.anchor, top.x, clearance, top.z, 0, -height / 2);
-        this.#candidate(right.anchor, center.x + radius, center.y, center.z, width / 2, 0);
-        this.#candidate(left.anchor, center.x - radius, center.y, center.z, -width / 2, 0);
+        this.#candidate(right.anchor, center.x + radius, center.y, center.z, width / 2 + pad, 0);
+        this.#candidate(left.anchor, center.x - radius, center.y, center.z, -width / 2 - pad, 0);
         this.#candidate(
             below.anchor,
             center.x,
@@ -105,9 +120,13 @@ export class SpatialHud {
         if (!this.#cue.hidden) this.#hint(frame, practice);
         else this.#dirty = true;
         if (!this.#aim.hidden && mark) this.#place(this.#aim, resolveAnchorInto(this.#scene, mark.point, this.#point));
+        const sight = this.#bullseye;
+        const reveal = frame.boards?.moving && frame.boards.ready && this.#scene.boardObscured(frame);
+        if (sight.hidden === !!reveal) sight.hidden = !reveal;
         if (frame.boards) {
             const { x, y, z } = frame.boards;
             const projected = this.#scene.worldToScreenInto(x, y, z, this.#point);
+            if (reveal) sight.style.translate = projected.x + 'px ' + projected.y + 'px';
             this.#canvas.dataset.boardX = String(projected.x);
             this.#canvas.dataset.boardY = String(projected.y);
         }

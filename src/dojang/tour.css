@@ -1176,3 +1176,22 @@ body[data-ring] #finish-call {
         font-size: 11px;
     }
 }
+
+#board-sight {
+    pointer-events: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    transform: translate(-50%, -50%);
+    border: 2px solid #fff4bc;
+    background: radial-gradient(circle, #fff5b8 0 17%, #e54126cf 20% 44%, transparent 47%);
+    border-radius: 50%;
+    width: clamp(21px, 4vh, 32px);
+    aspect-ratio: 1;
+    box-shadow:
+        0 0 0 2px #35192999,
+        0 0 9px #ffb44f;
+}
+body:not([data-screen='moving']) #board-sight {
+    display: none;
+}

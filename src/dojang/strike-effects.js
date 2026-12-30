@@ -89,7 +89,10 @@ export class StrikeEffects {
             canvas.height = height;
         }
         const origin = scene.worldToScreenInto(0, 0, 0, this.#point).x;
-        const unit = Math.abs(scene.worldToScreenInto(1, 0, 0, this.#point).x - origin);
+        const dx = scene.worldToScreenInto(1, 0, 0, this.#point).x - origin;
+        const unit = frame.boards?.moving
+            ? Math.hypot(dx, scene.worldToScreenInto(0, 0, 1, this.#point).x - origin)
+            : Math.abs(dx);
         ctx.save();
         ctx.scale(dpr, dpr);
         if (!reducedMotion) {
