@@ -1,6 +1,6 @@
 import { DuelPerspective } from './duel-perspective.js';
 import { DojangInputMailbox } from './input-mailbox.js';
-import { connectOneToOneMatch } from '../../sdk/transport.js';
+import { connectInvite, connectOneToOneMatch } from '../../sdk/transport.js';
 import { bindSimulationPacketTransport } from '../../sdk/simulation-host.js';
 
 // The ordered app channel carries votes. READY echoes the other player's
@@ -37,6 +37,40 @@ function roundTransport(carrier, round) {
 }
 
 const emptySeries = () => ({ player: 0, opponent: 0, draw: 0 });
+
+// A mobile host may still be sending the link in a messenger when the
+// peer arrives. Exchange readiness only once the game is in the foreground.
+function waitForFriend(room, signal) {
+    return new Promise((resolve, reject) => {
+        const message = Uint8Array.of(4);
+        let timer, unsubscribe;
+        function finish(error) {
+            clearInterval(timer);
+            unsubscribe?.();
+            signal.removeEventListener('abort', abort);
+            document.removeEventListener('visibilitychange', announce);
+            if (error) reject(error);
+            else resolve();
+        }
+        const abort = () => finish(new Error('Invitation closed'));
+        function announce() {
+            if (document.hidden) return false;
+            try {
+                return room.app.send(message) !== false;
+            } catch (error) {
+                finish(error);
+                return false;
+            }
+        }
+        unsubscribe = room.app.subscribe((bytes) => {
+            if (bytes.length === 1 && bytes[0] === 4 && announce()) finish();
+        });
+        signal.addEventListener('abort', abort, { once: true });
+        document.addEventListener('visibilitychange', announce);
+        timer = setInterval(announce, 500);
+        announce();
+    });
+}
 
 export class OnlineDuel {
     static url = 'wss://bloom-matchmaking.byh-playground.workers.dev/matchmaking';
@@ -109,7 +143,7 @@ export class OnlineDuel {
         if (this.#requested) return 'waiting';
         return this.#offered ? 'offered' : 'available';
     }
-    async join(version, mode = 'sparring') {
+    async join(version, mode = 'sparring', invite = null) {
         if (!MODES.includes(mode)) throw new RangeError('Unknown online duel mode');
         this.leave();
         this.#mode = mode;
@@ -119,18 +153,20 @@ export class OnlineDuel {
         try {
             await this.#host.start();
             if (this.#request !== request) return;
-            const { room, matchId } = await this.#connect({
-                url: OnlineDuel.url,
-                gameCode: 'taekwondo',
-                mode,
-                version,
-                signal: request.signal,
-                onQueued: () => {
-                    if (this.#request !== request) return;
-                    this.#phase = 'waiting';
-                    this.#status('waiting');
-                },
-            });
+            const { room, matchId } = invite
+                ? await connectInvite({ invite, signal: request.signal })
+                : await this.#connect({
+                      url: OnlineDuel.url,
+                      gameCode: 'taekwondo',
+                      mode,
+                      version,
+                      signal: request.signal,
+                      onQueued: () => {
+                          if (this.#request !== request) return;
+                          this.#phase = 'waiting';
+                          this.#status('waiting');
+                      },
+                  });
             if (this.#request !== request) {
                 room.close();
                 return;
@@ -148,6 +184,13 @@ export class OnlineDuel {
                 if (this.#room === room) this.#message(bytes);
             });
             await room.opened;
+            if (invite && this.#room === room) {
+                this.#status('connected');
+                this.#timer = setTimeout(() => {
+                    if (this.#room === room) this.leave('failed');
+                }, 60000);
+                await waitForFriend(room, request.signal);
+            }
             if (this.#room === room) this.#begin(this.#prepare(0));
         } catch (error) {
             if (this.#request === request) {

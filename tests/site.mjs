@@ -37,6 +37,7 @@ try {
         'tour.browser',
         'controls.browser',
         'online-rematch.browser',
+        'online-invite.browser',
         'canvas',
         'host.browser',
         'dojang.browser',

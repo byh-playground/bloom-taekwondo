@@ -1,3 +1,4 @@
+import { FriendInvites } from './friend-invites.js';
 import { DojangSound } from './sound.js';
 import { RIVALS } from './rivals.js';
 import { MatchFeel } from './match-feel.js';
@@ -41,6 +42,7 @@ class DojangApplication {
     #localPose;
     #localPoseGeneration;
     #online;
+    #invites;
     #inGame;
     #ending;
     #result;
@@ -60,6 +62,8 @@ class DojangApplication {
         this.#spatialHud = new SpatialHud(this.#scene, this.#canvas, this.#element, () => this.#hud.cuePlaced());
         this.#host = new DojangHost({ receive: this.#receiveFrame, event: this.#receiveEvent, error: this.#fail });
         this.#local = new LocalDojang(this.#host, this.#receiveLocal, this.#applyLocalConfirmed, this.#fail);
+        // Navigation canonicalizes the hash immediately, so capture the incoming link first.
+        const entryUrl = location.href;
         this.#navigation = createNavigation({
             normalize: ({ screen, item }) => ({
                 screen: ['main', 'practice', 'break', 'moving', 'match', 'ring', 'tour', 'challenge'].includes(screen)
@@ -85,6 +89,7 @@ class DojangApplication {
                     this.#hud.rematch(this.#online);
                     return;
                 }
+                this.#invites.update(status);
                 if (status === 'pair') {
                     this.#local.close();
                 } else if (status === 'failed' || status === 'disconnected' || status === 'idle') {
@@ -93,11 +98,12 @@ class DojangApplication {
                     }
                 }
                 this.#syncOnlineButton();
-                this.#hud.matchmaking(status, this.#online.mode);
+                this.#hud.matchmaking(this.#invites.open ? 'idle' : status, this.#online.mode);
                 if (status === 'disconnected' && this.#screen() !== 'main')
                     this.#navigation.navigate({ screen: 'main' });
             },
             () => {
+                this.#invites.close();
                 this.#onlinePose = new PeerPoseView();
                 this.#pacer.rebase();
                 // Rematches reuse the current route, but need a fresh HUD and input cycle.
@@ -149,8 +155,26 @@ class DojangApplication {
             () => this.#navigation.replace({ screen: 'main' }),
             this.#sound,
         );
+        this.#invites = new FriendInvites(
+            this.#element,
+            this.#version ?? 'dev',
+            (invite) => {
+                if (invite.mode === 'ring') this.#scene.prepareCliff();
+                this.#online.join(invite.version, invite.mode, invite);
+            },
+            () => this.#online.leave(),
+        );
         this.#bindControls();
         this.#run();
+        this.#invites.accept(entryUrl);
+        // A popstate listener can already have normalized location.hash.
+        // The hashchange event still carries the original invitation.
+        window.addEventListener('hashchange', ({ newURL }) => {
+            if (!/^#invite(?:=|$)/.test(new URL(newURL).hash) || this.#invites.owns(newURL)) return;
+            this.#online.leave();
+            this.#navigation.replace({ screen: 'main' }, { force: true });
+            this.#invites.accept(newURL);
+        });
     }
     #bindControls() {
         this.#element('pause-home').onclick = this.#goHome;
@@ -175,7 +199,10 @@ class DojangApplication {
         window.addEventListener('online', this.#syncOnlineButton);
         this.#syncOnlineButton();
         const onlinePicker = this.#element('online-select');
-        this.#element('online-start').onclick = () => onlinePicker.showModal();
+        this.#element('online-start').onclick = () => {
+            this.#invites.select(false);
+            onlinePicker.showModal();
+        };
         this.#element('online-close').onclick = () => onlinePicker.close();
         const findOpponent = (mode) => {
             // Build and upload the cliff before either peer starts its first simulation tick.
@@ -185,7 +212,8 @@ class DojangApplication {
         for (const mode of ['sparring', 'ring']) {
             this.#element('online-' + mode).onclick = () => {
                 onlinePicker.close();
-                findOpponent(mode);
+                if (this.#invites.friends) this.#invites.host(mode);
+                else findOpponent(mode);
             };
         }
         this.#element('rematch-switch').onclick = () => {
@@ -269,7 +297,7 @@ class DojangApplication {
         document.addEventListener('click', (e) => {
             if (
                 e.target.closest(
-                    '#boards-open, #boards-close, #tour-stamps button, #tour-photo, #online-start, #online-sparring, #online-ring, #online-close, #online-cancel, #online-other, #rematch-switch, body[data-seat] #restart-match, #resume, #game-menu, #result-home, #pause-home, #tour-close, #show',
+                    '#boards-open, #boards-close, #tour-stamps button, #tour-photo, #online-start, #invite-public, #invite-friends, #invite-copy, #invite-share, #invite-cancel, #online-sparring, #online-ring, #online-close, #online-cancel, #online-other, #rematch-switch, body[data-seat] #restart-match, #resume, #game-menu, #result-home, #pause-home, #tour-close, #show',
                 )
             )
                 this.#sound.play('select', 0.63);
@@ -450,6 +478,7 @@ class DojangApplication {
         this.#clear();
         this.#element('board-select').close();
         this.#element('online-select').close();
+        this.#invites.close();
         document.body.dataset.screen = mode;
         this.#element('mode-title').textContent = online
             ? '온라인 ' + (ring ? '장외전' : '겨루기') + ' · ' + (this.#online.guest ? '홍' : '청')

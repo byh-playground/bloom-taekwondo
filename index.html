@@ -1930,8 +1930,16 @@
                 </p>
             </div>
         </main>
-        <dialog id="online-select" aria-labelledby="online-title">
-            <h2 id="online-title">온라인 1대1</h2>
+        <dialog id="online-select" aria-label="온라인 1대1">
+            <div id="online-title" role="group" aria-label="대전 방식">
+                <button id="invite-public" type="button" aria-pressed="true">공개 매칭</button>
+                <button id="invite-friends" type="button" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="m10 14 4-4m-5 0-3 3a4 4 0 0 0 6 6l3-3m0-2 3-3a4 4 0 1 0-6-6L9 8" />
+                    </svg>
+                    친구 초대
+                </button>
+            </div>
             <div class="mode-choices">
                 <button id="online-sparring" type="button" autofocus>
                     <svg viewBox="0 0 200 100" aria-hidden="true" stroke="none">
@@ -1980,6 +1988,20 @@
             <button type="button" id="online-close" aria-label="닫기">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5" /></svg>
             </button>
+        </dialog>
+        <dialog id="invite-room" aria-labelledby="invite-title" aria-describedby="invite-status">
+            <h2 id="invite-title">친구 초대</h2>
+            <p id="invite-status" role="status"></p>
+            <div id="invite-tools" hidden>
+                <p class="invite-time">링크는 만든 뒤 5분 동안 유효해요.</p>
+                <input type="text" readonly id="invite-url" aria-label="친구 초대 링크" />
+                <div>
+                    <button type="button" class="action-button primary" id="invite-copy" autofocus>링크 복사</button>
+                    <button type="button" class="action-button secondary" id="invite-share">공유하기</button>
+                </div>
+                <p id="invite-note" role="status"></p>
+            </div>
+            <button class="action-button secondary" type="button" id="invite-cancel">초대 취소</button>
         </dialog>
         <dialog id="board-select" aria-labelledby="board-title">
             <h2 id="board-title">송판 격파</h2>
