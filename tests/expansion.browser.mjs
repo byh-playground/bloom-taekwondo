@@ -54,6 +54,18 @@ try {
     await page.tap('#boards-open');
     await page.tap('#moving-start');
     await page.waitForSelector('#arena[data-board-streak="0"][data-board-x]');
+    // Circle the very first rack with its one-time hint still visible.
+    // A reversed camera used to create a negative-width HUD obstacle.
+    await page.keyboard.down('d');
+    await page.waitForFunction(() => Number(document.querySelector('#arena').dataset.x) > 0.8, null, { timeout: 4500 });
+    await page.keyboard.up('d');
+    const behind = await state();
+    assert.ok(+behind.boardX > 0 && +behind.boardX < 844 && +behind.boardY > 50 && +behind.boardY < 390);
+    assert.deepEqual(errors, []);
+    await home();
+    await page.tap('#boards-open');
+    await page.tap('#moving-start');
+    await page.waitForSelector('#arena[data-board-streak="0"][data-board-x]');
     const start = await state();
     assert.equal(start.boardBest, '0');
     assert.equal(start.arcadeStage, '1');

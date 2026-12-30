@@ -85,6 +85,7 @@ export class BoardHud {
         this.#stage = 1;
         this.#advancedAttempt = undefined;
         this.#previous = this.#high;
+        this.#id('board-sight').hidden = true;
         this.#id('arcade-hud').hidden = mode !== 'moving';
 
         this.#id('moving-start').querySelector('span').textContent =

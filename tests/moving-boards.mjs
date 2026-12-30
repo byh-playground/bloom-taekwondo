@@ -18,6 +18,55 @@ const dt = 1 / HZ;
 const kick = ({ x, y, z }) => ({ kind: 'light', target: { x, y, z } });
 const tick = (game, attack) => game.advance({ dt, x: 0, z: 0, attack });
 
+function verifyFace(b) {
+    assert.deepEqual(b.last.center, { x: b.x, y: b.y, z: b.z, yaw: b.yaw });
+    const nx = Math.cos(b.yaw),
+        nz = -Math.sin(b.yaw);
+    const marks = b.last.stop ? [...b.last.marks, b.last.stop] : b.last.marks;
+    for (const [j, p] of marks.entries()) {
+        const dx = p.x - b.x,
+            dz = p.z - b.z;
+        assert.ok(Math.abs(dx * nx + dz * nz - j * b.spacing) < 1e-5, 'each mark is on its own rotated sheet');
+        assert.ok(Math.abs(p.y - b.y) <= b.height / 2 + 1e-5);
+        assert.ok(Math.abs(dz * nx - dx * nz) <= b.width / 2 + 1e-5);
+    }
+}
+
+// Reach both side faces, circle behind the old fixed front, and cross the
+// -PI/+PI seam using only movement. Kick on the very next tick without settling.
+for (const turn of [Math.PI / 2, -Math.PI / 2, Math.PI, Math.PI * 1.25]) {
+    const around = new Dojang({ mode: 'moving' });
+    try {
+        let f = around.snapshot();
+        const steps = 97;
+        for (let i = 1; i <= steps; i++) {
+            const t = (turn * i) / steps;
+            const dx = f.boards.x - 0.78 * Math.cos(t) - f.root[0];
+            const dz = f.boards.z - 0.78 * Math.sin(t) - f.root[2];
+            const rate = Math.min(3, 1 / Math.hypot(dx, dz));
+            const previous = f.boards.yaw;
+            f = around.advance({ dt: 1 / 60, x: dx * rate, z: dz * rate });
+            assert.ok(Math.abs(f.boards.yaw - previous) < 0.13, 'continuous rack bearing during orbit');
+        }
+        assert.ok(Math.abs(f.boards.yaw + turn) < 0.25);
+        f = tick(around, kick(f.boards));
+        assert.equal(f.last.id, 1, 'the first input after a turn must start a kick');
+        for (let i = 0; i < HZ && !f.boards.last?.finished; i++) f = tick(around);
+        assert.ok(f.boards.last?.score > 0, 'a strike can land from every approach side');
+        if (turn === Math.PI) assert.ok(f.last.incoming.x < -0.75);
+        if (Math.abs(turn) === Math.PI / 2) assert.ok(Math.sign(turn) * f.last.incoming.z > 0.75);
+        const yaw = f.boards.yaw;
+        for (let i = 0; i < HZ && !f.boards.ready; i++) {
+            assert.equal(f.boards.yaw, yaw);
+            verifyFace(f.boards);
+            f = tick(around);
+        }
+        assert.equal(f.boards.ready, true);
+    } finally {
+        around.free();
+    }
+}
+
 // The carriage must stay where the foot hit it until recovery. A missed
 // follow-up does not relocate the target or invent another contact.
 const game = new Dojang({ mode: 'moving', best: 31 });
@@ -36,15 +85,10 @@ try {
         for (const axis of ['x', 'y', 'z']) assert.equal(b[axis], f.bag[axis]);
         if (!b.ready) {
             held++;
-            assert.deepEqual(b.last.center, { x: b.x, y: b.y, z: b.z });
+            verifyFace(b);
             assert.equal(b.streak, 1);
             assert.equal(b.last.streak, 1);
             assert.equal(b.last.record, false);
-            for (const [j, mark] of b.last.marks.entries()) {
-                assert.ok(Math.abs(mark.x - b.x - j * b.spacing) < 1e-5);
-                assert.ok(Math.abs(mark.y - b.y) <= b.height / 2 + 1e-5);
-                assert.ok(Math.abs(mark.z - b.z) <= b.width / 2 + 1e-5);
-            }
         }
         if (b.misses !== before.misses) {
             missed++;
@@ -65,7 +109,8 @@ try {
 const edge = new Dojang({ mode: 'moving' });
 try {
     let f;
-    for (let i = 0; i < 155; i++) f = tick(edge, i === 30 ? kick({ ...RACK, y: 1.5, z: -0.26 }) : undefined);
+    for (let i = 0; i < 185; i++)
+        f = edge.advance({ dt, x: i < 6 ? -1 : 0, z: 0, attack: i === 80 ? kick(RACK) : undefined });
     assert.equal(f.boards.last.score, 0);
     assert.equal(f.boards.attempt, 1);
     assert.equal(f.boards.misses, 0);
@@ -117,13 +162,19 @@ function play(track) {
         for (let t = 0; t < 60 * ROUND_SECONDS; t++) {
             const b = frame.boards,
                 aim = b.travelling ? b.destination : b;
-            const dx = aim.x - frame.root[0] - MOVING_STANDOFF,
+            const dx = aim.x - frame.root[0],
                 dz = aim.z - frame.root[2],
-                distance = Math.hypot(dx, dz);
+                gap = Math.hypot(dx, dz),
+                distance = gap - MOVING_STANDOFF;
             const busy = frame.recovery || frame.phase;
-            const fire = track ? !busy && b.ready && !b.travelling && t >= next && distance < 0.22 : t % 20 === 0;
+            const fire = track
+                ? !busy && b.ready && !b.travelling && t >= next && Math.abs(distance) < 0.22
+                : t % 20 === 0;
             if (fire) next = t + 42;
-            const move = !track || busy || fire || distance < 0.095 ? 0 : Math.min(1, distance * 2.7) / distance;
+            const move =
+                !track || busy || fire || Math.abs(distance) < 0.095 || gap < 0.001
+                    ? 0
+                    : Math.max(-1, Math.min(1, distance * 2.7)) / gap;
             frame = world.advance({ dt: 1 / 60, x: dx * move, z: dz * move, attack: fire ? kick(b) : null });
             if (frame.boards.attempt !== b.attempt) centres.push(frame.boards.last.center);
             maxX = Math.max(maxX, frame.root[0]);

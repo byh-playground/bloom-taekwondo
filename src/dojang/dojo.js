@@ -1,4 +1,3 @@
-import { chaseMovement } from './chase-view.js';
 import { DojangSound } from './sound.js';
 import { RIVALS } from './rivals.js';
 import { MatchFeel } from './match-feel.js';
@@ -36,6 +35,7 @@ class DojangApplication {
     #failed;
     #epoch;
     #mark;
+    #steering = false;
     #screen;
     #onlinePose;
     #localPose;
@@ -589,7 +589,8 @@ class DojangApplication {
     #submitInput = () => {
         if (!this.#inGame() || this.#failed || (!this.#online.active && !this.#local.active)) return;
         const axes = this.#input.sample(performance.now(), this.#active());
-        const command = this.#screen() === 'moving' ? chaseMovement(axes) : axes;
+        this.#steering = this.#screen() === 'moving' && !!(axes.x || axes.z);
+        const command = this.#steering ? this.#scene.chaseMovement(axes) : axes;
         if (this.#online.active ? this.#online.sendInput(command) : this.#local.sendInput(command))
             this.#input.consume();
     };
@@ -600,6 +601,8 @@ class DojangApplication {
             if (this.#inGame()) {
                 this.#feel.present(pose);
                 this.#spatialHud.present(pose, this.#inPractice(), this.#mark);
+                // Reproject held axes when the view moves without a new device event.
+                if (this.#steering && pose.boards?.moving && this.#active()) this.#submitInput();
             } else this.#scene.paint(pose);
         }
     };

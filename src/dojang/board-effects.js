@@ -66,6 +66,7 @@ export class BoardCues {
 // individual world contacts and are reprojected when the camera follows a kick.
 export class BoardEffects {
     #point = {};
+    #tip = {};
     static active(last, clock, reduced) {
         if (!last || clock < last.time) return false;
         const end = last.score ? fractureTime(last, last.score - 1) : last.time;
@@ -75,6 +76,12 @@ export class BoardEffects {
         const age = clock - last.time;
         const { point, score, total } = last;
         const first = scene.worldToScreenInto(point.x, point.y, point.z, this.#point);
+        let angle = 0;
+        const yaw = last.center?.yaw;
+        if (yaw !== undefined) {
+            const tip = scene.worldToScreenInto(point.x + Math.cos(yaw), point.y, point.z - Math.sin(yaw), this.#tip);
+            angle = Math.atan2(tip.y - first.y, tip.x - first.x);
+        }
         if (!score || reduced) {
             // A flex that didn't split the board must not shed wood.
             const t = clamp(age / 0.14);
@@ -87,7 +94,7 @@ export class BoardEffects {
             c.lineWidth = 0.021;
             c.beginPath();
             const r = reduced ? 0.135 : 0.1 + 0.17 * t;
-            c.ellipse(0, 0, r * 0.55, r, 0, 0, TAU);
+            c.ellipse(0, 0, r * 0.55, r, angle, 0, TAU);
             c.stroke();
             c.restore();
             return;
@@ -104,10 +111,13 @@ export class BoardEffects {
             c.translate(p.x, p.y);
             c.scale(unit, unit);
             if (i === 0 || finish) {
+                c.save();
+                c.rotate(angle);
                 this.#wave(c, elapsed, finish, seed);
                 this.#jet(c, elapsed, finish, seed);
+                c.restore();
             }
-            this.#splinters(c, elapsed, seed, i === 0 ? 14 : finish ? 17 : 6);
+            this.#splinters(c, elapsed, seed, i === 0 ? 14 : finish ? 17 : 6, angle);
             if (last.record && last.finished && i === score - 1) this.#glints(c, elapsed, seed);
             c.restore();
         }
@@ -210,7 +220,9 @@ export class BoardEffects {
             c.fill();
         }
     }
-    #splinters(c, age, seed, count) {
+    #splinters(c, age, seed, count, bearing) {
+        const nx = Math.cos(bearing),
+            ny = Math.sin(bearing);
         for (let j = 0; j < count; j++) {
             const k = seed + j * 7;
             const t = age / (0.19 + noise(k) * 0.35);
@@ -218,8 +230,10 @@ export class BoardEffects {
             const width = 0.022 + 0.029 * noise(k + 2);
             const size = 0.074 + 0.13 * noise(k + 3);
             const speed = 0.52 + 1.05 * noise(k + 4);
-            const x = (j % 5 === 0 ? -1 : 1) * speed * (1 - (1 - t) ** 3);
-            const y = (noise(k + 5) - 0.63) * speed * (1 - (1 - t) ** 4) + age * age * 4.905;
+            const along = (j % 5 === 0 ? -1 : 1) * speed * (1 - (1 - t) ** 3);
+            const across = (noise(k + 5) - 0.63) * speed * (1 - (1 - t) ** 4);
+            const x = along * nx - across * ny;
+            const y = along * ny + across * nx + age * age * 4.905;
             c.globalAlpha = clamp((1 - t) * 2.2);
             if (j % 3 === 0) {
                 c.fillStyle = '#fffea5';

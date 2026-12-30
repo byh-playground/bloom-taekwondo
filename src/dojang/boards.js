@@ -1,10 +1,10 @@
 import { RackTravel } from './rack-travel.js';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { BOARD_START as START_COUNT, BOARD_LIMIT as LIMIT, MOVING_COUNT, MOVING_STANDOFF, RACK } from './board-spec.js';
 const HALF_DEPTH = 0.009;
 const WORK = 5;
-const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
+const UP = new Vector3(0, 1, 0);
 
 // A fixed pad has no solver mass to yield to the foot. Query its actual shape,
 // spend the incoming normal energy once and turn the first survivor solid.
@@ -12,6 +12,9 @@ export class BoardRack {
     body;
     ready = true;
     #travel;
+    #yaw = 0;
+    #inward = new Vector3(1, 0, 0);
+    #rotation = new Quaternion();
     get last() {
         return this.#last;
     }
@@ -58,21 +61,40 @@ export class BoardRack {
         );
     }
     approach(x, input, z = 0) {
-        if (input.x <= 0) return input;
         if (this.#travel) {
             const center = this.body.translation();
-            const gap = center.x - x;
-            // Only ease the final step onto the mark. Both axes remain free
-            // behind the rack or when cutting across to the next lane.
-            if (gap <= 0 || Math.abs(z - center.z) > RACK.width) return input;
+            const dx = center.x - x,
+                dz = center.z - z;
+            const gap = Math.hypot(dx, dz);
+            if (gap < 0.025) return input;
+            const closing = (input.x * dx + input.z * dz) / gap;
+            // Keep circling and retreat at full speed, damping only the final
+            // inward step. The stand has no preferred world-space approach side.
             const factor = Math.max(0, Math.min(1, (gap - (MOVING_STANDOFF - 0.1)) / 0.28));
-            return factor === 1 ? input : { ...input, x: input.x * factor };
+            if (factor === 1 || closing <= 0) return input;
+            const brake = (closing * (1 - factor)) / gap;
+            return { ...input, x: input.x - dx * brake, z: input.z - dz * brake };
         }
+        if (input.x <= 0) return input;
         const factor = Math.max(0, Math.min(1, (RACK.x - x - 0.62) / 0.17));
         return factor === 1 ? input : { ...input, x: input.x * factor };
     }
-    advance(dt, stage = 1) {
-        if (this.#travel && this.ready) this.body.setNextKinematicTranslation(this.#travel.step(dt, stage));
+    advance(dt, stage = 1, root) {
+        if (!this.#travel || !this.ready) return;
+        const center = this.#travel.step(dt, stage);
+        this.body.setNextKinematicTranslation(center);
+        const dx = center.x - root.x,
+            dz = center.z - root.z;
+        if (Math.hypot(dx, dz) < 0.025) return;
+        const delta = Math.atan2(-dz, dx) - this.#yaw;
+        // Unwrap at +/- PI so the camera sees one continuous bearing.
+        this.#yaw += Math.atan2(Math.sin(delta), Math.cos(delta));
+        this.#rotation.setFromAxisAngle(UP, this.#yaw);
+        this.#inward.set(Math.cos(this.#yaw), 0, -Math.sin(this.#yaw));
+        this.body.setNextKinematicRotation(this.#rotation);
+    }
+    #axial(v) {
+        return this.#inward.x * v.x + this.#inward.z * v.z;
     }
     miss() {
         if (!this.#travel) return;
@@ -89,34 +111,49 @@ export class BoardRack {
             this.#origin = { x: root.x, z: root.z };
         }
         if (a.hit && (this.ready || this.#last.finished)) return null;
-        if (a.phase < 0.34 || a.phase > a.clip.contact + 0.1 || incoming.x <= 0.45) {
+        const speed = this.#axial(incoming);
+        if (a.phase < 0.34 || a.phase > a.clip.contact + 0.1 || speed <= 0.45) {
             if (a.hit) this.#last = { ...this.#last, finished: true };
             return null;
         }
 
         const center = this.#travel ? this.body.translation() : RACK;
         const collider = foot.collider(0);
+        const { x: nx, z: nz } = this.#inward;
         let index = a.hit ? this.#last.score : 0;
         let hit = null;
         while (index < this.#count) {
             // Repeat within a substep: fast feet can reach two adjacent sheets.
             // The next sheet is never credited until its own volume is touched.
             const surface = this.#centres[index];
-            if (this.#travel) surface.x = center.x + HALF_DEPTH + index * RACK.spacing;
+            const depth = index * RACK.spacing;
+            if (this.#travel) {
+                surface.x = center.x + nx * (HALF_DEPTH + depth);
+                surface.z = center.z + nz * (HALF_DEPTH + depth);
+            }
             surface.y = center.y;
-            surface.z = center.z;
-            const contact = collider.contactShape(this.#slab, surface, IDENTITY, 0);
+            const contact = collider.contactShape(this.#slab, surface, this.#rotation, 0);
             if (!contact) break;
-            const face = surface.x - HALF_DEPTH;
-            const point = { x: face, y: contact.point2.y, z: contact.point2.z };
+            // Face depth is local +X; the orthogonal vector (-nz,0,nx) is local +Z.
+            const offset = nx * (contact.point2.z - center.z) - nz * (contact.point2.x - center.x);
+            const point = {
+                x: center.x + nx * depth - nz * offset,
+                y: contact.point2.y,
+                z: center.z + nz * depth + nx * offset,
+            };
             if (!a.hit && !hit) {
-                if (contact.normal2.x >= -0.15 || (this.#travel && (foot.linvel().x <= 0.45 || root.x >= center.x)))
+                if (
+                    this.#axial(contact.normal2) >= -0.15 ||
+                    (this.#travel && (this.#axial(foot.linvel()) <= 0.45 || this.#axial(root) >= this.#axial(center)))
+                )
                     break;
                 this.ready = false;
-                this.#energy = 0.5 * foot.mass() * incoming.x ** 2;
+                this.#energy = 0.5 * foot.mass() * speed ** 2;
                 this.#last = {
                     id: (this.#last?.id ?? 0) + 1,
-                    ...(this.#travel ? { center: { x: center.x, y: center.y, z: center.z }, streak: 0 } : {}),
+                    ...(this.#travel
+                        ? { center: { x: center.x, y: center.y, z: center.z, yaw: this.#yaw }, streak: 0 }
+                        : {}),
                     score: 0,
                     total: this.#count,
                     point,
@@ -127,28 +164,33 @@ export class BoardRack {
                     stop: null,
                     finished: false,
                 };
-                hit = { point, speed: incoming.x, impulse: 0, incoming };
+                hit = { point, speed, impulse: 0, incoming };
             }
             // Near a supporting edge less of the panel flexes. The same impact
             // therefore propagates through fewer sheets than a centred one.
             const edge = Math.max(
                 Math.abs(point.y - center.y) / (RACK.height / 2),
-                Math.abs(point.z - center.z) / (RACK.width / 2),
+                Math.abs(offset) / (RACK.width / 2),
             );
             const cost = WORK * (1 + 1.5 * edge ** 2);
             const broken = this.#energy >= cost;
             const remaining = Math.max(0, this.#energy - cost);
             const impulse = Math.min(
-                foot.mass() * Math.max(0, foot.linvel().x),
+                foot.mass() * Math.max(0, this.#axial(foot.linvel())),
                 Math.sqrt(2 * foot.mass()) * (Math.sqrt(this.#energy) - Math.sqrt(remaining)),
             );
-            foot.applyImpulse(new Vector3(-impulse, 0, 0), true);
+            foot.applyImpulse(this.#inward.clone().multiplyScalar(-impulse), true);
             if (hit) hit.impulse += impulse;
             this.#energy = remaining;
             if (!broken) {
                 if (this.#travel && index === 0) this.#streak = 0;
                 this.#last = { ...this.#last, stop: point, finished: true };
-                this.#block.setTranslation({ x: face + 0.25, y: center.y, z: center.z });
+                if (this.#travel) this.#block.setRotation(this.#rotation);
+                this.#block.setTranslation({
+                    x: center.x + nx * (depth + 0.25),
+                    y: center.y,
+                    z: center.z + nz * (depth + 0.25),
+                });
                 this.#block.setEnabled(true);
                 break;
             }
@@ -183,6 +225,7 @@ export class BoardRack {
             ...(this.#travel
                 ? {
                       moving: true,
+                      yaw: this.#yaw,
                       x: center.x,
                       y: center.y,
                       z: center.z,
