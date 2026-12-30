@@ -1,8 +1,8 @@
 {
     "repository": "byh-playground/bloom-gamekit",
-    "version": "0.85.0",
-    "source": "eabc9bb908d8dc8faaa41826db1c1abc6daa1977",
-    "dist": "b768579fadb0a67e99f93cbfc97eede809db017f",
+    "version": "0.86.1",
+    "source": "428d5f89ed53f5939ce249522be252027c01edb9",
+    "dist": "72c85a81e1f169b827730d9853e56f1e59c50375",
     "sha256": {
         "kinematics.js": "df75cae52017cc183a38c9fafaaf11b407fc60e09c80652d59ae9ae82d7fd3bd",
         "motion-training.js": "c09a75a8d5136f492378ff134bf0a21a91581011660da48ba309b9839d57cdcc",
@@ -10,10 +10,10 @@
         "browser-loader.js": "fa121a276a8804d54c6995df0fd156051403b77597d94b89963d1968caaf1e44",
         "navigation.js": "ad27dc03067677c7eb89558bb4134caa61f91fcca4f33f408fa63a1367d16a8c",
         "scenario.js": "8183bb4ed71e1d32f76fdb0060c91d966aa579b10366b55d888847951e3242ab",
-        "transport.js": "156ff606bedea36ea98607f12fc611438aa652699b144b0720bd49b97dab635d",
+        "transport.js": "3035a85bfb25ba7f698323b5fc67664230094a225987980f055f7dcda9f58a30",
         "interpolation.js": "23c5b6acf57e759447f8c68360a1e20ec6d082545860bd79fa5b5154b0db1618",
         "deterministic.js": "a71297486a84dd489be59dd7ad532831bb9f55c902e0a384b694ff237fb48df6",
-        "rollback.js": "13e9f10dbc776de2668493f557f250a987c7d69f69c223131f2160e0648d2f6d",
+        "rollback.js": "67810ce421bf5440394cbae1ee0b171c82ac8faf84f99297bdc6958c69799224",
         "simulation-host.js": "0dd91924995e4b06bf97b477215c94ca06e2960ddf126c86c39a7e802e2655fe",
         "simulation-host-worker.js": "c8f7a940bf2bedccb46ede1908ab139cdd24a0b87b0c256ea9896a7f10ba7739",
         "input.js": "5b71153c62daed99f2101111f40b108f250ad0265ee9dbc0524bf5f2be3eeee3",
@@ -28,9 +28,9 @@
         "motion_trainer.py": "7b549594a0920bcf56da7e7f3ca9a35e7c7ac388b2f3b4b37ec4ca059951f666",
         "body_motion.py": "1301f3b63634b7645954e3ede77a9db05e7a2fd7e806dcf23c36677c62777f73",
         "motion_video.py": "581a7d3a6f7e6a465e1e3a561f193442e92b19a0abf759da9b503b755466b309",
-        "motion_retarget.py": "38adca7dc35cb97b661d80ee145a9ff0ee9bb29153fa7eda151fc5f8289ffa25",
+        "motion_retarget.py": "513805771edf58abd9fc5c28ae258d688251e418aae63dd88cacef8cf9f17b56",
         "motion_compare.py": "c4f7b796eb2a5eaa873104aa369bd404f419cfa087898d07f583f1025b5f196f"
     },
-    "trainerSource": "eabc9bb908d8dc8faaa41826db1c1abc6daa1977",
-    "tag": "v0.85.0"
+    "trainerSource": "428d5f89ed53f5939ce249522be252027c01edb9",
+    "tag": "v0.86.1"
 }

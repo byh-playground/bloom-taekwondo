@@ -1,36 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
-
-// Node owns just the queue and ephemeral Nostr relays. Both users still run the
-// bundled transport, actual WebRTC channels, Workers, input and game physics.
+import { launch, localRelay, peerPage, site } from './online-fixture.mjs';
+const relay = localRelay();
 const joins = [],
-    waiting = new Map(),
-    subscriptions = new Map();
+    waiting = new Map();
 const send = (ws, frame) => ws.send(JSON.stringify(frame));
 function signal(ws) {
-    const url = ws.url();
-    if (new URL(url).pathname !== '/matchmaking') {
-        ws.onClose(() => subscriptions.delete(ws));
-        ws.onMessage((payload) => {
-            const [type, id, filter] = JSON.parse(payload);
-            if (type === 'REQ') {
-                subscriptions.set(ws, { id, tag: filter['#d'][0] });
-                send(ws, ['EOSE', id]);
-            } else if (type === 'EVENT') {
-                const event = id;
-                send(ws, ['OK', event.id, true, '']);
-                for (const [other, sub] of subscriptions)
-                    if (
-                        other !== ws &&
-                        other.url() === url &&
-                        event.tags.some(([key, value]) => key === 'd' && value === sub.tag)
-                    )
-                        send(other, ['EVENT', sub.id, event]);
-            } else if (type === 'CLOSE') subscriptions.delete(ws);
-        });
-        return;
-    }
+    if (new URL(ws.url()).pathname !== '/matchmaking') return relay(ws);
     let assignment;
     const cancel = () => waiting.delete(ws);
     ws.onClose(cancel);
@@ -68,49 +43,13 @@ function signal(ws) {
     });
 }
 
-const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
-    args: [
-        '--disable-webgl',
-        '--disable-background-timer-throttling',
-        '--disable-renderer-backgrounding',
-        '--disable-backgrounding-occluded-windows',
-    ],
-});
+const browser = await launch();
 try {
     const errors = [];
     const pages = await Promise.all(
         [false, true].map(async (mobile) => {
-            const page = await browser.newPage({
-                viewport: mobile ? { width: 844, height: 390 } : { width: 960, height: 600 },
-                isMobile: mobile,
-                hasTouch: mobile,
-                serviceWorkers: 'block',
-            });
-            page.on('pageerror', (e) => errors.push(e.message));
-            page.setDefaultTimeout(15000);
-            await page.routeWebSocket(/.*/, signal);
-            await page.addInitScript(() => {
-                const Peer = window.RTCPeerConnection;
-                const peers = [];
-                window.connectedPeer = () => peers.findIndex((pc) => pc.connectionState === 'connected');
-                window.RTCPeerConnection = class extends Peer {
-                    constructor(config) {
-                        super({ ...config, iceServers: [] });
-                        peers.push(this);
-                    }
-                };
-            });
-            if (!process.env.SITE)
-                await page.route('http://127.0.0.1/**', async (route) => {
-                    const file = new URL(route.request().url()).pathname.slice(1) || 'index.html';
-                    if (file !== 'index.html' && !/^gamekit-app\/[\w.-]+\.js$/.test(file)) return route.abort();
-                    await route.fulfill({
-                        body: await readFile('site/' + file),
-                        contentType: file.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8',
-                    });
-                });
-            await page.goto(process.env.SITE || 'http://127.0.0.1/');
+            const page = await peerPage(browser, mobile, signal, errors);
+            await page.goto(site);
             await page.waitForSelector('#online-start:enabled');
             return page;
         }),

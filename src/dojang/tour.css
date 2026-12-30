@@ -858,11 +858,11 @@ body[data-ring] #finish-call {
     transform: translateY(2px);
 }
 #main-menu button:focus-visible,
-:is(#board-select, #online-select) button:focus-visible {
+:is(#board-select, #online-select, #invite-room) button:focus-visible {
     outline: 3px solid #fff;
     outline-offset: 2px;
 }
-:is(#board-select, #online-select) {
+:is(#board-select, #online-select, #invite-room) {
     color: #fff8e8;
     background: linear-gradient(150deg, #213651, #0a1a31);
     padding: 18px;
@@ -873,7 +873,7 @@ body[data-ring] #finish-call {
     text-align: center;
     touch-action: pan-y;
 }
-:is(#board-select, #online-select)::backdrop {
+:is(#board-select, #online-select, #invite-room)::backdrop {
     background: #061329aa;
 }
 :is(#board-title, #online-title) {
@@ -1035,7 +1035,7 @@ body[data-ring] #finish-call {
     }
 }
 @media (max-height: 370px) {
-    :is(#board-select, #online-select) {
+    :is(#board-select, #online-select, #invite-room) {
         padding: 12px;
     }
     :is(#boards-close, #online-close) {
@@ -1382,4 +1382,114 @@ body[data-seat] #match-result .action-button:disabled {
     body[data-seat] #rematch-status {
         font-size: 13px;
     }
+}
+
+#online-select #online-title {
+    display: flex;
+    margin: 0 auto 13px;
+    width: min(78%, 320px);
+    border-radius: 14px;
+    background: #07182b9e;
+    gap: 3px;
+    padding: 3px;
+}
+#online-title button {
+    width: 50%;
+    height: 44px;
+    background: none;
+    box-shadow: none;
+    border-radius: 11px;
+    color: #c9dcf1;
+    gap: 4px;
+    white-space: nowrap;
+    font-size: 16px;
+    font-weight: 850;
+}
+#online-title button[aria-pressed='true'] {
+    background: #ffce65;
+    color: #162840;
+}
+#online-title button svg {
+    width: 20px;
+    height: 20px;
+}
+#invite-room {
+    width: min(92vw, 425px);
+    max-height: 94dvh;
+    overflow: auto;
+}
+#invite-title {
+    font-size: 23px;
+    margin: 0 0 7px;
+}
+#invite-status,
+#invite-note {
+    margin: 0 0 14px;
+    color: #e2eefc;
+    font-size: 15px;
+    line-height: 1.45;
+    word-break: keep-all;
+}
+#invite-note {
+    font-size: 14px;
+    color: #7ef6df;
+    margin: 10px 0;
+    min-height: 1.45em;
+}
+#invite-tools > div {
+    display: flex;
+    gap: 8px;
+}
+#invite-url {
+    width: 100%;
+    height: 44px;
+    background: #07192e;
+    color: #e9f4ff;
+    border: 1px solid #98b2ca66;
+    border-radius: 10px;
+    padding: 0 11px;
+    margin: 0 0 9px;
+    font-size: 16px;
+    user-select: text;
+    touch-action: manipulation;
+}
+#invite-room .action-button {
+    font-size: 16px;
+    min-height: 44px;
+    padding: 7px;
+    border-radius: 12px;
+}
+#invite-room #invite-cancel {
+    color: #cfdef0;
+}
+@media (max-height: 370px) {
+    #online-select #online-title {
+        margin-bottom: 8px;
+    }
+    #invite-title {
+        font-size: 20px;
+    }
+    #invite-status,
+    #invite-note {
+        margin-bottom: 7px;
+    }
+}
+@media (max-width: 390px) {
+    #online-select #online-title {
+        margin-left: 0;
+        width: calc(100% - 38px);
+    }
+    #online-title button {
+        font-size: 14px;
+        padding: 0;
+    }
+    #online-title button svg {
+        display: none;
+    }
+}
+
+.invite-time {
+    margin: 0 0 8px;
+    color: #ffda78;
+    font-size: 13px;
 }
