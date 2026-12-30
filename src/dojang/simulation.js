@@ -224,6 +224,7 @@ class Fighter {
     #comboUntil;
     #previousKick;
     #wasRecovering;
+    #slipUntil = 0;
     #buffer;
     #recoil = null;
     #footwork = new Footwork();
@@ -331,7 +332,7 @@ class Fighter {
         this.#airborne = false;
         this.#ROOT.y = 0;
     }
-    receiveImpact(hit, knockout, force = false) {
+    receiveImpact(hit, knockout, force = false, transferSpeed) {
         // Both contacts have already been collected. Never erase a trade or stop a jump in flight.
         if (hit.interrupt && !this.#airborne) {
             this.#action = null;
@@ -350,9 +351,10 @@ class Fighter {
         // arcade impulse at the contact point so the actual joints receive torque.
         const desired =
             this.#MASS *
-            Fighter.#limit(hit.speed * COMBAT.impulseGain, COMBAT.minImpulseSpeed, COMBAT.maxImpulseSpeed) *
-            scale;
+            (transferSpeed ??
+                Fighter.#limit(hit.speed * COMBAT.impulseGain, COMBAT.minImpulseSpeed, COMBAT.maxImpulseSpeed) * scale);
         const extra = Math.max(0, desired - hit.impulse);
+        if (transferSpeed) this.#slipUntil = this.#clock + transferSpeed * 0.04;
         const local = Math.min(extra, hit.body.mass() * 9);
         hit.body.applyImpulseAtPoint(hit.direction.clone().multiplyScalar(local), hit.point, true);
         // Distribute the remainder across the articulated mass instead of giving
@@ -482,7 +484,7 @@ class Fighter {
         const D = Fighter.#limit(C.linvel()[axis] - this.#VELOCITY[axis], -7, 7);
         return REACTION([X, Y, D, Number(this.#ROOT.y > 0)]);
     }
-    prepare(input) {
+    prepare(input, platform) {
         this.#clock += DT;
         this.#stamina.tick(DT);
         this.#elapsed += DT;
@@ -495,6 +497,12 @@ class Fighter {
             this.#previousKick = null;
         }
         this.#trackRoot();
+        // Unsupported bodies retain their momentum and joint constraints, without
+        // stance motors, ground braking or the get-up controller pulling them back.
+        if (platform?.falling(this.#ROOT)) {
+            if (this.#action || this.#jump) this.cancelAction();
+            return { passive: true };
+        }
         const target = this.#target();
         const { body: BAG, pads } = target;
         const ASSIST = this.#RECOVERY.update();
@@ -561,7 +569,7 @@ class Fighter {
             if (this.#airborne || this.#recoil) this.#action.run = null;
             else carryStride(this.#action, WANT);
         }
-        if (!ASSIST && !this.#airborne && (!this.#action || this.#action.run) && !this.#RECOVERY.mode) {
+        if (!platform && !ASSIST && !this.#airborne && (!this.#action || this.#action.run) && !this.#RECOVERY.mode) {
             WANT.x = brakeAtWall(WANT.x, this.#ROOT.x, COURT.x);
             WANT.z = brakeAtWall(WANT.z, this.#ROOT.z, COURT.z);
         }
@@ -821,7 +829,7 @@ class Fighter {
         // force. Grounded gait supplies a bounded traction impulse.
         const traction = new Vector3();
         const supported = [5, 8].some((i) => this.#FLOOR.contactCollider(this.#BODIES[i].collider(0), 0.035));
-        if (supported && !this.#airborne) {
+        if (supported && !this.#airborne && this.#clock >= this.#slipUntil) {
             const step = turn?.id === 'round' ? 0.5 * turn.weight : 0;
             if (burst) traction.set(burst.x * dashSpeed, 0, burst.z * dashSpeed);
             else traction.copy(this.#VELOCITY);
@@ -994,6 +1002,7 @@ class Fighter {
                 exhaustedUntil: this.#exhaustedUntil,
                 previousKick: this.#previousKick,
                 wasRecovering: this.#wasRecovering,
+                slipUntil: this.#slipUntil,
                 action: this.#action,
                 inputClock: this.#inputClock,
                 yaw: this.#yaw,
@@ -1033,6 +1042,7 @@ class Fighter {
             exhaustedUntil: this.#exhaustedUntil,
             previousKick: this.#previousKick,
             wasRecovering: this.#wasRecovering,
+            slipUntil: this.#slipUntil,
             action: this.#action,
             inputClock: this.#inputClock,
             yaw: this.#yaw,
@@ -1100,8 +1110,8 @@ class Fighter {
         this.#stamina.load(STAMINA.max, 0);
         this.#exhaustedUntil = 0;
     }
-    get groundedFall() {
-        return this.#RECOVERY.down;
+    get hipHeight() {
+        return this.#BODIES[0].translation().y;
     }
     get recovering() {
         return Boolean(this.#RECOVERY.mode);
@@ -1134,10 +1144,18 @@ class Fighter {
 
 /** Practice keeps its original bag; both match athletes use the same physical contact rule. */
 export class Dojang {
-    static #createWorld() {
+    static #createWorld(platform) {
         const world = new RAPIER.World(new Vector3(0, -GRAVITY));
         world.timestep = DT;
         const groups = 0x20005;
+        if (platform) {
+            const floor = world.createCollider(
+                RAPIER.ColliderDesc.cylinder(0.65, platform.radius)
+                    .setTranslation(0, -0.65, 0)
+                    .setCollisionGroups(groups),
+            );
+            return { world, floor };
+        }
         const floor = world.createCollider(
             RAPIER.ColliderDesc.cuboid(8, 0.05, 8).setTranslation(0, -0.05, 0).setCollisionGroups(groups),
         );
@@ -1196,7 +1214,7 @@ export class Dojang {
               : TOUR_RIVALS[tourStage];
         this.#online = mode === 'online';
         this.#duel = this.#online || mode === 'match' || !!this.#ring;
-        ({ world: this.#world, floor: this.#floor } = Dojang.#createWorld());
+        ({ world: this.#world, floor: this.#floor } = Dojang.#createWorld(this.#ring));
         this.#bagPoise = new Poise();
         if (mode === 'break' || mode === 'moving') {
             if (mode === 'moving') this.#arcade = new BoardArcade(HZ);
@@ -1339,7 +1357,7 @@ export class Dojang {
         while (this.#remaining >= DT && this.#phase !== 'result') {
             this.#remaining -= DT;
             const cmd = this.#boards ? this.#boards.approach(this.#fighter.root.x, input, this.#fighter.root.z) : input;
-            const a = this.#fighter.prepare(this.#phase === 'fighting' ? cmd : this.#neutral);
+            const a = this.#fighter.prepare(this.#phase === 'fighting' ? cmd : this.#neutral, this.#ring);
             let b;
             if (this.#duel) {
                 const command =
@@ -1349,7 +1367,7 @@ export class Dojang {
                             : this.#opponentInput()
                         : this.#neutral;
                 if (!this.#online) this.#opponent.queue(command);
-                b = this.#opponent.prepare(command);
+                b = this.#opponent.prepare(command, this.#ring);
             }
             if (this.#bag)
                 this.#bag.applyImpulse(
@@ -1399,8 +1417,20 @@ export class Dojang {
                     this.#opponentHealth = Math.max(0, this.#opponentHealth - playerHit.damage);
                 if (opponentHit && !this.#fighter.recovering)
                     this.#playerHealth = Math.max(0, this.#playerHealth - opponentHit.damage);
-                if (playerHit) this.#opponent.receiveImpact(playerHit, this.#opponentHealth === 0);
-                if (opponentHit) this.#fighter.receiveImpact(opponentHit, this.#playerHealth === 0);
+                if (playerHit)
+                    this.#opponent.receiveImpact(
+                        playerHit,
+                        this.#opponentHealth === 0,
+                        false,
+                        this.#ring?.transfer(playerHit),
+                    );
+                if (opponentHit)
+                    this.#fighter.receiveImpact(
+                        opponentHit,
+                        this.#playerHealth === 0,
+                        false,
+                        this.#ring?.transfer(opponentHit),
+                    );
                 this.#elapsed = Math.min(MATCH.duration, this.#elapsed + DT);
                 const ko = !this.#playerHealth || !this.#opponentHealth;
                 this.#ring?.resolve(

@@ -372,6 +372,7 @@ export class DojangScene {
             GOLD = 0xffca54,
             SKIN = 0xffbb84,
             ACCENT = 0x328eed;
+        const indoorStart = SCENE.children.length;
         const panorama = new T.CanvasTexture(document.createElement('canvas'));
         panorama.colorSpace = T.SRGBColorSpace;
         builder.mesh(SCENE, new T.PlaneGeometry(25.6, 9.6), new T.MeshBasicMaterial({ map: panorama }), 0, 2.98, -6.8);
@@ -424,7 +425,6 @@ export class DojangScene {
         }
         this.#backWall = SCENE.children.slice(wallStart);
         const [edge, field, grid, circle] = TourAppearance.home.mat;
-        const matStart = SCENE.children.length;
         const MAT = builder.disc(SCENE, 4.62, 4.62, 0.054, 8, 0x164567, 0, -0.024, 0);
         MAT.rotation.y = Math.PI / 8;
         for (const [RADIUS, COLOR, Y] of [
@@ -443,7 +443,7 @@ export class DojangScene {
         for (const X of [-1.53, 1.53]) {
             builder.box(SCENE, 0.055, 0.002, 0.54, WHITE, X, 0.013, 0);
         }
-        if (!film) this.#ring = new RingScene(SCENE, builder, SCENE.children.slice(matStart));
+        if (!film) this.#ring = new RingScene(SCENE, builder, SCENE.children.slice(indoorStart));
         const BAG = new T.Group();
         SCENE.add(BAG);
         const SHELL = builder.disc(BAG, 0.26, 0.26, 1.6, 40, RED, 0, 0, 0);
@@ -636,6 +636,7 @@ export class DojangScene {
         const [X, Y, Z] = f.root;
         const opponent = f.match && f.opponent;
         this.#cameraOffset.set(0, 3.3, 10);
+        this.#ring.select(f.match?.ring);
         if (!f.boards?.moving) this.#chase.reset();
         if (f.boards) {
             // A three-quarter view separates the aim face and the stack. Follow
@@ -650,8 +651,7 @@ export class DojangScene {
                 this.#frame(Math.max(3.22 + Math.abs(b.z - Z) * 0.18, (span + 2.05) / this.#aspect));
             }
         } else if (f.match?.ring) {
-            this.#cameraOffset.set(0, 5.3, 10);
-            this.#frame(RingScene.frame(f, this.#focus, this.#aspect, this.#cameraOffset));
+            this.#frame(this.#ring.frame(f, this.#focus, this.#aspect, this.#cameraOffset));
         } else if (opponent) {
             const [ox, oy, oz] = opponent.root;
             this.#focus.set((X + ox) * 0.5, 1.14 + (Y + oy) * 0.215, (Z + oz) * 0.5);
@@ -666,12 +666,12 @@ export class DojangScene {
         const red = f.redSeat ? f : opponent;
         // The original court is open on three sides. Cut away the rear
         // pillars and roof when looking into the court from behind them.
-        const showWall = !f.boards?.moving || this.#cameraOffset.z > 0;
+        const showWall = !f.match?.ring && (!f.boards?.moving || this.#cameraOffset.z > 0);
         if (this.#backWall[0].visible !== showWall) for (const part of this.#backWall) part.visible = showWall;
         this.#camera.position.copy(this.#focus).add(this.#cameraOffset);
         this.#camera.lookAt(this.#focus);
         this.#camera.updateMatrixWorld();
-        this.#ring.paint(f.match?.ring, f);
+        if (f.match?.ring) this.#ring.paint(f, this.#camera);
         this.#moveMarker(this.#playerMarker, blue.root, !f.match?.ring);
         this.#moveMarker(this.#opponentMarker, red?.root, !!red && !f.match?.ring);
         this.#bag.visible = !opponent && !f.boards;
@@ -789,19 +789,23 @@ export class DojangScene {
         if (f.match && f.opponent) {
             // Aim at the actual torso or head position, on the side facing the player.
             // The generous click area is only input assistance, not a hit/score condition.
+            // Near the far cliff the camera can turn past 90 degrees before
+            // the pelvis clears the lip. Keep the picking plane facing the view.
+            const normal = f.match.ring ? this.#cameraOffset.clone().setY(0).normalize() : new T.Vector3(0, 0, 1);
+            const planeAt = (p) => this.#ray.ray.intersectPlane(new T.Plane(normal, -normal.dot(p)), new T.Vector3());
             for (const [index, width, height, radius] of [
                 [2, 0.23, 0.17, 0.119],
                 [1, 0.28, 0.24, 0.145],
             ]) {
                 const body = f.opponent.parts[index][0];
-                const hit = this.#ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 0, 1), -body.z), new T.Vector3());
-                if (Math.abs(hit.x - body.x) < width && Math.abs(hit.y - body.y) < height) {
+                const hit = planeAt(body);
+                if (hit && Math.hypot(hit.x - body.x, hit.z - body.z) < width && Math.abs(hit.y - body.y) < height) {
                     const toward = new T.Vector3(f.root[0] - body.x, 0, f.root[2] - body.z).normalize();
                     const aimY = Math.max(body.y - height * 0.5, Math.min(body.y + height * 0.5, hit.y));
                     return new T.Vector3(body.x, aimY, body.z).addScaledVector(toward, radius);
                 }
             }
-            return this.#ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 0, 1), -f.root[2]), new T.Vector3());
+            return planeAt(new T.Vector3(...f.root));
         }
         const BAG_POINT = this.#ray.ray.intersectPlane(
             new T.Plane(new T.Vector3(0, 0, 1), -(f.bag.z + 0.26)),
