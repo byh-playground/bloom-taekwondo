@@ -1,6 +1,7 @@
+import { RackTravel } from './rack-travel.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { BOARD_START as START_COUNT, BOARD_LIMIT as LIMIT, RACK } from './board-spec.js';
+import { BOARD_START as START_COUNT, BOARD_LIMIT as LIMIT, MOVING_COUNT, RACK } from './board-spec.js';
 const HALF_DEPTH = 0.009;
 const WORK = 5;
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
@@ -10,6 +11,9 @@ const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 export class BoardRack {
     body;
     ready = true;
+    #travel;
+    #streak = 0;
+    #misses = 0;
     #block;
     #slab = new RAPIER.Cuboid(HALF_DEPTH, RACK.height / 2, RACK.width / 2);
     #count;
@@ -29,10 +33,12 @@ export class BoardRack {
     static collisionGroups(i) {
         return i < 2 ? 0x1000e : i === 5 || i === 8 ? 0x10016 : 0x10006;
     }
-    constructor(world, best = 0) {
-        this.#best = Number.isInteger(best) ? Math.max(0, Math.min(best, LIMIT)) : 0;
+    constructor(world, best = 0, moving = false) {
+        if (moving) this.#travel = new RackTravel();
+        this.#best = Number.isSafeInteger(best) && best > 0 ? (moving ? best : Math.min(best, LIMIT)) : 0;
         this.#count = this.#nextCount();
-        this.body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(RACK.x, RACK.y, RACK.z));
+        const body = moving ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.fixed();
+        this.body = world.createRigidBody(body.setTranslation(RACK.x, RACK.y, RACK.z));
         world.createCollider(
             RAPIER.ColliderDesc.cuboid(0.06, 2, 4)
                 .setTranslation(RACK.x - 0.25, 2, 0)
@@ -50,7 +56,16 @@ export class BoardRack {
         const factor = Math.max(0, Math.min(1, (RACK.x - x - 0.62) / 0.17));
         return factor === 1 ? input : { ...input, x: input.x * factor };
     }
+    advance(dt) {
+        if (this.#travel && this.ready) this.body.setNextKinematicTranslation(this.#travel.step(dt, this.#streak));
+    }
+    miss() {
+        if (!this.#travel) return;
+        this.#misses++;
+        this.#streak = 0;
+    }
     #nextCount() {
+        if (this.#travel) return MOVING_COUNT;
         return Math.max(START_COUNT, Math.min(LIMIT, this.#best + 1));
     }
     strike(a, foot, incoming, root, time) {
@@ -64,6 +79,7 @@ export class BoardRack {
             return null;
         }
 
+        const center = this.#travel ? this.body.translation() : RACK;
         const collider = foot.collider(0);
         let index = a.hit ? this.#last.score : 0;
         let hit = null;
@@ -71,6 +87,8 @@ export class BoardRack {
             // Repeat within a substep: fast feet can reach two adjacent sheets.
             // The next sheet is never credited until its own volume is touched.
             const surface = this.#centres[index];
+            surface.y = center.y;
+            surface.z = center.z;
             const contact = collider.contactShape(this.#slab, surface, IDENTITY, 0);
             if (!contact) break;
             const face = surface.x - HALF_DEPTH;
@@ -81,6 +99,7 @@ export class BoardRack {
                 this.#energy = 0.5 * foot.mass() * incoming.x ** 2;
                 this.#last = {
                     id: (this.#last?.id ?? 0) + 1,
+                    ...(this.#travel ? { center: { x: center.x, y: center.y, z: center.z }, streak: 0 } : {}),
                     score: 0,
                     total: this.#count,
                     point,
@@ -96,8 +115,8 @@ export class BoardRack {
             // Near a supporting edge less of the panel flexes. The same impact
             // therefore propagates through fewer sheets than a centred one.
             const edge = Math.max(
-                Math.abs(point.y - RACK.y) / (RACK.height / 2),
-                Math.abs(point.z - RACK.z) / (RACK.width / 2),
+                Math.abs(point.y - center.y) / (RACK.height / 2),
+                Math.abs(point.z - center.z) / (RACK.width / 2),
             );
             const cost = WORK * (1 + 1.5 * edge ** 2);
             const broken = this.#energy >= cost;
@@ -110,20 +129,24 @@ export class BoardRack {
             if (hit) hit.impulse += impulse;
             this.#energy = remaining;
             if (!broken) {
+                if (this.#travel && index === 0) this.#streak = 0;
                 this.#last = { ...this.#last, stop: point, finished: true };
-                this.#block.setTranslation({ x: face + 0.25, y: RACK.y, z: RACK.z });
+                this.#block.setTranslation({ x: face + 0.25, y: center.y, z: center.z });
                 this.#block.setEnabled(true);
                 break;
             }
             index++;
+            if (this.#travel && index === 1) this.#streak++;
+            const value = this.#travel ? this.#streak : index;
             this.#last = {
                 ...this.#last,
                 score: index,
                 marks: [...this.#last.marks, { ...point, time }],
-                record: this.#last.record || index > this.#best,
+                ...(this.#travel ? { streak: this.#streak } : {}),
+                record: this.#last.record || value > this.#best,
                 finished: index === this.#count,
             };
-            this.#best = Math.max(this.#best, index);
+            this.#best = Math.max(this.#best, value);
         }
         return hit;
     }
@@ -131,13 +154,18 @@ export class BoardRack {
         if (this.ready || (phase > 0 && phase < 0.86)) return false;
         this.#block.setEnabled(false);
         this.ready = true;
+        this.#travel?.resume();
         this.#count = this.#nextCount();
         if (!this.#last.finished) this.#last = { ...this.#last, finished: true };
         return true;
     }
     snapshot() {
+        const center = this.#travel ? this.body.translation() : RACK;
         return {
             ...RACK,
+            ...(this.#travel
+                ? { moving: true, x: center.x, y: center.y, z: center.z, streak: this.#streak, misses: this.#misses }
+                : {}),
             count: this.#count,
             broken: this.ready ? 0 : this.#last.score,
             best: this.#best,

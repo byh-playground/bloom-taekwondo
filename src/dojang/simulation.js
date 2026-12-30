@@ -869,8 +869,10 @@ class Fighter {
                 this.#buffer.holdForChain(this.#inputClock);
             A.phase += (CombatRules.strikeRate(A) * DT) / A.clip.durationMs;
             if (A.contact && this.#clock > A.contact.until) A.contact = null;
-            if (A.phase > CombatRules.recoveryStart(A) && A.followAt === undefined)
+            if (A.phase > CombatRules.recoveryStart(A) && A.followAt === undefined) {
                 A.followAt = this.#clock + CombatRules.missDelay(A);
+                if (!A.hit) target.miss?.();
+            }
             if (A.phase >= 1) {
                 this.#action = null;
             }
@@ -1141,8 +1143,8 @@ export class Dojang {
         this.#duel = this.#online || mode === 'match' || !!this.#ring;
         ({ world: this.#world, floor: this.#floor } = Dojang.#createWorld());
         this.#bagPoise = new Poise();
-        if (mode === 'break') {
-            this.#boards = new BoardRack(this.#world, best);
+        if (mode === 'break' || mode === 'moving') {
+            this.#boards = new BoardRack(this.#world, best, mode === 'moving');
             this.#practiceTarget = this.#boards;
         } else if (!this.#duel) {
             this.#bag = this.#world.createRigidBody(
@@ -1297,6 +1299,7 @@ export class Dojang {
                         .addScaledVector(this.#bag.linvel(), -180 * DT),
                     true,
                 );
+            this.#boards?.advance(DT);
             this.#world.step();
             const redOpening = this.#opponent?.opening;
             const blueOpening = this.#fighter.opening;

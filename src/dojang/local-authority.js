@@ -168,6 +168,8 @@ export class LocalAuthority {
             f.boards?.last?.score,
             f.boards?.last?.finished,
             f.boards?.ready,
+            f.boards?.streak,
+            f.boards?.misses,
             f.poise.broken,
             match?.phase,
             match?.playerHealth,

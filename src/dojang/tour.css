@@ -1,19 +1,3 @@
-.menu-actions {
-    width: min(100%, 1090px);
-    grid-template-columns: 1.32fr 1fr 0.96fr 1fr 1.09fr 0.92fr;
-}
-#tour-start {
-    gap: 8px;
-    background: linear-gradient(#ffdb75, #ffbd43);
-}
-#tour-progress {
-    font-size: 12px;
-    line-height: 1;
-    padding: 5px 7px;
-    border-radius: 7px;
-    background: #6d36001a;
-    white-space: nowrap;
-}
 #tour {
     --gold: #ffcf61;
     background: #10223b;
@@ -250,25 +234,6 @@
         animation: seal-in 0.32s cubic-bezier(0.25, 1.5, 0.4, 1);
     }
 }
-@media (max-width: 760px) {
-    .menu-actions .action-button {
-        padding-inline: 6px;
-        font-size: 15px;
-        min-height: 46px;
-    }
-}
-@media (max-width: 550px) {
-    .menu-actions {
-        grid-template-columns: 1fr 1fr;
-        max-width: 380px;
-    }
-}
-@media (max-width: 550px) and (max-height: 480px) {
-    #tour-start,
-    #practice-start {
-        grid-column: auto;
-    }
-}
 @media (max-width: 720px) and (orientation: portrait) {
     #tour {
         border-radius: 18px;
@@ -480,21 +445,6 @@
     aspect-ratio: 16/9;
     pointer-events: none;
 }
-@media (max-width: 640px) {
-    #tour-progress {
-        font-size: 11px;
-        padding: 4px;
-    }
-    #tour-start {
-        gap: 4px;
-    }
-}
-@media (max-width: 550px) and (max-height: 480px) {
-    #tour-progress {
-        display: none;
-    }
-}
-
 @media (max-width: 680px) and (max-height: 380px) and (orientation: landscape) {
     #tour[data-page='ending'] #tour-title {
         font-size: 21px;
@@ -547,42 +497,10 @@
     }
 }
 
-#break-start {
-    background: linear-gradient(160deg, #863b1c, #532716);
-    border: 1px solid #ffc661;
-    box-shadow:
-        inset 0 1px 0 #ffda9445,
-        0 3px 0 #301707;
-    color: #fff1ce;
-    padding-inline: 7px;
-    gap: 6px;
-    position: relative;
-}
-#break-start:hover {
-    background: #984c24;
-}
-#break-start svg {
-    width: 25px;
-    height: 25px;
-}
-#break-badge {
-    position: absolute;
-    right: 5px;
-    top: -13px;
-    font-size: 11px;
-    line-height: 18px;
-    color: #122338;
-    background: #ffd262;
-    border-radius: 6px;
-    padding: 0 5px;
-}
-.menu-actions .action-button {
-    white-space: nowrap;
-}
 #break-practice {
     display: none;
 }
-body:is([data-screen='practice'], [data-screen='break']) #break-practice {
+body:is([data-screen='practice'], [data-screen='break'], [data-screen='moving']) #break-practice {
     display: flex;
     margin-left: auto;
     margin-right: 10px;
@@ -698,25 +616,16 @@ body:is([data-screen='practice'], [data-screen='break']) #break-practice {
         transform: translate(-50%, -8px);
     }
 }
-body[data-screen='break'] #result {
+body:is([data-screen='break'], [data-screen='moving']) #result {
     top: auto;
     bottom: max(85px, env(safe-area-inset-bottom));
     max-width: 55vw;
 }
-@media (max-width: 760px) {
-    #break-start svg {
-        display: none;
-    }
-    .menu-actions .action-button {
-        min-width: 0;
-        padding-inline: 5px;
-    }
-}
 @media (max-width: 640px) {
-    body[data-screen='break'] header .brand {
+    body:is([data-screen='break'], [data-screen='moving']) header .brand {
         display: none;
     }
-    body[data-screen='break'] header {
+    body:is([data-screen='break'], [data-screen='moving']) header {
         justify-content: flex-end;
     }
     #board-hud {
@@ -741,7 +650,7 @@ body[data-screen='break'] #result {
     }
 }
 @media (max-height: 600px) and (orientation: landscape) {
-    body[data-screen='break'] #result {
+    body:is([data-screen='break'], [data-screen='moving']) #result {
         bottom: 16px;
     }
     #board-call {
@@ -750,35 +659,15 @@ body[data-screen='break'] #result {
 }
 
 @media (max-height: 600px) and (orientation: landscape) {
-    body[data-screen='break'] #touch > span {
+    body:is([data-screen='break'], [data-screen='moving']) #touch > span {
         align-self: flex-end;
         font-size: 11px;
         padding: 4px 9px;
     }
-    body[data-screen='break'] footer {
+    body:is([data-screen='break'], [data-screen='moving']) footer {
         bottom: 6px;
         padding-block: 5px;
     }
-}
-@media (max-width: 680px) {
-    .menu-actions {
-        gap: 7px;
-    }
-}
-
-#ring-start {
-    background: linear-gradient(165deg, #77333c, #441e39);
-    border: 1px solid #ff8977;
-    color: #fff2df;
-    gap: 6px;
-    padding-inline: 5px;
-    box-shadow: 0 3px 0 #301726;
-}
-#ring-start svg {
-    width: 23px;
-}
-#ring-start:hover {
-    background: #a33340;
 }
 body[data-ring] #cue span {
     background: #771c34;
@@ -819,60 +708,6 @@ body[data-ring] #result-home {
 body[data-ring] #finish-call {
     color: #fff4bc;
 }
-@media (max-width: 980px) {
-    .menu-actions .action-button {
-        font-size: 15px;
-        padding-inline: 5px;
-    }
-    #tour-progress {
-        display: none;
-    }
-}
-@media (max-width: 800px) {
-    #ring-start svg,
-    #break-start svg {
-        display: none;
-    }
-    .menu-actions {
-        gap: 7px;
-        grid-template-columns: 1fr 1.1fr 0.83fr 1fr 1fr 1fr;
-    }
-}
-@media (max-width: 670px) {
-    .menu-actions .action-button {
-        font-size: 13px;
-        padding-inline: 3px;
-    }
-    .menu-actions {
-        gap: 6px;
-    }
-}
-@media (max-width: 550px) {
-    .menu-actions {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
-    }
-    .menu-actions .action-button {
-        font-size: 15px;
-    }
-    #break-start svg,
-    #ring-start svg {
-        display: block;
-    }
-}
-@media (max-width: 550px) and (orientation: landscape) {
-    .menu-actions {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        max-width: none;
-    }
-    #break-start svg,
-    #ring-start svg {
-        display: none;
-    }
-    .menu-actions .action-button {
-        font-size: 13px;
-    }
-}
 @media (max-width: 380px) {
     body[data-ring] #opponent-name {
         font-size: 0;
@@ -880,14 +715,6 @@ body[data-ring] #finish-call {
     body[data-ring] #opponent-name::after {
         content: attr(data-name);
         font-size: 11px;
-    }
-}
-@media (max-width: 720px) {
-    #break-badge {
-        right: 2px;
-        top: -9px;
-        font-size: 10px;
-        line-height: 15px;
     }
 }
 @media (max-height: 400px) {
@@ -903,14 +730,292 @@ body[data-ring] #finish-call {
     }
 }
 
-@media (min-width: 360px) and (max-width: 550px) and (orientation: portrait) {
-    #tour-progress {
-        display: inline-block;
-    }
-}
 @media (max-width: 380px) {
     #ring-next {
         white-space: nowrap;
+        font-size: 13px;
+    }
+}
+.menu-actions,
+.more-modes {
+    display: grid;
+    align-items: center;
+}
+.menu-actions {
+    width: min(100%, 750px);
+    grid-template-columns: 1.15fr 1fr 1fr;
+    gap: 12px;
+}
+.menu-actions button {
+    width: 100%;
+    height: 72px;
+    gap: 9px;
+    min-width: 0;
+    padding: 0 4px;
+    font-weight: 900;
+    font-size: clamp(16px, 2.4vw, 22px);
+    white-space: nowrap;
+    border: 1px solid #ffffff40;
+    box-shadow:
+        0 4px 0 #091329,
+        inset 0 1px 0 #ffffff24;
+    background: linear-gradient(155deg, #324e73, #162946);
+    color: #fff8e8;
+}
+.menu-actions button svg {
+    width: 35px;
+    height: 35px;
+}
+#match-start {
+    color: #301e14;
+    background: linear-gradient(160deg, #ffe189, #ffb530);
+    border-color: #ffea9b;
+    box-shadow:
+        0 4px 0 #9b591c,
+        inset 0 1px 0 #fff6c4;
+}
+#boards-open {
+    background: linear-gradient(150deg, #854324, #54251e);
+    border-color: #f5aa6c;
+}
+#tour-progress {
+    letter-spacing: 0;
+    font-size: 12px;
+    text-align: left;
+    margin-top: 2px;
+}
+.more-modes {
+    grid-column: 1/-1;
+    grid-template-columns: 1fr 1.25fr 1fr;
+    width: min(100%, 520px);
+    justify-self: center;
+    border-radius: 15px;
+    background: #091931ed;
+    box-shadow: inset 0 0 0 1px #ffffff30;
+}
+.more-modes button {
+    height: 46px;
+    font-size: 16px;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    position: relative;
+}
+.more-modes button svg {
+    width: 21px;
+    height: 21px;
+    color: #abc8e5;
+}
+.more-modes button:not(:first-child)::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    height: 18px;
+    width: 1px;
+    background: #ffffff40;
+}
+.menu-actions button:enabled:hover,
+.board-choices button:hover {
+    filter: brightness(1.2);
+}
+.more-modes button:enabled:hover {
+    background: #ffffff1a;
+}
+.menu-actions button:enabled:active,
+.board-choices button:active {
+    transform: translateY(2px);
+}
+#main-menu button:focus-visible,
+#board-select button:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+}
+#board-select {
+    color: #fff8e8;
+    background: linear-gradient(150deg, #213651, #0a1a31);
+    padding: 18px;
+    width: min(92vw, 610px);
+    border-radius: 24px;
+    border: 1px solid #ffffff40;
+    box-shadow: 0 12px 50px #08142599;
+    text-align: center;
+    touch-action: pan-y;
+}
+#board-select::backdrop {
+    background: #061329aa;
+}
+#board-title {
+    font-size: 23px;
+    line-height: 32px;
+    margin: 0 0 16px;
+}
+#boards-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 44px;
+    height: 44px;
+    background: transparent;
+    box-shadow: none;
+}
+.board-choices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+.board-choices button {
+    width: 100%;
+    height: auto;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 0;
+    font-size: 14px;
+    color: #fff7e8;
+    background: radial-gradient(ellipse at 50% 25%, #af5d39, #52271d 80%);
+    border: 1px solid #ed945e;
+}
+.board-choices strong {
+    font-size: 21px;
+}
+#moving-start {
+    background: radial-gradient(ellipse at 50% 25%, #197f89, #0c3949 80%);
+    border-color: #59d6cf;
+}
+.board-choices svg {
+    width: 85%;
+    height: clamp(66px, 23dvh, 120px);
+}
+.board-choices small {
+    font-size: 14px;
+    letter-spacing: 0;
+    color: #ffe185;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .flying {
+        animation: drift 2.4s ease-in-out infinite alternate;
+    }
+    @keyframes drift {
+        from {
+            transform: translate(-12px, 11px);
+        }
+        to {
+            transform: translate(12px, -11px);
+        }
+    }
+}
+@media (max-width: 660px) {
+    .menu-actions {
+        gap: 8px;
+    }
+    .menu-actions button {
+        font-size: 15px;
+        gap: 5px;
+    }
+    .menu-actions > button {
+        height: 82px;
+        flex-direction: column;
+    }
+    #tour-progress {
+        display: none;
+    }
+    .more-modes button {
+        font-size: 14px;
+    }
+    .more-modes button svg {
+        display: none;
+    }
+}
+@media (max-width: 510px) {
+    .board-choices {
+        grid-template-columns: 1fr;
+    }
+    .board-choices button {
+        font-size: 13px;
+        padding: 10px 0;
+    }
+    .board-choices svg {
+        height: clamp(54px, 13dvh, 100px);
+    }
+}
+@media (min-width: 511px) and (orientation: landscape) {
+    .more-modes {
+        position: absolute;
+        right: max(3vw, env(safe-area-inset-right));
+        top: 49%;
+        transform: translateY(-50%);
+        width: clamp(116px, 17vw, 176px);
+        grid-template-columns: 1fr;
+    }
+    .more-modes button {
+        justify-content: flex-start;
+        padding-left: 14%;
+        height: clamp(44px, 7.6vh, 58px);
+    }
+    .more-modes button:not(:first-child)::before {
+        height: 1px;
+        width: 76%;
+        top: 0;
+        left: 12%;
+    }
+    .more-modes button svg {
+        display: block;
+        width: 20px;
+        height: 20px;
+    }
+}
+@media (min-width: 511px) and (max-height: 560px) and (orientation: landscape) {
+    .menu-actions {
+        width: min(78%, 680px);
+        gap: 10px;
+    }
+    .menu-actions > button {
+        flex-direction: row;
+        gap: 6px;
+        font-size: clamp(14px, 2.3vw, 20px);
+        height: 48px;
+        border-radius: 13px;
+    }
+    .menu-actions > button svg {
+        width: 25px;
+        height: 25px;
+    }
+    #tour-progress {
+        display: none;
+    }
+}
+@media (min-width: 511px) and (max-width: 840px) and (orientation: landscape) {
+    .more-modes button {
+        padding-left: 9%;
+        font-size: 13px;
+        gap: 6px;
+    }
+    .more-modes {
+        right: max(12px, env(safe-area-inset-right));
+    }
+}
+@media (max-height: 370px) and (min-width: 511px) {
+    .menu-actions > button {
+        height: 44px;
+    }
+    .menu-bottom {
+        gap: 2px;
+        padding-bottom: max(3px, env(safe-area-inset-bottom));
+    }
+}
+@media (max-height: 370px) {
+    #board-select {
+        padding: 12px;
+    }
+    #boards-close {
+        top: 6px;
+    }
+    .board-choices button {
+        padding: 7px 0;
+        font-size: 13px;
+    }
+}
+@media (max-width: 359px) {
+    .menu-actions button {
         font-size: 13px;
     }
 }
