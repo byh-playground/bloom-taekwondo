@@ -1200,19 +1200,20 @@ export class Dojang {
     #tactics = new Tactics();
     #aiStrike;
     #rival;
-    constructor({ pace, mode = 'practice', tourStage, best = 0 } = {}) {
+    constructor({ pace, mode = 'practice', tourStage, best = 0, onlineMode = 'sparring' } = {}) {
         if (
             tourStage !== undefined &&
             (!['match', 'ring'].includes(mode) || !Number.isInteger(tourStage) || !TOUR_RIVALS[tourStage])
         )
             throw new RangeError('Invalid local tour stage');
-        if (mode === 'ring') this.#ring = new RingMatch();
+        this.#online = mode === 'online';
+        if (this.#online && !['sparring', 'ring'].includes(onlineMode)) throw new RangeError('Invalid online mode');
+        if (mode === 'ring' || (this.#online && onlineMode === 'ring')) this.#ring = new RingMatch();
         this.#rival = this.#ring
             ? TOUR_RIVALS[tourStage ?? 1]
             : tourStage === undefined
               ? QUICK
               : TOUR_RIVALS[tourStage];
-        this.#online = mode === 'online';
         this.#duel = this.#online || mode === 'match' || !!this.#ring;
         ({ world: this.#world, floor: this.#floor } = Dojang.#createWorld(this.#ring));
         this.#bagPoise = new Poise();

@@ -1908,7 +1908,7 @@
                                 <path d="m13 17-1 2m4 3-1 2" stroke="#ff965f" /></svg
                             >장외전
                         </button>
-                        <button id="online-start" type="button">
+                        <button id="online-start" type="button" aria-haspopup="dialog">
                             <svg aria-hidden="true" viewBox="0 0 28 28">
                                 <circle cx="14" cy="14" r="11" />
                                 <ellipse cx="14" cy="14" rx="5" ry="11" />
@@ -1930,9 +1930,60 @@
                 </p>
             </div>
         </main>
+        <dialog id="online-select" aria-labelledby="online-title">
+            <h2 id="online-title">온라인 1대1</h2>
+            <div class="mode-choices">
+                <button id="online-sparring" type="button" autofocus>
+                    <svg viewBox="0 0 200 100" aria-hidden="true" stroke="none">
+                        <defs>
+                            <g id="duelist" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M-5 0l-6 17h-5 M5 0l10 17h5" stroke="#fff8e3" stroke-width="9" />
+                                <path d="M-10 -19l-7 12 M8 -19l10 6 4-9" stroke="#fff8e3" stroke-width="7" />
+                                <circle cx="22" cy="-22" r="5" fill="currentColor" />
+                                <circle cx="-17" cy="-7" r="5" fill="currentColor" />
+                                <path d="M-10 -21l7-4h9l6 5-2 20h-20z" fill="currentColor" />
+                                <path d="M-10 -3h20" stroke="#17243a" stroke-width="4" />
+                                <circle cy="-35" r="14" fill="#ffcd96" />
+                                <path d="M-14 -32q-6-20 14-20 13 0 15 15H-7l-4 9z" fill="#19253c" />
+                                <path d="M-14 -39H14" stroke="currentColor" stroke-width="5" />
+                                <path d="M6 -34v2" stroke="#312638" stroke-width="3" />
+                            </g>
+                        </defs>
+                        <path fill="#3d7285" d="M0 65L33 39l26 15 37-27 44 28 28-19 32 29z" />
+                        <path stroke="#ed995d" stroke-width="5" d="M21 29v40m158-40v40M8 31h184M8 59h184" />
+                        <path d="M7 69 45 51h110l38 18-25 23H32z" fill="#e97448" />
+                        <path d="M16 69 45 55h110l29 14-21 18H37z" fill="#3b9692" stroke="#fff3c6" />
+                        <ellipse cx="100" cy="71" rx="40" ry="10" stroke="#f6edcb" />
+                        <use href="#duelist" transform="translate(67 54)" color="#368dff" />
+                        <use href="#duelist" transform="translate(133 54) scale(-1 1)" color="#fc493b" />
+                    </svg>
+                    <strong>기본 겨루기</strong><span>K.O. 또는 60초 뒤 체력 승부</span>
+                </button>
+                <button id="online-ring" type="button">
+                    <svg viewBox="0 0 200 100" aria-hidden="true">
+                        <circle cx="139" cy="25" r="21" stroke="none" fill="#ffef9b" />
+                        <path d="M0 63 24 23l13 15L56 9l51 50 22-12 32 18 21-34 18 36z" fill="#926a80" stroke="none" />
+                        <path d="M4 70l55-12 71 13 1 29H21z" fill="#34304a" stroke="none" />
+                        <path
+                            d="M23 73l26 2-7 25H30zm36 4 36-1-5 24H66zm42-1 27-7-4 31h-12z"
+                            fill="#625370"
+                            stroke="none"
+                        />
+                        <ellipse cx="67" cy="68" rx="63" ry="11" fill="#30706b" stroke="#ffce75" />
+                        <use href="#duelist" transform="translate(88 51)" color="#368dff" />
+                        <path stroke="#ffef9b" stroke-width="4" d="M119 40l16-9m-13 19 17-3m-17 12 12 3" />
+                        <use href="#duelist" transform="translate(157 47) rotate(70) scale(-.85 .85)" color="#fc493b" />
+                    </svg>
+                    <strong>장외전</strong><span>상대를 절벽 밖으로 날려요</span>
+                </button>
+            </div>
+            <button type="button" id="online-close" aria-label="닫기">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5" /></svg>
+            </button>
+        </dialog>
         <dialog id="board-select" aria-labelledby="board-title">
             <h2 id="board-title">송판 격파</h2>
-            <div class="board-choices">
+            <div class="mode-choices">
                 <button id="moving-start" type="button" autofocus>
                     <svg aria-hidden="true" viewBox="0 0 180 100">
                         <defs>
@@ -2266,8 +2317,10 @@
                     <span aria-hidden="true">:</span>
                     <span><small id="final-name">상대</small><b id="final-opponent-health">—</b></span>
                 </div>
+                <p id="rematch-status" role="status" hidden></p>
                 <div class="dialog-actions">
                     <button class="primary action-button" id="restart-match" type="button">다시 겨루기</button>
+                    <button type="button" class="secondary action-button" id="online-other" hidden>새 상대 찾기</button>
                     <button class="secondary action-button" id="ring-next" hidden type="button">다음 상대</button>
                     <button class="secondary action-button" id="result-home" type="button">처음으로</button>
                 </div>

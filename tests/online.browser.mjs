@@ -229,7 +229,12 @@ async function run() {
         }),
     );
     const [desktop, touch] = pages;
-    await desktop.locator('#online-start').click();
+    const search = async (p) => {
+        const method = p === touch ? 'tap' : 'click';
+        await p.locator('#online-start')[method]();
+        await p.locator('#online-sparring')[method]();
+    };
+    await search(desktop);
     await desktop.waitForFunction(() => !document.querySelector('#online-cancel').hidden);
     await desktop.locator('#online-cancel').click();
     assert.equal(await desktop.locator('#online-start').isEnabled(), true);
@@ -237,10 +242,10 @@ async function run() {
         const first = androidRole === 'host' ? touch : desktop;
         const second = androidRole === 'host' ? desktop : touch;
         assigned.clear();
-        await first.locator('#online-start')[first === touch ? 'tap' : 'click']();
+        await search(first);
         await first.waitForFunction(() => document.querySelector('#online-status').textContent.includes('기다리는'));
-        await second.locator('#online-start')[second === touch ? 'tap' : 'click']();
-    } else await Promise.all([desktop.locator('#online-start').click(), touch.locator('#online-start').tap()]);
+        await search(second);
+    } else await Promise.all([search(desktop), search(touch)]);
     if (holdFirstPose) {
         await touch.waitForFunction(() => window.__heldDuelPoseCount?.() > 0);
         assert.equal(
@@ -630,6 +635,7 @@ async function run() {
             results.map((s) => [s.winner, s.matchReason, s.lastId]),
         );
         await desktop.locator('#restart-match').click();
+        await touch.waitForSelector('#rematch-status[data-state="offered"]');
         await touch.locator('#restart-match').tap();
         await Promise.all(
             pages.map((p) =>

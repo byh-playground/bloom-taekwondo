@@ -56,8 +56,12 @@ export class DuelInput {
     }
 }
 export class PhysicalDuelAdapter {
-    #game = new Dojang({ mode: 'online' });
-    frame = this.#game.snapshot();
+    #game;
+    frame;
+    constructor(mode = 'sparring') {
+        this.#game = new Dojang({ mode: 'online', onlineMode: mode });
+        this.frame = this.#game.snapshot();
+    }
     resultTick = null;
     #rows = new Map();
     confirmedView(tick) {
@@ -101,19 +105,20 @@ export class PhysicalDuelAdapter {
     }
 }
 export class PhysicalDuelSession {
-    adapter = new PhysicalDuelAdapter();
+    adapter;
     session;
     #held = DuelInput.movement();
     #pending = new AttackBuffer();
     #jumpAt = -Infinity;
     #clear = false;
-    constructor({ seat, id, transport, clock, onEvent }) {
+    constructor({ seat, id, transport, clock, onEvent, mode = 'sparring' }) {
+        this.adapter = new PhysicalDuelAdapter(mode);
         this.session = createSession({
             players: ['a', 'b'],
             localPlayerId: seat,
             authorityPlayerId: 'a',
             sessionId: id,
-            simulationVersion: 'human-rapier-canonical-v1',
+            simulationVersion: mode === 'ring' ? 'human-rapier-ring-v1' : 'human-rapier-canonical-v1',
             recordReplay: false,
             inputSize: 2,
             seed: 1,

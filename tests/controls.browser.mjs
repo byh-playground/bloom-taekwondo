@@ -19,7 +19,13 @@ try {
     const start = await page.locator('#match-start').boundingBox();
     const online = await page.locator('#online-start').boundingBox();
     await page.tap('#online-start');
+    await focused('#online-sparring');
+    await page.keyboard.press('Escape');
+    await focused('#online-start');
+    await page.tap('#online-start');
+    await page.tap('#online-ring');
     await focused('#online-cancel');
+    assert.match(await page.innerText('#online-status'), /장외전/);
     assert.deepEqual(await page.locator('#online-cancel').boundingBox(), online);
     assert.deepEqual(await page.locator('#match-start').boundingBox(), start);
     await page.tap('#online-cancel');

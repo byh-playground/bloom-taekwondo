@@ -36,6 +36,7 @@ try {
         'expansion.browser',
         'tour.browser',
         'controls.browser',
+        'online-rematch.browser',
         'canvas',
         'host.browser',
         'dojang.browser',

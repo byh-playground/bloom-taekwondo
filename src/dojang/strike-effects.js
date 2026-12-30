@@ -111,8 +111,8 @@ export class StrikeEffects {
         ctx.scale(dpr, dpr);
         if (!reducedMotion) {
             if (ring) {
-                this.#launchedBlue.paint(ctx, scene, unit, false);
-                this.#launchedRed.paint(ctx, scene, unit, true);
+                this.#launchedBlue.paint(ctx, scene, unit, !!frame.redSeat);
+                this.#launchedRed.paint(ctx, scene, unit, !frame.redSeat);
             }
             this.#blue.paint(ctx, scene, clock, unit, false);
             this.#red.paint(ctx, scene, clock, unit, true);

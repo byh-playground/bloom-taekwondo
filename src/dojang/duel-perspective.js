@@ -11,12 +11,27 @@ export class DuelPerspective {
         if (last.incoming) view.incoming = this.#point(last.incoming);
         return view;
     }
+    static #swap(side) {
+        return side === 'player' ? 'opponent' : side === 'opponent' ? 'player' : side;
+    }
     static #match(match) {
+        const { ring } = match;
         return {
             ...match,
             playerHealth: match.opponentHealth,
             opponentHealth: match.playerHealth,
-            winner: match.winner === 'player' ? 'opponent' : match.winner === 'opponent' ? 'player' : match.winner,
+            winner: this.#swap(match.winner),
+            ...(ring && {
+                ring: {
+                    ...ring,
+                    playerOutside: ring.opponentOutside,
+                    opponentOutside: ring.playerOutside,
+                    playerFalling: ring.opponentFalling,
+                    opponentFalling: ring.playerFalling,
+                    loss: this.#swap(ring.loss),
+                    point: ring.point && this.#point(ring.point),
+                },
+            }),
         };
     }
     static confirmed(stable, away) {

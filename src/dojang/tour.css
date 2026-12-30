@@ -688,22 +688,22 @@ body[data-ring] [data-outside] .gauge-caption span {
     text-decoration: underline 2px #ffcc68;
     text-underline-offset: 2px;
 }
-body[data-ring] #match-result .dialog {
+body:is([data-ring], [data-seat]) #match-result .dialog {
     max-height: 100%;
     overflow: auto;
     touch-action: pan-y;
 }
-body[data-ring] #match-result .dialog-actions {
+body:is([data-ring], [data-seat]) #match-result .dialog-actions {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
 }
-body[data-ring] #match-result .action-button {
+body:is([data-ring], [data-seat]) #match-result .action-button {
     padding: 8px 5px;
     min-height: 44px;
     font-size: 15px;
 }
-body[data-ring] #result-home {
+body:is([data-ring], [data-seat]) #result-home {
     grid-column: 1/-1;
 }
 /* Once a result is locked, free the view down the cliff for both players. */
@@ -749,11 +749,11 @@ body[data-ring] #finish-call {
     }
 }
 @media (max-height: 400px) {
-    body[data-ring] #match-result .dialog h2 {
+    body:is([data-ring], [data-seat]) #match-result .dialog h2 {
         margin-bottom: 4px;
         font-size: 23px;
     }
-    body[data-ring] #match-result-reason {
+    body:is([data-ring], [data-seat]) #match-result-reason {
         margin: 0 0 4px;
     }
     body[data-ring] .final-health {
@@ -846,22 +846,22 @@ body[data-ring] #finish-call {
     background: #ffffff40;
 }
 .menu-actions button:enabled:hover,
-.board-choices button:hover {
+.mode-choices button:hover {
     filter: brightness(1.2);
 }
 .more-modes button:enabled:hover {
     background: #ffffff1a;
 }
 .menu-actions button:enabled:active,
-.board-choices button:active {
+.mode-choices button:active {
     transform: translateY(2px);
 }
 #main-menu button:focus-visible,
-#board-select button:focus-visible {
+:is(#board-select, #online-select) button:focus-visible {
     outline: 3px solid #fff;
     outline-offset: 2px;
 }
-#board-select {
+:is(#board-select, #online-select) {
     color: #fff8e8;
     background: linear-gradient(150deg, #213651, #0a1a31);
     padding: 18px;
@@ -872,15 +872,15 @@ body[data-ring] #finish-call {
     text-align: center;
     touch-action: pan-y;
 }
-#board-select::backdrop {
+:is(#board-select, #online-select)::backdrop {
     background: #061329aa;
 }
-#board-title {
+:is(#board-title, #online-title) {
     font-size: 23px;
     line-height: 32px;
     margin: 0 0 16px;
 }
-#boards-close {
+:is(#boards-close, #online-close) {
     position: absolute;
     top: 10px;
     right: 10px;
@@ -889,12 +889,12 @@ body[data-ring] #finish-call {
     background: transparent;
     box-shadow: none;
 }
-.board-choices {
+.mode-choices {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
 }
-.board-choices button {
+.mode-choices button {
     width: 100%;
     height: auto;
     flex-direction: column;
@@ -905,18 +905,18 @@ body[data-ring] #finish-call {
     background: radial-gradient(ellipse at 50% 25%, #af5d39, #52271d 80%);
     border: 1px solid #ed945e;
 }
-.board-choices strong {
+.mode-choices strong {
     font-size: 21px;
 }
 #moving-start {
     background: radial-gradient(ellipse at 50% 25%, #197f89, #0c3949 80%);
     border-color: #59d6cf;
 }
-.board-choices svg {
+.mode-choices svg {
     width: 85%;
     height: clamp(66px, 23dvh, 120px);
 }
-.board-choices small {
+.mode-choices small {
     font-size: 14px;
     letter-spacing: 0;
     color: #ffe185;
@@ -957,14 +957,14 @@ body[data-ring] #finish-call {
     }
 }
 @media (max-width: 510px) {
-    .board-choices {
+    .mode-choices {
         grid-template-columns: 1fr;
     }
-    .board-choices button {
+    .mode-choices button {
         font-size: 13px;
         padding: 10px 0;
     }
-    .board-choices svg {
+    .mode-choices svg {
         height: clamp(54px, 13dvh, 100px);
     }
 }
@@ -1034,13 +1034,13 @@ body[data-ring] #finish-call {
     }
 }
 @media (max-height: 370px) {
-    #board-select {
+    :is(#board-select, #online-select) {
         padding: 12px;
     }
-    #boards-close {
+    :is(#boards-close, #online-close) {
         top: 6px;
     }
-    .board-choices button {
+    .mode-choices button {
         padding: 7px 0;
         font-size: 13px;
     }
@@ -1224,4 +1224,59 @@ body[data-ring] #finish-call {
 }
 body:not([data-screen='moving']) #board-sight {
     display: none;
+}
+
+#online-sparring {
+    background: linear-gradient(#305a85, #162c4d);
+    border-color: #8ecaff;
+}
+#online-ring {
+    background: linear-gradient(#ab5f45, #54272a);
+    border-color: #ffb073;
+}
+#online-select .mode-choices svg {
+    stroke: none;
+    width: 95%;
+}
+#online-select .mode-choices button:disabled {
+    opacity: 0.55;
+}
+#rematch-status {
+    margin: 0 0 13px;
+    color: #c4d7ee;
+    font-size: 14px;
+    font-weight: 700;
+    word-break: keep-all;
+}
+#rematch-status:is([data-state='offered'], [data-state='waiting']) {
+    color: #7af1da;
+}
+body[data-seat] #match-result .dialog {
+    width: min(100%, 395px);
+}
+body[data-seat] #match-result .final-health {
+    margin-bottom: 10px;
+}
+body[data-seat] #match-result .action-button:disabled {
+    opacity: 0.6;
+}
+body[data-seat='red'] .final-health span:first-child b {
+    color: #ff9a90;
+}
+body[data-seat='red'] .final-health span:last-child b {
+    color: #80bfff;
+}
+@media (max-height: 400px) {
+    body[data-seat] #match-result .dialog {
+        padding: 10px 14px;
+    }
+    body[data-seat] #match-result .final-health-heading {
+        display: none;
+    }
+    body[data-seat] #match-result .final-health b {
+        font-size: 29px;
+    }
+    body[data-seat] #rematch-status {
+        margin-bottom: 8px;
+    }
 }

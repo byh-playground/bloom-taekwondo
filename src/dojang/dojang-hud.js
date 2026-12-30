@@ -401,7 +401,38 @@ export class DojangHud {
         ring.style.translate = point.x + 'px ' + point.y + 'px';
         if (duration) ring.style.setProperty('--hold', duration + 'ms');
     }
-    matchmaking(status) {
+    rematch(state) {
+        const status = this.#id('rematch-status'),
+            again = this.#id('restart-match'),
+            other = this.#id('online-other');
+        other.hidden = status.hidden = !state;
+        const refocus =
+            state === 'left' &&
+            this.#id('match-result').open &&
+            (document.activeElement === document.body || document.activeElement === again);
+        again.disabled = state === 'starting' || state === 'left';
+        again.classList.toggle('primary', state !== 'left');
+        again.classList.toggle('secondary', state === 'left');
+        other.classList.toggle('primary', state === 'left');
+        other.classList.toggle('secondary', state !== 'left');
+        if (!state) {
+            delete status.dataset.state;
+            again.textContent = '다시 겨루기';
+            return;
+        }
+        const [label, message] = {
+            available: ['한 판 더', '같은 상대와 다시 겨뤄요'],
+            waiting: ['신청 취소', '상대의 수락을 기다리는 중…'],
+            offered: ['재대전 수락', '상대가 재대전을 신청했어요'],
+            starting: ['준비 중…', '두 선수가 다시 입장합니다'],
+            left: ['재대전 불가', '상대가 나갔어요'],
+        }[state];
+        status.dataset.state = state;
+        status.textContent = message;
+        again.textContent = label;
+        if (refocus) other.focus({ preventScroll: true });
+    }
+    matchmaking(status, mode) {
         const labels = {
             search: '매칭 중…',
             waiting: '상대를 기다리는 중…',
@@ -415,7 +446,9 @@ export class DojangHud {
         const restore = document.activeElement === cancel;
         start.hidden = waiting;
         cancel.hidden = !waiting;
-        this.#id('online-status').textContent = labels[status] ?? '';
+        this.#id('online-status').textContent = waiting
+            ? (mode === 'ring' ? '장외전' : '기본 겨루기') + ' · ' + labels[status]
+            : (labels[status] ?? '');
         if (status === 'search') cancel.focus({ preventScroll: true });
         else if (!waiting && restore) start.focus({ preventScroll: true });
     }
