@@ -26,7 +26,7 @@ export class SpatialHud {
         this.#cue = element('cue');
         this.#aim = element('aim');
         this.#controls = document.querySelectorAll(
-            'header > *, #match-hud, #result, #show, #push, #heavy, #touch > *, footer',
+            'header > *, #board-hud, #match-hud, #result, #show, #push, #heavy, #touch > *, footer',
         );
         // One HUD for the document lifetime. Cache only layout geometry, never moving poses.
         const resize = new ResizeObserver(() => {
@@ -67,19 +67,23 @@ export class SpatialHud {
     #hint(frame, practice) {
         if (this.#dirty) this.#measure();
         this.#protectPlayer(frame);
-        const top = practice ? frame.bag : frame.opponent.parts[2][0];
-        const center = practice ? frame.bag : frame.opponent.parts[1][0];
+        const top = practice || frame.boards ? frame.bag : frame.opponent.parts[2][0];
+        const center = practice || frame.boards ? frame.bag : frame.opponent.parts[1][0];
         const { width, height, placements } = this.#layout;
         const [above, right, left, below] = placements;
         const radius = practice ? 0.3 : 0.35;
-        const clearance = practice ? top.y + 0.91 : Math.max(top.y, frame.parts[2][0].y) + 0.36;
+        const clearance = frame.boards
+            ? frame.boards.y + frame.boards.height / 2 + 0.13
+            : practice
+              ? top.y + 0.91
+              : Math.max(top.y, frame.parts[2][0].y) + 0.36;
         this.#candidate(above.anchor, top.x, clearance, top.z, 0, -height / 2);
         this.#candidate(right.anchor, center.x + radius, center.y, center.z, width / 2, 0);
         this.#candidate(left.anchor, center.x - radius, center.y, center.z, -width / 2, 0);
         this.#candidate(
             below.anchor,
             center.x,
-            practice ? -0.08 : frame.opponent.root[1] - 0.08,
+            practice || frame.boards ? -0.08 : frame.opponent.root[1] - 0.08,
             center.z,
             0,
             height / 2,
@@ -101,6 +105,12 @@ export class SpatialHud {
         if (!this.#cue.hidden) this.#hint(frame, practice);
         else this.#dirty = true;
         if (!this.#aim.hidden && mark) this.#place(this.#aim, resolveAnchorInto(this.#scene, mark.point, this.#point));
+        if (frame.boards) {
+            const { x, y, z } = frame.boards;
+            const projected = this.#scene.worldToScreenInto(x, y, z, this.#point);
+            this.#canvas.dataset.boardX = String(projected.x);
+            this.#canvas.dataset.boardY = String(projected.y);
+        }
         if (frame.opponent) {
             const data = this.#canvas.dataset;
             data.playerScreenX = String(resolveAnchorInto(this.#scene, frame.parts[1][0], this.#point).x);

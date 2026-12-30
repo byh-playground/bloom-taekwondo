@@ -31,7 +31,7 @@ export class LocalAuthority {
     #push = null;
     #show = false;
     #critical = null;
-    constructor({ mode, paused, publish, event, nextDemo, tourStage }) {
+    constructor({ mode, paused, publish, event, nextDemo, tourStage, best }) {
         this.#nextDemo = nextDemo;
         this.#mode = mode;
         this.#admitted = mode === 'preview';
@@ -42,7 +42,7 @@ export class LocalAuthority {
             this.#lobby = new LobbyScenario();
             this.#frame = this.#lobby.step();
         } else {
-            this.#game = new Dojang({ mode, tourStage });
+            this.#game = new Dojang({ mode, tourStage, best });
             this.#frame = this.#game.advance({ dt: STEP, x: 0, z: 0 });
         }
         this.#scheduler = createDeadlineScheduler({
@@ -164,6 +164,10 @@ export class LocalAuthority {
             f.last?.id,
             f.last?.hit,
             f.hits,
+            f.boards?.last?.id,
+            f.boards?.last?.score,
+            f.boards?.last?.finished,
+            f.boards?.ready,
             f.poise.broken,
             match?.phase,
             match?.playerHealth,
@@ -179,6 +183,7 @@ export class LocalAuthority {
             presentationMs: this.#time,
             stable: {
                 ...stats(f),
+                ...(f.boards ? { boards: f.boards } : {}),
                 ...(f.opponent ? { opponent: stats(f.opponent) } : {}),
                 targetPoise: f.targetPoise,
                 match,

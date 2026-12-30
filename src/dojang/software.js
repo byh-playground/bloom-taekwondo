@@ -59,6 +59,15 @@ export class CanvasMeshRenderer {
                 return flat ? v(r * Math.cos(a), r * Math.sin(a), 0) : v(r * Math.sin(a), y, r * Math.cos(a));
             });
         if (g.type === 'RingGeometry' || g.type === 'CircleGeometry') {
+            const { thetaStart, thetaLength, thetaSegments } = g.parameters;
+            if (g.type === 'RingGeometry' && thetaLength < 2 * Math.PI) {
+                const arc = (r) =>
+                    Array.from({ length: thetaSegments + 1 }, (_, i) => {
+                        const a = thetaStart + (thetaLength * i) / thetaSegments;
+                        return v(r * Math.cos(a), r * Math.sin(a), 0);
+                    });
+                return { points: [...arc(outerRadius), ...arc(innerRadius).reverse()] };
+            }
             return {
                 points: loop(outerRadius ?? radius, 0, 40, true),
                 hole: innerRadius ? loop(innerRadius, 0, 40, true) : null,
@@ -199,7 +208,7 @@ export class CanvasMeshRenderer {
                         v.x = ((1 + v.x) * this.#canvas.width) / 2;
                         v.y = ((1 - v.y) * this.#canvas.height) / 2;
                     });
-                } else if (m.geometry.type === 'OctahedronGeometry') sparks.push(m);
+                } else if (m.geometry.type === 'OctahedronGeometry' || !m.material.depthTest) sparks.push(m);
                 else this.#mesh(m);
             }
         }
@@ -214,7 +223,9 @@ export class CanvasMeshRenderer {
                     this.#matrix.multiplyMatrices(this.#view, child.matrixWorld);
                     if (this.#matrix.elements[14] > depth(group)) continue;
                 }
-                this.#mesh(child);
+                if (child.isInstancedMesh)
+                    child.paintInstances(this.#ctx, this.#view, this.#canvas.width, this.#canvas.height);
+                else this.#mesh(child);
             }
         }
         sparks.forEach((spark) => this.#mesh(spark));

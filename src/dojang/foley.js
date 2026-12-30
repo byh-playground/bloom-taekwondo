@@ -129,6 +129,13 @@ const CUES = {
     skid: ['prop', 210, 0.24],
     patter: ['movement', 380, 0.29],
     tumble: ['prop', 246, 0.37],
+    woodFlex: ['strike', 245, 0.75],
+    woodCrack: ['strike', 66, 0.78],
+    woodDouble: ['strike', 85, 0.86],
+    woodCascade: ['strike', 104, 0.91],
+    woodChips: ['floor', 360, 0.39],
+    woodRecord: ['balance', 460, 0.7],
+    woodClear: ['balance', 490, 0.95],
 };
 
 export class DojangFoley {
@@ -141,7 +148,9 @@ export class DojangFoley {
         compressor: { threshold: -13, knee: 9, ratio: 4, attackMs: 1.8, releaseMs: 105 },
         categories: {
             swing: { volume: 1, max: 3, gapMs: 22, priority: 2 },
-            strike: { volume: 1, max: 4, gapMs: 0, priority: 6 },
+            // A 66 ms wood crack can overlap four more before Web Audio retires it.
+            // Keep the opening thud and chip voice inside the same overall ten-voice budget.
+            strike: { volume: 1, max: 8, gapMs: 0, priority: 6 },
             balance: { volume: 1, max: 2, gapMs: 40, priority: 5 },
             floor: { volume: 1, max: 2, gapMs: 42, priority: 4 },
             movement: { volume: 1, max: 3, gapMs: 45, priority: 1 },
@@ -333,6 +342,57 @@ export class DojangFoley {
                 s.air(0, 2, 18, 180, 2150, 1.37);
                 s.air(22, 10, 35, 480, 3310, 0.71);
                 s.mode(31, 103, 31, 0.42, 85);
+                break;
+            case 'woodFlex':
+                // Pressure thump, the frame knocking, then flexing fibres.
+                s.mode(0, 106, 41, 0.86, 184, 8);
+                s.mode(1, 293, 33, 0.57, 100, 10);
+                s.mode(1, 736, 15, 0.24, 183, 7);
+                s.air(0, 0.7, 7, 470, 7000, 1.31);
+                s.air(3, 5, 40, 105, 780, 1.46, 0.26);
+                s.air(18, 4, 18, 1600, 3100, 0.39, 0.5);
+                break;
+            case 'woodCrack':
+            case 'woodDouble':
+            case 'woodCascade': {
+                // Each short splinter has several independent fracture fronts.
+                for (const at of id === 'woodCrack' ? [0] : id === 'woodDouble' ? [0, 19] : [0, 19, 38]) {
+                    s.air(at, 0.4, 3.4, 1110, 10400, 2.54);
+                    s.air(at + 1, 0.9, 8.6, 380, 3020, 2.13, 0.53);
+                    s.air(at + 4, 0.25, 3.3, 2030, 9740, 1.63);
+                    s.air(at + 8, 0.5, 4.3, 930, 8400, 0.93);
+                    s.mode(at, 412 + at * 5, 13, 0.65, 280, 4);
+                    s.mode(at + 3, 1430 + at * 8, 6, 0.44);
+                    s.mode(at + 6, 862, 9, 0.28, 99, 7);
+                }
+                break;
+            }
+            case 'woodChips':
+            case 'woodRecord':
+            case 'woodClear':
+                // A board half slaps the mat; smaller fragments bounce out of phase.
+                for (const [at, hz, volume] of [
+                    [165, 476, 0.4],
+                    [189, 913, 0.24],
+                    [231, 617, 0.2],
+                    [272, 1043, 0.145],
+                    [306, 847, 0.08],
+                ]) {
+                    s.mode(at, hz, 8, volume, 136, 4);
+                    s.air(at, 0.3, 6, 1220, 7440, volume * 2.87);
+                }
+                if (id === 'woodClear') {
+                    s.mode(0, 77, 72, 0.77, 149, 16);
+                    s.air(0, 3, 44, 79, 1150, 1.79, 0.42);
+                    s.air(6, 2, 20, 450, 7800, 1.45, 0.6);
+                    s.mode(24, 383, 26, 0.38, 213, 9);
+                }
+                if (id !== 'woodChips') {
+                    s.mode(37, 1843, 104, 0.41);
+                    s.mode(38, 1854, 91, 0.33);
+                    s.mode(40, 4072, 62, 0.13);
+                    s.air(39, 9, 63, 2830, 7650, 0.19);
+                }
                 break;
             case 'stamp':
                 s.air(0, 1, 8, 640, 6500, 1.05);

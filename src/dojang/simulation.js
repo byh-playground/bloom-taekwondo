@@ -1,3 +1,5 @@
+import { RingMatch } from './ring-match.js';
+import { BoardRack } from './boards.js';
 import { TurnPose } from './turn-pose.js';
 import { flight, orbit, chamber, takeoff, shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
 import { RechargingPool } from '../../sdk/behavior.js';
@@ -450,7 +452,8 @@ class Fighter {
             this.#previousKick = null;
         }
         this.#trackRoot();
-        const { body: BAG, pads } = this.#target();
+        const target = this.#target();
+        const { body: BAG, pads } = target;
         const ASSIST = this.#RECOVERY.update();
         if (this.#RECOVERY.passive()) {
             this.#RECOVERY.coast();
@@ -493,6 +496,7 @@ class Fighter {
         this.#risk = Fighter.#limit(Math.max(FX[2], FZ[2]), 0, 1);
         if (
             !this.#RECOVERY.mode &&
+            target.ready !== false &&
             this.#buffer.peek(this.#inputClock) &&
             (!this.#action ||
                 (this.#action.phase > CombatRules.recoveryStart(this.#action) &&
@@ -804,9 +808,10 @@ class Fighter {
             parts: PARTS,
             axis: AXIS,
             pads,
+            target,
         };
     }
-    finish({ before, incoming, foot, targetPosition, parts, axis, pads, passive }) {
+    finish({ before, incoming, foot, targetPosition, parts, axis, pads, target, passive }) {
         this.#trackRoot();
         if (passive) return null;
         const CHANGE = this.#momentum().sub(before);
@@ -824,7 +829,9 @@ class Fighter {
             const eligible =
                 !A.hit && A.phase > 0.34 && POINT.y > 0.54 && A.phase < A.clip.contact + 0.1 && APPROACH > 0.45;
             const collider = foot.collider(0);
-            if (!A.hit) {
+            if (target.strike) {
+                hit = target.strike(A, foot, incoming, this.#ROOT, this.#clock);
+            } else if (!A.hit) {
                 if (
                     eligible &&
                     pads.some((pad) => pad.contactCollider(collider, 0.005)) &&
@@ -851,14 +858,15 @@ class Fighter {
                 this.#last.hit = true;
                 this.#last.impact = hit.point;
                 // Preserve the incident direction for presentation after the solver separates the fighters.
-                this.#last.incoming = A.contact.incoming.clone().normalize();
+                this.#last.incoming = (hit.incoming ?? A.contact.incoming).clone().normalize();
                 this.#last.speed = hit.speed;
                 this.#last.impulse = hit.impulse;
                 this.#last.damage = hit.damage;
             }
             // Keep the first kick's early mash filter. As the leg extends,
             // promote a still-live command even when there is no opponent.
-            if (this.#chain && A.phase >= A.clip.contact - 0.1) this.#buffer.holdForChain(this.#inputClock);
+            if ((this.#chain || target.ready === false) && A.phase >= A.clip.contact - 0.1)
+                this.#buffer.holdForChain(this.#inputClock);
             A.phase += (CombatRules.strikeRate(A) * DT) / A.clip.durationMs;
             if (A.contact && this.#clock > A.contact.until) A.contact = null;
             if (A.phase > CombatRules.recoveryStart(A) && A.followAt === undefined)
@@ -1029,6 +1037,16 @@ class Fighter {
             true,
         );
     }
+    resetSeries() {
+        this.#chain = this.#combo = '';
+        this.#previousKick = null;
+        this.#comboUntil = 0;
+        this.#stamina.load(STAMINA.max, 0);
+        this.#exhaustedUntil = 0;
+    }
+    get groundedFall() {
+        return this.#RECOVERY.down;
+    }
     get recovering() {
         return Boolean(this.#RECOVERY.mode);
     }
@@ -1085,6 +1103,8 @@ export class Dojang {
     #duel;
     #world;
     #floor;
+    #ring;
+    #boards;
     #bag;
     #pad;
     #opponent;
@@ -1105,15 +1125,26 @@ export class Dojang {
     #tactics = new Tactics();
     #aiStrike;
     #rival;
-    constructor({ pace, mode = 'practice', tourStage } = {}) {
-        if (tourStage !== undefined && (mode !== 'match' || !Number.isInteger(tourStage) || !TOUR_RIVALS[tourStage]))
+    constructor({ pace, mode = 'practice', tourStage, best = 0 } = {}) {
+        if (
+            tourStage !== undefined &&
+            (!['match', 'ring'].includes(mode) || !Number.isInteger(tourStage) || !TOUR_RIVALS[tourStage])
+        )
             throw new RangeError('Invalid local tour stage');
-        this.#rival = tourStage === undefined ? QUICK : TOUR_RIVALS[tourStage];
+        if (mode === 'ring') this.#ring = new RingMatch();
+        this.#rival = this.#ring
+            ? TOUR_RIVALS[tourStage ?? 1]
+            : tourStage === undefined
+              ? QUICK
+              : TOUR_RIVALS[tourStage];
         this.#online = mode === 'online';
-        this.#duel = this.#online || mode === 'match';
+        this.#duel = this.#online || mode === 'match' || !!this.#ring;
         ({ world: this.#world, floor: this.#floor } = Dojang.#createWorld());
         this.#bagPoise = new Poise();
-        if (!this.#duel) {
+        if (mode === 'break') {
+            this.#boards = new BoardRack(this.#world, best);
+            this.#practiceTarget = this.#boards;
+        } else if (!this.#duel) {
             this.#bag = this.#world.createRigidBody(
                 RAPIER.RigidBodyDesc.dynamic()
                     .setTranslation(...CENTER.toArray())
@@ -1136,7 +1167,7 @@ export class Dojang {
             target: () => (this.#duel ? this.#opponent.target() : this.#practiceTarget),
             // Every limb collides with the floor and the opposing articulated body.
             // Own limbs do not collide with one another.
-            groups: () => 0x10006,
+            groups: this.#boards ? BoardRack.collisionGroups : () => 0x10006,
         });
         if (this.#duel) {
             this.#opponent = new Fighter({
@@ -1162,12 +1193,14 @@ export class Dojang {
         this.#aiStrike = 0;
     }
     #result() {
-        this.#winner =
-            this.#playerHealth === this.#opponentHealth
-                ? 'draw'
-                : this.#playerHealth > this.#opponentHealth
-                  ? 'player'
-                  : 'opponent';
+        const lost = this.#ring?.loss;
+        this.#winner = lost
+            ? { player: 'opponent', opponent: 'player', both: 'draw' }[lost]
+            : this.#playerHealth === this.#opponentHealth
+              ? 'draw'
+              : this.#playerHealth > this.#opponentHealth
+                ? 'player'
+                : 'opponent';
         this.#phase = 'result';
     }
     #opponentInput() {
@@ -1185,6 +1218,13 @@ export class Dojang {
         if (intercept && distance <= 1.22) speed = 0;
         if (this.#opponent.phase) speed = 0;
         const input = { x: direction.x * speed, z: direction.z * speed };
+        this.#ring?.steer(
+            input,
+            this.#opponent.root,
+            direction,
+            distance,
+            !this.#opponent.phase && !this.#opponent.recovering,
+        );
         if (
             this.#elapsed >= this.#nextAttack - (intercept ? 0.32 : 0) &&
             !this.#opponent.phase &&
@@ -1203,12 +1243,14 @@ export class Dojang {
     }
     snapshot() {
         const frame = this.#fighter.snapshot();
+        if (this.#boards) return { ...frame, boards: this.#boards.snapshot() };
         if (!this.#duel) return { ...frame, targetPoise: this.#bagPoise.snapshot() };
         return {
             ...frame,
             opponent: this.#opponent.snapshot(),
             targetPoise: this.#opponent.snapshot().poise,
             match: {
+                ...(this.#ring ? { ring: this.#ring.snapshot(this.#fighter.root, this.#opponent.root) } : {}),
                 maxHealth: MATCH.health,
                 duration: MATCH.duration,
                 playerHealth: this.#playerHealth,
@@ -1234,7 +1276,8 @@ export class Dojang {
         this.#remaining += stepTime;
         while (this.#remaining >= DT && this.#phase !== 'result') {
             this.#remaining -= DT;
-            const a = this.#fighter.prepare(this.#phase === 'fighting' ? input : this.#neutral);
+            const cmd = this.#boards ? this.#boards.approach(this.#fighter.root.x, input) : input;
+            const a = this.#fighter.prepare(this.#phase === 'fighting' ? cmd : this.#neutral);
             let b;
             if (this.#duel) {
                 const command =
@@ -1258,6 +1301,7 @@ export class Dojang {
             const redOpening = this.#opponent?.opening;
             const blueOpening = this.#fighter.opening;
             const playerHit = this.#fighter.finish(a);
+            if (this.#boards?.rearm(this.#fighter.phase)) this.#fighter.resetSeries();
             if (this.#pendingPush) {
                 this.#fighter.injectImpact(this.#pendingPush);
                 this.#pendingPush = null;
@@ -1291,9 +1335,17 @@ export class Dojang {
                 if (playerHit) this.#opponent.receiveImpact(playerHit, this.#opponentHealth === 0);
                 if (opponentHit) this.#fighter.receiveImpact(opponentHit, this.#playerHealth === 0);
                 this.#elapsed = Math.min(MATCH.duration, this.#elapsed + DT);
-                if (!this.#playerHealth || !this.#opponentHealth) {
+                const ko = !this.#playerHealth || !this.#opponentHealth;
+                this.#ring?.resolve(
+                    this.#fighter,
+                    this.#opponent,
+                    this.#elapsed,
+                    !this.#playerHealth,
+                    !this.#opponentHealth,
+                );
+                if (ko || this.#ring?.loss) {
                     this.#phase = 'ending';
-                    this.#reason = 'ko';
+                    this.#reason = ko && this.#ring?.loss === 'both' ? 'ring-ko' : ko ? 'ko' : 'ring';
                     this.#fighter.cancelAction();
                     this.#opponent.cancelAction();
                 } else if (this.#elapsed >= MATCH.duration - DT / 2) {
@@ -1316,6 +1368,7 @@ export class Dojang {
             reason: this.#reason,
             ending: this.#ending,
             winner: this.#winner,
+            ring: this.#ring?.capture(),
             tactics: this.#tactics.capture(),
             aiStrike: this.#aiStrike,
             pendingPush: this.#pendingPush,
@@ -1343,6 +1396,7 @@ export class Dojang {
         this.#fighter.rebind(this.#world, this.#floor);
         this.#opponent.rebind(this.#world, this.#floor);
         this.#tactics.load(d.tactics);
+        this.#ring?.load(d.ring);
         this.#fighter.load(d.blue);
         this.#opponent.load(d.red);
         ({

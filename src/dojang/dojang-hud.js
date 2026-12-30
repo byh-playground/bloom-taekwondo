@@ -1,3 +1,4 @@
+import { BoardHud } from './board-hud.js';
 import { IntroHints } from './intro-hints.js';
 import { ActionHints } from '../../sdk/hud.js';
 import { CombatRules, FINISHERS, STAMINA_MAX } from './combat.js';
@@ -11,6 +12,13 @@ export class DojangHud {
     #actionLabel;
     #guide;
     #hints;
+    #boards;
+    get boardBest() {
+        return this.#boards.best;
+    }
+    get recordsReady() {
+        return this.#boards.ready;
+    }
     #damageAnimations = new Map();
     #announced = 0;
     #until = 0;
@@ -18,6 +26,7 @@ export class DojangHud {
         this.#canvas = canvas;
         this.#id = element;
         this.#hints = new IntroHints(element);
+        this.#boards = new BoardHud(element, canvas);
         this.#result = element('result');
         this.#actionLabel = element('action-label');
         this.#guide = new ActionHints({
@@ -200,17 +209,40 @@ export class DojangHud {
         this.#canvas.dataset.opponentHealth = String(match.opponentHealth);
         this.#canvas.dataset.maxHealth = String(match.maxHealth);
         this.#canvas.dataset.matchPhase = match.phase;
+        if (match.ring) {
+            for (const side of ['player', 'opponent']) {
+                const outside = match.ring[side + 'Outside'];
+                const panel = this.#id(side + '-health-meter').parentElement;
+                if (panel.hasAttribute('data-outside') !== outside) panel.toggleAttribute('data-outside', outside);
+            }
+            this.#canvas.dataset.ringLoss = match.ring.loss ?? '';
+        }
         this.#canvas.dataset.matchReason = match.reason ?? '';
         this.#canvas.dataset.winner = match.winner ?? '';
         if (match.phase === previousPhase) return;
-        const reason = match.reason === 'ko' ? 'K.O.' : '시간 종료';
+        const ringOut = match.reason === 'ring';
+        const reason =
+            match.reason === 'ring-ko'
+                ? '장외 · K.O. 동시 판정'
+                : ringOut
+                  ? '장외'
+                  : match.reason === 'ko'
+                    ? 'K.O.'
+                    : '시간 종료';
         this.#id('finish-call').hidden = match.phase !== 'ending';
-        if (match.phase === 'ending') this.#id('finish-call').textContent = reason;
+        if (match.phase === 'ending')
+            this.#id('finish-call').textContent = ringOut
+                ? { player: '장외패', opponent: '장외승', both: '동시 장외' }[match.ring.loss]
+                : reason;
         if (match.phase === 'result') {
             this.#id('match-result-title').textContent = { player: '승리!', opponent: '패배', draw: '무승부' }[
                 match.winner
             ];
-            this.#id('match-result-reason').textContent = reason;
+            this.#id('match-result-reason').textContent = ringOut
+                ? match.ring.loss === 'both'
+                    ? '동시 장외'
+                    : '장외 다운'
+                : reason;
             this.#id('final-player-health').textContent = String(Math.ceil(match.playerHealth));
             this.#id('final-opponent-health').textContent = String(Math.ceil(match.opponentHealth));
         }
@@ -234,6 +266,10 @@ export class DojangHud {
             this.#id('cue').hidden = true;
             this.#id('aim').hidden = true;
             this.action('시범 · ' + f.demo);
+            return;
+        }
+        if (f.boards && f.boards.last && L?.hit && !LABEL) {
+            this.action('');
             return;
         }
         const special = L?.technique && (f.phase || HIT);
@@ -315,8 +351,12 @@ export class DojangHud {
             delete this.#canvas.dataset[key];
         }
 
-        this.#id('match-hud').hidden = mode === 'main';
+        this.#id('match-hud').hidden = mode === 'main' || mode === 'break';
+        this.#boards.reset(mode);
         this.#id('finish-call').hidden = true;
+        delete this.#canvas.dataset.ringLoss;
+        for (const side of ['player', 'opponent'])
+            this.#id(side + '-health-meter').parentElement.removeAttribute('data-outside');
         this.#id('menu-error').hidden = true;
         // Loading is not an authoritative reset acknowledgement.
         this.#id('hits').textContent = '—';
@@ -328,7 +368,14 @@ export class DojangHud {
         this.#id('match-time').setAttribute('aria-label', '남은 시간');
         this.#id('match-time').parentElement.removeAttribute('data-urgent');
         this.#id('cue').hidden = true;
-        this.#id('cue').firstElementChild.textContent = mode === 'practice' ? '샌드백을 눌러요' : '상대를 눌러요';
+        this.#id('cue').firstElementChild.textContent =
+            mode === 'ring'
+                ? '빨간 곳에서 넘어지면 패배'
+                : mode === 'break'
+                  ? '한 발에 몇 장?'
+                  : mode === 'practice'
+                    ? '샌드백을 눌러요'
+                    : '상대를 눌러요';
         this.#id('aim').hidden = true;
         this.action(mode === 'main' ? '' : '도장 준비 중…');
     }
@@ -398,9 +445,13 @@ export class DojangHud {
         if (inGame && wasBlocked && !blocked) this.#canvas.focus({ preventScroll: true });
     }
     frame(f, practice, mark) {
+        if (f.boards) this.#boards.paint(f.boards, f.clock);
         this.#stamina('player', f);
         this.#stamina('target', f.opponent);
-        this.#guide.update(practice || f.match?.phase === 'fighting' ? f.chain || null : null, f.queuedKind);
+        this.#guide.update(
+            practice || f.boards || f.match?.phase === 'fighting' ? f.chain || null : null,
+            f.queuedKind,
+        );
         this.poise('player', f.poise, practice);
         this.poise('target', f.targetPoise, practice);
         this.#canvas.dataset.combo = f.combo ?? '';
@@ -439,9 +490,13 @@ export class DojangHud {
         this.#hints.update(f, practice, mark);
     }
     confirmed(f, practice) {
+        if (f.boards) this.#boards.observe(f.boards);
         this.#stamina('player', f);
         this.#stamina('target', f.opponent);
-        this.#guide.update(practice || f.match?.phase === 'fighting' ? f.chain || null : null, f.queuedKind);
+        this.#guide.update(
+            practice || f.boards || f.match?.phase === 'fighting' ? f.chain || null : null,
+            f.queuedKind,
+        );
         this.poise('player', f.poise, practice);
         this.poise('target', f.targetPoise, practice);
         this.#canvas.dataset.lastId = String(f.last?.id ?? 0);

@@ -1,3 +1,5 @@
+import { RingScene } from './ring-scene.js';
+import { BoardScene } from './board-scene.js';
 import { FighterEyes } from './eyes.js';
 import { DobokGeometry } from './dobok.js';
 import { CanvasMeshRenderer } from './software.js';
@@ -315,6 +317,8 @@ export class DojangScene {
     #camera;
     #bag;
     #bagBase;
+    #boards;
+    #ring;
     #uniforms;
     #parts;
     #opponent;
@@ -415,6 +419,7 @@ export class DojangScene {
             }
         }
         const [edge, field, grid, circle] = TourAppearance.home.mat;
+        const matStart = SCENE.children.length;
         const MAT = builder.disc(SCENE, 4.62, 4.62, 0.054, 8, 0x164567, 0, -0.024, 0);
         MAT.rotation.y = Math.PI / 8;
         for (const [RADIUS, COLOR, Y] of [
@@ -433,6 +438,7 @@ export class DojangScene {
         for (const X of [-1.53, 1.53]) {
             builder.box(SCENE, 0.055, 0.002, 0.54, WHITE, X, 0.013, 0);
         }
+        if (!film) this.#ring = new RingScene(SCENE, builder, SCENE.children.slice(matStart));
         const BAG = new T.Group();
         SCENE.add(BAG);
         const SHELL = builder.disc(BAG, 0.26, 0.26, 1.6, 40, RED, 0, 0, 0);
@@ -545,6 +551,7 @@ export class DojangScene {
         this.#camera = CAM;
         this.#bag = BAG;
         this.#bagBase = BAG_BASE;
+        if (!film) this.#boards = new BoardScene(SCENE, builder);
         this.#uniforms = [PARTS, OPPONENT].map((parts) => {
             const cloth = builder.mesh(SCENE, new DobokGeometry(), WHITE, 0, 0, 0, true);
             cloth.frustumCulled = false;
@@ -622,7 +629,19 @@ export class DojangScene {
     paint(f, cues, offset) {
         const [X, Y, Z] = f.root;
         const opponent = f.match && f.opponent;
-        if (opponent) {
+        this.#cameraOffset.set(0, 3.3, 10);
+        if (f.boards) {
+            // A three-quarter view separates the aim face and the stack. Follow
+            // both the athlete and the rack when the player backs up or circles.
+            const b = f.boards;
+            this.#cameraOffset.set(-5.9, 2.95, 8.1);
+            this.#focus.set((X + b.x + b.spacing * b.count) * 0.5, 1.1 + Y * 0.25, (Z + b.z) * 0.5);
+            const span = Math.abs((b.x - X) * 0.81 + (b.z - Z) * 0.59);
+            this.#frame(Math.max(3.22 + Math.abs(b.z - Z) * 0.18, (span + 2.05) / this.#aspect));
+        } else if (f.match?.ring) {
+            this.#cameraOffset.set(0, 5.3, 10);
+            this.#frame(RingScene.frame(f, this.#focus, this.#aspect, this.#cameraOffset));
+        } else if (opponent) {
             const [ox, oy, oz] = opponent.root;
             this.#focus.set((X + ox) * 0.5, 1.14 + (Y + oy) * 0.215, (Z + oz) * 0.5);
             const spanX = Math.abs(X - ox) + 2.0;
@@ -637,10 +656,12 @@ export class DojangScene {
         this.#camera.position.copy(this.#focus).add(this.#cameraOffset);
         this.#camera.lookAt(this.#focus);
         this.#camera.updateMatrixWorld();
-        this.#moveMarker(this.#playerMarker, blue.root);
-        this.#moveMarker(this.#opponentMarker, red?.root, !!red);
-        this.#bag.visible = !opponent;
-        this.#bagBase.forEach((m) => (m.visible = !opponent));
+        this.#ring.paint(f.match?.ring, f);
+        this.#moveMarker(this.#playerMarker, blue.root, !f.match?.ring);
+        this.#moveMarker(this.#opponentMarker, red?.root, !!red && !f.match?.ring);
+        this.#bag.visible = !opponent && !f.boards;
+        this.#bagBase.forEach((m) => (m.visible = this.#bag.visible));
+        this.#boards.paint(f.boards, f.clock);
         this.#bag.position.copy(f.bag);
         this.#parts.forEach((p, i) => {
             p.position.copy(blue.parts[i][0]);
@@ -696,6 +717,25 @@ export class DojangScene {
     }
     target(x, y, f) {
         this.#ray.setFromCamera(new T.Vector2((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight), this.#camera);
+        if (f.boards) {
+            const b = f.boards;
+            const front = this.#ray.ray.intersectPlane(new T.Plane(new T.Vector3(-1, 0, 0), b.x), new T.Vector3());
+            // The exposed edges are part of the same target. For a side tap,
+            // project back to the corresponding point on the striking face.
+            const half = b.width / 2;
+            if (Math.abs(front.y - b.y) < b.height / 2 + 0.17 && Math.abs(front.z - b.z) < half + 0.08) return front;
+            const side = this.#ray.ray.intersectPlane(
+                new T.Plane(new T.Vector3(0, 0, 1), -b.z - half),
+                new T.Vector3(),
+            );
+            if (
+                side.x >= b.x &&
+                side.x <= b.x + b.spacing * b.count + 0.07 &&
+                Math.abs(side.y - b.y) < b.height / 2 + 0.08
+            )
+                return new T.Vector3(b.x, side.y, b.z);
+            return this.#ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 0, 1), -f.root[2]), new T.Vector3());
+        }
         if (f.match && f.opponent) {
             // Aim at the actual torso or head position, on the side facing the player.
             // The generous click area is only input assistance, not a hit/score condition.
