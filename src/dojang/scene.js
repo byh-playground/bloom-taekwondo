@@ -1,4 +1,4 @@
-import { RACK, MOVING_SWAY } from './board-spec.js';
+import { ChaseView } from './chase-view.js';
 import { RingScene } from './ring-scene.js';
 import { BoardScene } from './board-scene.js';
 import { FighterEyes } from './eyes.js';
@@ -319,6 +319,7 @@ export class DojangScene {
     #bag;
     #bagBase;
     #boards;
+    #chase = new ChaseView();
     #ring;
     #uniforms;
     #parts;
@@ -623,6 +624,7 @@ export class DojangScene {
     #resize() {
         this.#aspect = innerWidth / innerHeight;
         this.#cameraHeight = 0;
+        this.#chase.reset();
         this.#frame(Math.max(4.28, 3.94 / this.#aspect));
         this.#renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
         this.#renderer.setSize(innerWidth, innerHeight, false);
@@ -631,27 +633,14 @@ export class DojangScene {
         const [X, Y, Z] = f.root;
         const opponent = f.match && f.opponent;
         this.#cameraOffset.set(0, 3.3, 10);
+        if (!f.boards?.moving) this.#chase.reset();
         if (f.boards) {
             // A three-quarter view separates the aim face and the stack. Follow
             // both the athlete and the rack when the player backs up or circles.
             const b = f.boards;
             this.#cameraOffset.set(-5.9, 2.95, 8.1);
             if (b.moving) {
-                // Frame the entire travel envelope, not its live centre. The dead
-                // zone keeps the view still during guard sway and small corrections.
-                const span = (b.x - X) * 0.81 + (RACK.z - Z) * 0.59;
-                const follow = span - T.MathUtils.clamp(span, 0.41, 1.14);
-                this.#focus.set(
-                    b.x - 0.355 - 0.405 * follow,
-                    1.21 + Math.max(0, Y - 0.15) * 0.25,
-                    RACK.z - 0.295 * follow,
-                );
-                this.#frame(
-                    Math.max(
-                        3.42 + Math.max(0, Math.abs(Z) - 0.65) * 0.22,
-                        (Math.max(1.14, Math.abs(span)) + 2.0 + MOVING_SWAY * 0.59) / this.#aspect,
-                    ),
-                );
+                this.#frame(this.#chase.frame(f, this.#focus, this.#cameraOffset, this.#aspect));
             } else {
                 this.#focus.set((X + b.x + b.spacing * b.count) * 0.5, 1.1 + Y * 0.25, (Z + b.z) * 0.5);
                 const span = Math.abs((b.x - X) * 0.81 + (b.z - Z) * 0.59);
@@ -680,7 +669,7 @@ export class DojangScene {
         this.#moveMarker(this.#opponentMarker, red?.root, !!red && !f.match?.ring);
         this.#bag.visible = !opponent && !f.boards;
         this.#bagBase.forEach((m) => (m.visible = this.#bag.visible));
-        this.#boards.paint(f.boards, f.clock);
+        this.#boards.paint(f.boards, f.clock, f.root);
         this.#bag.position.copy(f.bag);
         this.#parts.forEach((p, i) => {
             p.position.copy(blue.parts[i][0]);

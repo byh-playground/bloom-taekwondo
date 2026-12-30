@@ -115,6 +115,7 @@ export class MatchFeel {
     blue = new FighterCues();
     red = new FighterCues();
     #boards = new BoardCues();
+    #arcadeStage = 1;
     #sound;
     #effects;
     #scene;
@@ -206,6 +207,10 @@ export class MatchFeel {
         const clock = frame.clock;
         const dt = this.#clock === undefined ? 0 : clamp((clock - this.#clock) * 1000, 0, 64);
         this.#clock = clock;
+        if (frame.boards?.arcade?.stage > this.#arcadeStage) {
+            this.#arcadeStage = frame.boards.arcade.stage;
+            this.#sound.play('stamp', 0.88);
+        }
         if (frame.match && !this.#started) {
             this.#started = true;
             if (frame.match.phase === 'fighting') this.#sound.play('bell', 0.7);
@@ -273,6 +278,7 @@ export class MatchFeel {
         this.#kickAt = -Infinity;
         this.#camera.reset();
         this.#boards.reset();
+        this.#arcadeStage = 1;
         this.#effects.reset();
         this.#scene.resetImpact();
         this.#sound.stop();

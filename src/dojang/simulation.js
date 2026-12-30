@@ -1,4 +1,5 @@
 import { RingMatch } from './ring-match.js';
+import { BoardArcade } from './board-arcade.js';
 import { BoardRack } from './boards.js';
 import { TurnPose } from './turn-pose.js';
 import { flight, orbit, chamber, takeoff, shapeAnkle, shapePose, shapeChannels } from './advanced-motion.js';
@@ -1107,6 +1108,7 @@ export class Dojang {
     #floor;
     #ring;
     #boards;
+    #arcade;
     #bag;
     #pad;
     #opponent;
@@ -1144,6 +1146,7 @@ export class Dojang {
         ({ world: this.#world, floor: this.#floor } = Dojang.#createWorld());
         this.#bagPoise = new Poise();
         if (mode === 'break' || mode === 'moving') {
+            if (mode === 'moving') this.#arcade = new BoardArcade(HZ);
             this.#boards = new BoardRack(this.#world, best, mode === 'moving');
             this.#practiceTarget = this.#boards;
         } else if (!this.#duel) {
@@ -1245,7 +1248,11 @@ export class Dojang {
     }
     snapshot() {
         const frame = this.#fighter.snapshot();
-        if (this.#boards) return { ...frame, boards: this.#boards.snapshot() };
+        if (this.#boards) {
+            const boards = this.#boards.snapshot();
+            if (this.#arcade) boards.arcade = this.#arcade.snapshot();
+            return { ...frame, boards };
+        }
         if (!this.#duel) return { ...frame, targetPoise: this.#bagPoise.snapshot() };
         return {
             ...frame,
@@ -1278,7 +1285,7 @@ export class Dojang {
         this.#remaining += stepTime;
         while (this.#remaining >= DT && this.#phase !== 'result') {
             this.#remaining -= DT;
-            const cmd = this.#boards ? this.#boards.approach(this.#fighter.root.x, input) : input;
+            const cmd = this.#boards ? this.#boards.approach(this.#fighter.root.x, input, this.#fighter.root.z) : input;
             const a = this.#fighter.prepare(this.#phase === 'fighting' ? cmd : this.#neutral);
             let b;
             if (this.#duel) {
@@ -1299,11 +1306,15 @@ export class Dojang {
                         .addScaledVector(this.#bag.linvel(), -180 * DT),
                     true,
                 );
-            this.#boards?.advance(DT);
+            this.#boards?.advance(DT, this.#arcade?.stage);
             this.#world.step();
             const redOpening = this.#opponent?.opening;
             const blueOpening = this.#fighter.opening;
             const playerHit = this.#fighter.finish(a);
+            if (this.#arcade) {
+                this.#arcade.step(this.#boards.last);
+                if (this.#arcade.ended) this.#phase = 'result';
+            }
             if (this.#boards?.rearm(this.#fighter.phase)) this.#fighter.resetSeries();
             if (this.#pendingPush) {
                 this.#fighter.injectImpact(this.#pendingPush);

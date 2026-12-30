@@ -1,3 +1,4 @@
+import { chaseMovement } from './chase-view.js';
 import { DojangSound } from './sound.js';
 import { RIVALS } from './rivals.js';
 import { MatchFeel } from './match-feel.js';
@@ -119,7 +120,7 @@ class DojangApplication {
         );
         this.#inGame = () => this.#screen() !== 'main';
         this.#ending = () => this.#state?.match?.phase === 'ending';
-        this.#result = () => this.#state?.match?.phase === 'result';
+        this.#result = () => this.#state?.match?.phase === 'result' || !!this.#state?.boards?.arcade?.ended;
         this.#canStep = () => this.#inGame() && !this.#menuOpen && !this.#failed && !this.#result() && !document.hidden;
         this.#active = () =>
             this.#canStep() && !this.#ending() && !!this.#state && (this.#online.active || this.#local.active);
@@ -151,6 +152,14 @@ class DojangApplication {
     #bindControls() {
         this.#element('pause-home').onclick = this.#goHome;
         this.#element('result-home').onclick = this.#goHome;
+        this.#element('arcade-home').onclick = this.#goHome;
+        this.#element('arcade-result').oncancel = (event) => {
+            event.preventDefault();
+            this.#goHome();
+        };
+        this.#element('arcade-retry').onclick = () => {
+            if (this.#state?.boards?.arcade?.ended) this.#activate('moving');
+        };
         this.#element('restart-match').onclick = () => {
             if (!this.#result()) return;
             if (this.#stage !== undefined && this.#state.match.winner === 'player') {
@@ -320,6 +329,7 @@ class DojangApplication {
             menuOpen: this.#menuOpen,
             closing: this.#inGame() && this.#ending(),
             ended: this.#inGame() && this.#result(),
+            arcade: this.#screen() === 'moving',
             loading: !this.#state,
         });
     };
@@ -563,13 +573,23 @@ class DojangApplication {
         this.#feel.confirmed(f, view?.presented?.clock ?? f.clock, f.redSeat);
         // 처리 중 이미 끝난 경기가 있었다면 일시정지 오버레이 대신 결과를 표시한다.
         if (f.match) this.#displayMatch(f.match, previousMatchPhase);
+        if (f.boards?.arcade?.ended && !this.#element('arcade-result').open) {
+            this.#clear();
+            this.#menuOpen = false;
+            this.#sound.score('result');
+            this.#sound.play('bell', 0.9);
+            this.#hud.frame(f, false, null);
+            this.#updateModal();
+            return;
+        }
         if (this.#menuOpen && !this.#online.active) return;
         this.#hud.frame(f, this.#inPractice(), this.#mark);
     };
 
     #submitInput = () => {
         if (!this.#inGame() || this.#failed || (!this.#online.active && !this.#local.active)) return;
-        const command = this.#input.sample(performance.now(), this.#active());
+        const axes = this.#input.sample(performance.now(), this.#active());
+        const command = this.#screen() === 'moving' ? chaseMovement(axes) : axes;
         if (this.#online.active ? this.#online.sendInput(command) : this.#local.sendInput(command))
             this.#input.consume();
     };

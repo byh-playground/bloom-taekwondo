@@ -58,7 +58,8 @@ export class LocalDojang {
         const first = !this.#presented;
         this.#presented = true;
         if (this.#phase === 'loading') this.#phase = 'active';
-        if (frame.match?.phase === 'result' && frame.poseGeneration === undefined) this.#phase = 'ended';
+        if ((frame.match?.phase === 'result' && frame.poseGeneration === undefined) || frame.boards?.arcade?.ended)
+            this.#phase = 'ended';
         if (this.#critical?.presentationMs > frame.presentationMs) {
             const { opponent, ...stable } = this.#critical.stable;
             frame = { ...frame, ...stable, ...(opponent ? { opponent: { ...frame.opponent, ...opponent } } : {}) };
@@ -83,7 +84,7 @@ export class LocalDojang {
             if (event.revision === this.#revision) this.#mailbox?.ack(event.lane, performance.now());
         } else if (event.type === 'local-confirmed') {
             this.#critical = event;
-            if (event.stable.match?.phase === 'result') this.#phase = 'ended';
+            if (event.stable.match?.phase === 'result' || event.stable.boards?.arcade?.ended) this.#phase = 'ended';
             this.#confirm(event.stable);
         } else if (event.type === 'local-error') this.#error(event.error);
         else return false;

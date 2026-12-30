@@ -56,6 +56,9 @@ try {
     await page.waitForSelector('#arena[data-board-streak="0"][data-board-x]');
     const start = await state();
     assert.equal(start.boardBest, '0');
+    assert.equal(start.arcadeStage, '1');
+    assert.equal(start.arcadeScore, '0');
+    assert.equal(start.arcadeBest, '0');
     assert.equal(start.boardCount, '3');
     await page.waitForFunction(
         (y) => Math.abs(+document.querySelector('#arena').dataset.boardY - y) > 16,
@@ -79,12 +82,36 @@ try {
         );
     }
     assert.equal((await state()).boardStreak, '1');
+    const points = (await state()).arcadeScore;
+    assert.ok(+points > 0 && +points <= 3);
+    await page.waitForFunction(
+        (x) => Math.abs(+document.querySelector('#arena').dataset.boardX - x) > 30,
+        +start.boardX,
+        { timeout: 4500 },
+    );
+    await page.tap('#game-menu');
+    await page.waitForSelector('#pause-panel[open]');
+    await page.waitForTimeout(250);
+    const stopped = await state();
+    await page.waitForTimeout(1100);
+    assert.equal((await state()).arcadeSeconds, stopped.arcadeSeconds);
+    await page.tap('#resume');
+    await page.waitForSelector('#arcade-result[open]', { timeout: 45000 });
+    assert.equal(await page.innerText('#arcade-total'), points);
+    assert.ok((await page.innerText('#arcade-title')).includes(6 - Number(points) + '점'));
+    assert.equal((await state()).arcadeSeconds, '0');
+    await page.tap('#arcade-retry');
+    await page.waitForSelector('#arena[data-board-x][data-arcade-score="0"]');
+    assert.equal((await state()).arcadeBest, points);
+    assert.ok(+(await state()).arcadeSeconds > 20);
     await page.reload();
     await page.waitForSelector('#arena[data-board-streak="0"][data-board-x]');
     assert.equal((await state()).boardBest, '1');
+    assert.equal((await state()).arcadeBest, points);
+    assert.equal((await state()).arcadeScore, '0');
     await home();
     await page.tap('#boards-open');
-    assert.equal(await page.innerText('#moving-badge'), '최고 연속 1회');
+    assert.equal(await page.innerText('#moving-badge'), '최고 ' + points + '점 · 연속 1회');
     assert.equal(await page.innerText('#break-badge'), '최고 ' + second.boardBest + '장');
     await page.tap('#boards-close');
     console.log('Moving target: displacement, contact, independent records, keyboard and touch navigation');

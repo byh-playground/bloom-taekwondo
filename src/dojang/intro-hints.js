@@ -58,7 +58,7 @@ export class IntroHints {
                 mode === 'ring'
                     ? 'ring'
                     : mode === 'moving'
-                      ? 'moving'
+                      ? 'arcade-chase'
                       : mode === 'break'
                         ? 'boards'
                         : mode === 'practice'

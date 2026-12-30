@@ -1,20 +1,24 @@
 import * as T from 'three';
-import { MOVING_RISE, MOVING_SWAY, RACK } from './board-spec.js';
+import { MOVING_RISE, RACK } from './board-spec.js';
+import { StanceMarker } from './chase-view.js';
 
 const INK = 0x132540;
 const TIDE = 0x076875;
 const ENAMEL = 0xd9392b;
 const SLEEVE_TOP = RACK.y - MOVING_RISE - RACK.height / 2 - 0.09;
 
-// Keep the rails planted. Only the dolly slides along Z; the brass piston
-// raises the small fork at the centre of the physical three-sheet bundle.
+// The caster carriage follows the physical front face in both ground axes.
+// Its brass piston carries the fork independently of the wheels.
 export class SlidingRack {
-    #track = new T.Group();
+    #marker;
+    #wheels = [];
+    #trim;
     #dolly = new T.Group();
     #fork = new T.Group();
     #piston;
     #arrow = new T.Group();
     #wake = new T.Group();
+    #lastX;
     #lastY;
     #lastZ;
     #lastClock;
@@ -23,32 +27,36 @@ export class SlidingRack {
         const gold = new T.MeshBasicMaterial({ color: 0xffc144 });
         const shine = new T.MeshBasicMaterial({ color: 0xfff6ac });
         const aqua = new T.MeshBasicMaterial({ color: 0x76ffdb });
-        const railLength = MOVING_SWAY * 2 + 0.66;
-        const track = this.#track,
-            dolly = this.#dolly,
+        const dolly = this.#dolly,
             fork = this.#fork;
-        scene.add(track, dolly, fork, this.#arrow, this.#wake);
+        this.#marker = new StanceMarker(builder, scene);
+        scene.add(dolly, fork, this.#arrow, this.#wake);
         const shadow = builder.disc(
-            track,
-            0.56,
-            0.56,
-            0.004,
+            dolly,
+            0.35,
+            0.35,
+            0.003,
             24,
-            new T.MeshBasicMaterial({ color: 0x0b193b, opacity: 0.34, transparent: true }),
+            new T.MeshBasicMaterial({ color: 0x0b193b, opacity: 0.4, transparent: true }),
             0,
             0.018,
             0,
         );
-        shadow.scale.set(0.58, 1, railLength);
-        builder.box(track, 0.28, 0.062, railLength, INK, 0, 0.058, 0);
-        builder.box(track, 0.017, 0.012, railLength - 0.12, aqua, -0.124, 0.09, 0);
+        shadow.scale.set(0.88, 1, 1.12);
+        this.#trim = new T.MeshBasicMaterial({ color: 0x76ffdb });
         for (const sign of [-1, 1]) {
-            builder.box(track, 0.065, 0.046, railLength - 0.02, TIDE, 0.061 * sign, 0.106, 0);
-            builder.box(track, 0.37, 0.093, 0.092, ENAMEL, 0, 0.08, sign * (railLength / 2 - 0.034));
-            builder.box(track, 0.385, 0.02, 0.092, gold, 0, 0.128, sign * (railLength / 2 - 0.034));
+            const z = sign * 0.22;
+            for (const side of [-1, 1]) {
+                const wheel = builder.ball(dolly, 0.082, INK, side * 0.134, 0.086, z);
+                this.#wheels.push(wheel);
+                builder.disc(dolly, 0.082, 0.082, 0.036, 10, TIDE, side * 0.134, 0.127, z);
+            }
+            builder.box(dolly, 0.404, 0.052, 0.058, ENAMEL, 0, 0.157, sign * 0.291);
         }
-        builder.box(dolly, 0.335, 0.11, 0.415, INK, 0, 0.162, 0);
-        builder.box(dolly, 0.349, 0.024, 0.415, gold, 0, 0.14, 0);
+        builder.box(dolly, 0.393, 0.088, 0.536, INK, 0, 0.166, 0);
+        builder.box(dolly, 0.406, 0.022, 0.555, this.#trim, 0, 0.193, 0);
+        builder.box(dolly, 0.33, 0.045, 0.473, TIDE, 0, 0.219, 0);
+        builder.box(dolly, 0.195, 0.034, 0.201, gold, 0, 0.251, 0);
         builder.box(dolly, 0.135, SLEEVE_TOP - 0.2, 0.14, TIDE, 0, (SLEEVE_TOP + 0.2) / 2, 0);
         builder.box(dolly, 0.165, 0.06, 0.17, INK, 0, SLEEVE_TOP - 0.023, 0);
         builder.box(dolly, 0.171, 0.013, 0.176, aqua, 0, SLEEVE_TOP - 0.032, 0);
@@ -73,20 +81,17 @@ export class SlidingRack {
     }
 
     hide() {
-        this.#track.visible =
-            this.#dolly.visible =
-            this.#fork.visible =
-            this.#arrow.visible =
-            this.#wake.visible =
-                false;
+        this.#marker.hide();
+        this.#dolly.visible = this.#fork.visible = this.#arrow.visible = this.#wake.visible = false;
         this.#lastClock = undefined;
     }
 
-    paint(b, clock, midpoint, reduced) {
+    paint(b, clock, midpoint, reduced, playerRoot) {
         const { x, y, z, width, height } = b;
         const baseY = y - height * 0.5;
-        this.#track.visible = this.#dolly.visible = this.#fork.visible = true;
-        this.#track.position.set(midpoint, 0, RACK.z);
+        this.#dolly.visible = this.#fork.visible = true;
+        this.#marker.paint(b, clock, playerRoot, reduced);
+        this.#trim.color.setHex(b.travelling ? 0xffc144 : 0x76ffdb);
         this.#dolly.position.set(midpoint, 0, z);
         const bottom = SLEEVE_TOP - 0.01;
         this.#piston.scale.y = baseY - bottom;
@@ -94,13 +99,20 @@ export class SlidingRack {
         this.#fork.position.set(midpoint, baseY, z);
         if (this.#lastClock === clock) return;
         const dt = clock - this.#lastClock;
-        const dy = y - this.#lastY,
+        const dx = x - this.#lastX,
+            dy = y - this.#lastY,
             dz = z - this.#lastZ;
+        this.#lastX = x;
         this.#lastY = y;
         this.#lastZ = z;
         this.#lastClock = clock;
         const length = Math.hypot(dy, dz);
-        const visible = b.ready && dt > 0 && dt < 0.16 && length / dt > 0.08;
+        if (dt > 0 && dt < 0.16)
+            for (const wheel of this.#wheels) {
+                wheel.rotation.x += dz / 0.082;
+                wheel.rotation.z -= dx / 0.082;
+            }
+        const visible = b.ready && !b.travelling && dt > 0 && dt < 0.16 && length / dt > 0.08;
         this.#arrow.visible = visible;
         this.#wake.visible = visible && !reduced;
         if (!visible) return;

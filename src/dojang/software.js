@@ -152,7 +152,16 @@ export class CanvasMeshRenderer {
         if (m.material.map) {
             const a = points[2],
                 b = points[5];
-            this.#ctx.drawImage(m.material.map.image, a.x, a.y, b.x - a.x, b.y - a.y);
+            if (m.userData.groundDecal) {
+                // Affine projection keeps rotated footprint decals and wayfinding
+                // chevrons attached to the same world positions as the WebGL plane.
+                const right = points[3],
+                    bottom = points[0];
+                this.#ctx.save();
+                this.#ctx.transform(right.x - a.x, right.y - a.y, bottom.x - a.x, bottom.y - a.y, a.x, a.y);
+                this.#ctx.drawImage(m.material.map.image, 0, 0, 1, 1);
+                this.#ctx.restore();
+            } else this.#ctx.drawImage(m.material.map.image, a.x, a.y, b.x - a.x, b.y - a.y);
         } else if (!data.faces) {
             if (m.geometry.type === 'RingGeometry' && this.#matrix.elements[10] >= 0) return;
             this.#ctx.beginPath();
