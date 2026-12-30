@@ -1,3 +1,4 @@
+import { beginStride, carryStride, plantFoot } from './running-kick.js';
 import { RingMatch } from './ring-match.js';
 import { BoardArcade } from './board-arcade.js';
 import { BoardRack } from './boards.js';
@@ -447,6 +448,10 @@ class Fighter {
             id: ++this.#seq,
             air: this.#ROOT.y > 0.01,
         };
+        if (!finisher && !this.#airborne && !this.#landing && !this.#recoil && !this.#footwork.bracing(this.#clock)) {
+            const velocity = this.#momentum().setY(0).divideScalar(this.#MASS).clampLength(0, MOVE_SPEED);
+            beginStride(this.#action, forward, velocity, this.#VELOCITY);
+        }
         // Only an attack that passed the stamina and readiness checks counts.
         this.#chain = CombatRules.advanceCommand(this.#chain, letter);
         this.#combo = (this.#combo + letter).slice(-10);
@@ -552,7 +557,11 @@ class Fighter {
         }
         const SPEED = this.#action ? (this.#ROOT.y > 0 ? 1.65 : 0.95) : MOVE_SPEED;
         const WANT = ASSIST ?? new Vector3(input.x, 0, input.z).clampLength(0, 1).multiplyScalar(SPEED);
-        if (!ASSIST && !this.#airborne && !this.#action && !this.#RECOVERY.mode) {
+        if (this.#action?.run) {
+            if (this.#airborne || this.#recoil) this.#action.run = null;
+            else carryStride(this.#action, WANT);
+        }
+        if (!ASSIST && !this.#airborne && (!this.#action || this.#action.run) && !this.#RECOVERY.mode) {
             WANT.x = brakeAtWall(WANT.x, this.#ROOT.x, COURT.x);
             WANT.z = brakeAtWall(WANT.z, this.#ROOT.z, COURT.z);
         }
@@ -705,6 +714,7 @@ class Fighter {
             STANCE.y += this.#RECOVERY.mode === 'rise' ? this.#RECOVERY.lowering : 0;
             STANCE.x += this.#RECOVERY.footOffset;
             ankle.lerp(STANCE, 1 - BLEND);
+            if (!attack && this.#action?.run) plantFoot(this.#action, ankle);
             // Chamber the leg before extending, leaving room for the knee at close range.
             if (attack && this.#action && !this.#action.air) {
                 const range = Math.hypot(this.#action.point.x - this.#ROOT.x, this.#action.point.z - this.#ROOT.z);
