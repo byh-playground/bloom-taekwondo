@@ -401,36 +401,61 @@ export class DojangHud {
         ring.style.translate = point.x + 'px ' + point.y + 'px';
         if (duration) ring.style.setProperty('--hold', duration + 'ms');
     }
-    rematch(state) {
+    rematch(duel) {
         const status = this.#id('rematch-status'),
             again = this.#id('restart-match'),
+            change = this.#id('rematch-switch'),
             other = this.#id('online-other');
-        other.hidden = status.hidden = !state;
+        const state = duel?.rematchState;
+        const left = state === 'left',
+            busy = state === 'starting';
         const refocus =
-            state === 'left' &&
-            this.#id('match-result').open &&
-            (document.activeElement === document.body || document.activeElement === again);
-        again.disabled = state === 'starting' || state === 'left';
-        again.classList.toggle('primary', state !== 'left');
-        again.classList.toggle('secondary', state === 'left');
-        other.classList.toggle('primary', state === 'left');
-        other.classList.toggle('secondary', state !== 'left');
-        if (!state) {
+            left && this.#id('match-result').open && [document.body, again, change].includes(document.activeElement);
+        other.hidden = status.hidden = !duel;
+        change.hidden = !duel || left;
+        again.disabled = change.disabled = busy || left;
+        // Keep each mode in the same slot even when proposals cross.
+        const highlighted = left
+            ? other
+            : duel && (duel.offeredMode ?? duel.requestedMode) === duel.alternateMode
+              ? change
+              : again;
+        for (const button of [again, change, other]) {
+            button.classList.toggle('primary', button === highlighted);
+            button.classList.toggle('secondary', button !== highlighted);
+        }
+        if (!duel) {
             delete status.dataset.state;
             again.textContent = '다시 겨루기';
             return;
         }
-        const [label, message] = {
-            available: ['한 판 더', '같은 상대와 다시 겨뤄요'],
-            waiting: ['신청 취소', '상대의 수락을 기다리는 중…'],
-            offered: ['재대전 수락', '상대가 재대전을 신청했어요'],
-            starting: ['준비 중…', '두 선수가 다시 입장합니다'],
-            left: ['재대전 불가', '상대가 나갔어요'],
-        }[state];
+        const names = { sparring: '기본 겨루기', ring: '장외전' };
+        const { mode, alternateMode, requestedMode, offeredMode } = duel;
+        const label = (choice) => {
+            if (busy) return choice === (requestedMode ?? mode) ? '준비 중…' : names[choice];
+            if (choice === requestedMode) return '신청 취소';
+            if (choice === offeredMode) return choice === mode ? '재대전 수락' : names[choice] + ' 수락';
+            return choice === mode && !offeredMode ? '한 판 더' : names[choice] + ' 제안';
+        };
+        again.textContent = left ? '재대전 불가' : label(mode);
+        change.textContent = label(alternateMode);
+        // Follow the default action when an offer arrives or is withdrawn.
+        // Never steal focus from Home, search, or a pending cancellation.
+        const defaultFocused =
+            state === 'offered' && status.dataset.state === 'available' && document.activeElement === again;
+        const withdrawn =
+            state === 'available' && status.dataset.state === 'offered' && document.activeElement === change;
         status.dataset.state = state;
-        status.textContent = message;
-        again.textContent = label;
+        status.textContent = {
+            available: '같은 상대와 다시 겨뤄요',
+            waiting: names[requestedMode] + ' · 상대의 수락을 기다리는 중…',
+            offered: '상대가 ' + names[offeredMode] + (offeredMode === 'ring' ? '을' : '를') + ' 제안했어요',
+            conflict: '상대의 제안 · ' + names[offeredMode],
+            starting: names[requestedMode ?? mode] + ' 준비 중…',
+            left: '상대가 나갔어요',
+        }[state];
         if (refocus) other.focus({ preventScroll: true });
+        else if (defaultFocused || withdrawn) highlighted.focus({ preventScroll: true });
     }
     matchmaking(status, mode) {
         const labels = {

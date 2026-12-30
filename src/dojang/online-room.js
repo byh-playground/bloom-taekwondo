@@ -5,6 +5,7 @@ import { bindSimulationPacketTransport } from '../../sdk/simulation-host.js';
 
 // The ordered app channel carries votes. READY echoes the other player's
 // vote number so a withdrawal crossing a READY cannot authorize a later vote.
+const MODES = ['sparring', 'ring'];
 const OFFER = 1,
     WITHDRAW = 2,
     READY = 3;
@@ -53,6 +54,8 @@ export class OnlineDuel {
     #round = 0;
     #vote = 0;
     #peerVote = 0;
+    #requested = null;
+    #offered = null;
     #prepared;
     #peerReady = false;
     #generation;
@@ -84,14 +87,24 @@ export class OnlineDuel {
     get mode() {
         return this.#mode;
     }
+    get requestedMode() {
+        return this.#requested;
+    }
+    get offeredMode() {
+        return this.#offered;
+    }
+    get alternateMode() {
+        return this.#mode === 'ring' ? 'sparring' : 'ring';
+    }
     get rematchState() {
         if (this.#phase === 'left') return 'left';
         if (this.#prepared || this.#phase === 'restarting') return 'starting';
-        if (this.#vote % 2) return 'waiting';
-        return this.#peerVote % 2 ? 'offered' : 'available';
+        if (this.#requested && this.#offered) return 'conflict';
+        if (this.#requested) return 'waiting';
+        return this.#offered ? 'offered' : 'available';
     }
     async join(version, mode = 'sparring') {
-        if (!['sparring', 'ring'].includes(mode)) throw new RangeError('Unknown online duel mode');
+        if (!MODES.includes(mode)) throw new RangeError('Unknown online duel mode');
         this.leave();
         this.#mode = mode;
         const request = (this.#request = new AbortController());
@@ -145,8 +158,9 @@ export class OnlineDuel {
         this.#disconnect();
         this.#status('rematch');
     };
-    #signal(code, vote) {
-        const bytes = new Uint8Array(7);
+    #signal(code, vote, mode) {
+        const bytes = new Uint8Array(8);
+        bytes[7] = MODES.indexOf(mode);
         const view = new DataView(bytes.buffer);
         bytes[0] = code;
         view.setUint16(1, this.#round);
@@ -160,45 +174,59 @@ export class OnlineDuel {
         this.#lost();
         return false;
     }
-    rematch() {
-        if (this.#phase !== 'ended' || this.#prepared) return false;
-        this.#vote++;
-        if (!this.#signal(this.#vote % 2 ? OFFER : WITHDRAW, this.#vote)) return false;
+    rematch(mode = this.#mode) {
+        if (this.#phase !== 'ended' || this.#prepared || !MODES.includes(mode)) return false;
+        // An alternate proposal replaces our previous vote. Send its withdrawal
+        // first so even crossing invitations cannot count as agreement.
+        const previous = this.#requested;
+        if (previous) {
+            this.#requested = null;
+            if (!this.#signal(WITHDRAW, ++this.#vote, previous)) return false;
+        }
+        if (previous !== mode) {
+            this.#requested = mode;
+            if (!this.#signal(OFFER, ++this.#vote, mode)) return false;
+        }
         this.#checkVotes();
         return true;
     }
     #message(bytes) {
         if (bytes.length === 1 && bytes[0] === 0) return this.#lost();
-        if (bytes.length !== 7) return;
+        if (bytes.length !== 8) return;
+        const mode = MODES[bytes[7]];
+        if (!mode) return;
         const view = new DataView(bytes.buffer, bytes.byteOffset);
         if (view.getUint16(1) !== this.#round) return;
         const vote = view.getUint32(3);
         if (bytes[0] === READY) {
-            if (vote !== this.#vote || !(vote % 2) || !(this.#peerVote % 2)) return;
+            if (vote !== this.#vote || mode !== this.#requested || mode !== this.#offered) return;
             if (this.#prepared) this.#begin(this.#prepared);
             else this.#peerReady = true;
             return;
         }
         if (vote !== this.#peerVote + 1 || bytes[0] !== (vote % 2 ? OFFER : WITHDRAW)) return;
+        if (bytes[0] === WITHDRAW && mode !== this.#offered) return;
+        this.#offered = bytes[0] === OFFER ? mode : null;
         this.#peerVote = vote;
         this.#peerReady = false;
         if (this.#phase === 'ended') this.#checkVotes();
     }
     #checkVotes() {
-        if (this.#prepared && !(this.#peerVote % 2)) {
+        const agreed = this.#requested && this.#requested === this.#offered;
+        if (this.#prepared && !agreed) {
             this.#prepared.link.close();
             this.#prepared = null;
             clearTimeout(this.#timer);
         }
-        if (!this.#prepared && this.#vote % 2 && this.#peerVote % 2) {
-            this.#prepared = this.#prepare(this.#round + 1);
+        if (!this.#prepared && agreed) {
+            this.#prepared = this.#prepare(this.#round + 1, this.#requested);
             this.#timer = setTimeout(this.#lost, 20000);
-            if (!this.#signal(READY, this.#peerVote)) return;
+            if (!this.#signal(READY, this.#peerVote, this.#requested)) return;
             if (this.#peerReady && this.#prepared) this.#begin(this.#prepared);
         }
         this.#status('rematch');
     }
-    #prepare(round) {
+    #prepare(round, mode = this.#mode) {
         const id = round ? this.#matchId + ':' + round : this.#matchId;
         const generation = id + ':' + ++this.#serial;
         // Data and app channels race. Subscribe before READY and hold the
@@ -210,14 +238,16 @@ export class OnlineDuel {
             post: (message) => (this.#generation === generation ? this.#host.send(message) : pending.push(message)),
             onError: this.#lost,
         });
-        return { id, generation, link, pending, round };
+        return { id, generation, link, pending, round, mode };
     }
-    #begin({ id, generation, link, pending, round }) {
+    #begin({ id, generation, link, pending, round, mode }) {
         this.#prepared = null;
         this.#closeRound();
         if (round) this.#phase = 'restarting';
         this.#round = round;
+        this.#mode = mode;
         this.#vote = this.#peerVote = 0;
+        this.#requested = this.#offered = null;
         this.#peerReady = false;
         this.#generation = generation;
         this.#link = link;
@@ -302,6 +332,7 @@ export class OnlineDuel {
         this.#mailbox = null;
     }
     #disconnect() {
+        this.#requested = this.#offered = null;
         const room = this.#room;
         this.#room = null;
         this.#prepared?.link.close();

@@ -82,7 +82,7 @@ class DojangApplication {
         this.#online = new OnlineDuel(
             (status) => {
                 if (status === 'rematch') {
-                    this.#hud.rematch(this.#online.rematchState);
+                    this.#hud.rematch(this.#online);
                     return;
                 }
                 if (status === 'pair') {
@@ -188,6 +188,12 @@ class DojangApplication {
                 findOpponent(mode);
             };
         }
+        this.#element('rematch-switch').onclick = () => {
+            if (!this.#online.active || !this.#result()) return;
+            const mode = this.#online.alternateMode;
+            if (mode === 'ring' && this.#online.requestedMode !== mode) this.#scene.prepareCliff();
+            this.#online.rematch(mode);
+        };
         this.#element('online-other').onclick = () => {
             if (!this.#online.active || !this.#result()) return;
             const mode = this.#online.mode;
@@ -263,7 +269,7 @@ class DojangApplication {
         document.addEventListener('click', (e) => {
             if (
                 e.target.closest(
-                    '#boards-open, #boards-close, #tour-stamps button, #tour-photo, #online-start, #online-sparring, #online-ring, #online-close, #online-cancel, #online-other, body[data-seat] #restart-match, #resume, #game-menu, #result-home, #pause-home, #tour-close, #show',
+                    '#boards-open, #boards-close, #tour-stamps button, #tour-photo, #online-start, #online-sparring, #online-ring, #online-close, #online-cancel, #online-other, #rematch-switch, body[data-seat] #restart-match, #resume, #game-menu, #result-home, #pause-home, #tour-close, #show',
                 )
             )
                 this.#sound.play('select', 0.63);
@@ -414,7 +420,7 @@ class DojangApplication {
             this.#onlinePose = null;
             delete document.body.dataset.seat;
         } else document.body.dataset.seat = this.#online.guest ? 'red' : 'blue';
-        this.#hud.rematch(online ? 'available' : null);
+        this.#hud.rematch(online ? this.#online : null);
         this.#epoch++;
         this.#tour.enter(this.#ringStage ?? this.#stage);
         const localRing = this.#ringStage !== undefined;
@@ -518,7 +524,7 @@ class DojangApplication {
             this.#tour.result(this.#stage, match.winner, () => this.#feel.finish(match, this.#stage));
         }
         if (this.#online.active && match.phase === 'result' && previousPhase !== 'result')
-            this.#hud.rematch(this.#online.rematchState);
+            this.#hud.rematch(this.#online);
         this.#hud.match(match, previousPhase);
         if (this.#stage === undefined) this.#feel.finish(match);
         if (match.phase !== previousPhase) {

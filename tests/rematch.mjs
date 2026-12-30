@@ -211,3 +211,63 @@ for (const mode of ['sparring', 'ring']) {
 console.log(
     'Separate online queues, early offers, crossing withdrawals, packet ordering, repeated rematches and departures passed.',
 );
+
+// A vote for the current court must never consent to a different one.
+for (const initial of ['sparring', 'ring']) {
+    const a = peer('host'),
+        b = peer('join');
+    const other = initial === 'ring' ? 'sparring' : 'ring';
+    try {
+        for (const p of [a, b]) {
+            await p.duel.join('test', initial);
+            p.frame();
+            p.frame('result');
+            assert.equal(p.duel.rematch('unknown'), false);
+        }
+        a.duel.rematch(other);
+        b.duel.rematch(initial);
+        a.drain(b);
+        b.drain(a);
+        for (const p of [a, b]) {
+            assert.equal(p.duel.rematchState, 'conflict');
+            assert.equal(p.duel.mode, initial);
+            assert.equal(p.starts.length, 1);
+        }
+        b.duel.rematch(other);
+        b.drain(a);
+        assert.equal(a.duel.rematchState, 'starting');
+        const wrongMode = a.app.at(-1).slice();
+        wrongMode[7] ^= 1;
+        b.accept(wrongMode);
+        assert.equal(b.starts.length, 1, 'readiness for another mode does not start a round');
+        a.drain(b);
+        for (const p of [a, b]) {
+            assert.equal(p.duel.mode, other);
+            assert.equal(p.starts[1].mode, other);
+            assert.equal(p.starts[1].seat, p.starts[0].seat);
+            assert.equal(p.requests.length, 1);
+            p.frame();
+            p.frame('result');
+        }
+        a.duel.rematch(initial);
+        a.drain(b);
+        assert.equal(b.duel.offeredMode, initial);
+        a.duel.rematch(initial);
+        a.drain(b);
+        assert.equal(b.duel.rematchState, 'available');
+        b.duel.rematch(initial);
+        b.drain(a);
+        a.duel.rematch(initial);
+        a.drain(b);
+        b.drain(a);
+        for (const p of [a, b]) {
+            assert.equal(p.starts.length, 3);
+            assert.equal(p.starts[2].mode, initial);
+            assert.equal(p.requests.length, 1);
+        }
+    } finally {
+        a.duel.leave();
+        b.duel.leave();
+    }
+}
+console.log('Rematch mode disagreement, cancellation and switching in both directions passed.');
