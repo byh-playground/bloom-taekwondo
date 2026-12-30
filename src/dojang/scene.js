@@ -1,3 +1,4 @@
+import { RACK, MOVING_SWAY } from './board-spec.js';
 import { RingScene } from './ring-scene.js';
 import { BoardScene } from './board-scene.js';
 import { FighterEyes } from './eyes.js';
@@ -635,9 +636,27 @@ export class DojangScene {
             // both the athlete and the rack when the player backs up or circles.
             const b = f.boards;
             this.#cameraOffset.set(-5.9, 2.95, 8.1);
-            this.#focus.set((X + b.x + b.spacing * b.count) * 0.5, 1.1 + Y * 0.25, (Z + b.z) * 0.5);
-            const span = Math.abs((b.x - X) * 0.81 + (b.z - Z) * 0.59);
-            this.#frame(Math.max(3.22 + Math.abs(b.z - Z) * 0.18, (span + 2.05) / this.#aspect));
+            if (b.moving) {
+                // Frame the entire travel envelope, not its live centre. The dead
+                // zone keeps the view still during guard sway and small corrections.
+                const span = (b.x - X) * 0.81 + (RACK.z - Z) * 0.59;
+                const follow = span - T.MathUtils.clamp(span, 0.41, 1.14);
+                this.#focus.set(
+                    b.x - 0.355 - 0.405 * follow,
+                    1.21 + Math.max(0, Y - 0.15) * 0.25,
+                    RACK.z - 0.295 * follow,
+                );
+                this.#frame(
+                    Math.max(
+                        3.42 + Math.max(0, Math.abs(Z) - 0.65) * 0.22,
+                        (Math.max(1.14, Math.abs(span)) + 2.0 + MOVING_SWAY * 0.59) / this.#aspect,
+                    ),
+                );
+            } else {
+                this.#focus.set((X + b.x + b.spacing * b.count) * 0.5, 1.1 + Y * 0.25, (Z + b.z) * 0.5);
+                const span = Math.abs((b.x - X) * 0.81 + (b.z - Z) * 0.59);
+                this.#frame(Math.max(3.22 + Math.abs(b.z - Z) * 0.18, (span + 2.05) / this.#aspect));
+            }
         } else if (f.match?.ring) {
             this.#cameraOffset.set(0, 5.3, 10);
             this.#frame(RingScene.frame(f, this.#focus, this.#aspect, this.#cameraOffset));
@@ -720,6 +739,9 @@ export class DojangScene {
         if (f.boards) {
             const b = f.boards;
             const front = this.#ray.ray.intersectPlane(new T.Plane(new T.Vector3(-1, 0, 0), b.x), new T.Vector3());
+            // The entire moving lane is aimable, including empty space where the
+            // next contact could occur. Never snap this point to the current board.
+            if (b.moving) return front;
             // The exposed edges are part of the same target. For a side tap,
             // project back to the corresponding point on the striking face.
             const half = b.width / 2;

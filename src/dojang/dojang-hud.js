@@ -13,6 +13,9 @@ export class DojangHud {
     #guide;
     #hints;
     #boards;
+    get movingBest() {
+        return this.#boards.movingBest;
+    }
     get boardBest() {
         return this.#boards.best;
     }
@@ -351,7 +354,7 @@ export class DojangHud {
             delete this.#canvas.dataset[key];
         }
 
-        this.#id('match-hud').hidden = mode === 'main' || mode === 'break';
+        this.#id('match-hud').hidden = mode === 'main' || mode === 'break' || mode === 'moving';
         this.#boards.reset(mode);
         this.#id('finish-call').hidden = true;
         delete this.#canvas.dataset.ringLoss;
@@ -371,11 +374,13 @@ export class DojangHud {
         this.#id('cue').firstElementChild.textContent =
             mode === 'ring'
                 ? '빨간 곳에서 넘어지면 패배'
-                : mode === 'break'
-                  ? '한 발에 몇 장?'
-                  : mode === 'practice'
-                    ? '샌드백을 눌러요'
-                    : '상대를 눌러요';
+                : mode === 'moving'
+                  ? '송판이 갈 곳을 노려요'
+                  : mode === 'break'
+                    ? '한 발에 몇 장?'
+                    : mode === 'practice'
+                      ? '샌드백을 눌러요'
+                      : '상대를 눌러요';
         this.#id('aim').hidden = true;
         this.action(mode === 'main' ? '' : '도장 준비 중…');
     }

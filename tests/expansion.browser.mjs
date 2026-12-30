@@ -40,12 +40,54 @@ try {
     await page.waitForSelector('#arena[data-board-attempt="0"][data-board-x]');
     assert.equal((await state()).boardBest, second.boardBest);
     await home();
+    await page.tap('#boards-open');
     await page.tap('#break-start');
     await page.waitForSelector('#arena[data-board-x]');
     assert.equal((await state()).boardBest, second.boardBest);
     await home();
     assert.equal((await state()).boardAttempt, undefined);
     console.log('Breaking: two contacts, automatic rearm, persisted best, both entry points');
+    await page.click('#boards-open');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#board-select', { state: 'hidden' });
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'boards-open');
+    await page.tap('#boards-open');
+    await page.tap('#moving-start');
+    await page.waitForSelector('#arena[data-board-streak="0"][data-board-x]');
+    const start = await state();
+    assert.equal(start.boardBest, '0');
+    assert.equal(start.boardCount, '3');
+    await page.waitForFunction(
+        (y) => Math.abs(+document.querySelector('#arena').dataset.boardY - y) > 16,
+        +start.boardY,
+        { timeout: 3500 },
+    );
+    for (let i = 0; i < 4 && (await state()).boardBest === '0'; i++) {
+        const d = await state();
+        if (i % 2) await page.mouse.click(+d.boardX, +d.boardY);
+        else await page.touchscreen.tap(+d.boardX, +d.boardY);
+        await page.waitForFunction(
+            (prev) => {
+                const d = document.querySelector('#arena').dataset;
+                return (
+                    d.boardReady === 'true' &&
+                    (d.boardAttempt !== prev.boardAttempt || d.boardMisses !== prev.boardMisses)
+                );
+            },
+            d,
+            { timeout: 5000 },
+        );
+    }
+    assert.equal((await state()).boardStreak, '1');
+    await page.reload();
+    await page.waitForSelector('#arena[data-board-streak="0"][data-board-x]');
+    assert.equal((await state()).boardBest, '1');
+    await home();
+    await page.tap('#boards-open');
+    assert.equal(await page.innerText('#moving-badge'), '최고 연속 1회');
+    assert.equal(await page.innerText('#break-badge'), '최고 ' + second.boardBest + '장');
+    await page.tap('#boards-close');
+    console.log('Moving target: displacement, contact, independent records, keyboard and touch navigation');
     await page.tap('#ring-start');
     await page.waitForSelector('body[data-ring] #arena[data-match-phase="fighting"]');
     assert.equal((await state()).playerHealth, '200');

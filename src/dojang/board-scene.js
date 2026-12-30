@@ -1,3 +1,4 @@
+import { SlidingRack } from './sliding-rack.js';
 import { BOARD_LIMIT as LIMIT } from './board-spec.js';
 import * as T from 'three';
 import { fractureTime } from './board-effects.js';
@@ -148,6 +149,8 @@ export class BoardScene {
     #guide = new T.Group();
     #prints = new T.Group();
     #floor = new T.Group();
+    #base = new T.Group();
+    #sliding;
     #deck;
     #last;
     #previous;
@@ -158,10 +161,12 @@ export class BoardScene {
         const root = this.#root;
         this.#deck = builder.material(0xb56a46);
         root.visible = false;
-        scene.add(root, this.#floor, this.#prints);
+        this.#sliding = new SlidingRack(scene, builder);
+        scene.add(this.#base, root, this.#floor, this.#prints);
+        this.#base.visible = false;
         this.#floor.visible = this.#prints.visible = false;
         // A low weighted base, two lacquered uprights and brass shoes.
-        const box = (w, h, d, c, x, y, z) => builder.box(root, w, h, d, c, x, y, z);
+        const box = (w, h, d, c, x, y, z) => builder.box(this.#base, w, h, d, c, x, y, z);
         const basic = (color) => new T.MeshBasicMaterial({ color });
         const gold = basic(GOLD),
             ivory = basic(IVORY),
@@ -257,6 +262,9 @@ export class BoardScene {
     #pieces(last, clock, b) {
         if (!last || this.#reduced.matches) return;
         const { width, height, spacing } = b;
+        // Broken halves keep the frame in which they were struck, even while
+        // the empty carrier is moving toward a new challenge.
+        const centre = last.center ?? b;
         for (let i = 0; i < last.score; i++) {
             const t = clock - fractureTime(last, i);
             if (t < 0 || t > 0.73) continue;
@@ -267,7 +275,7 @@ export class BoardScene {
             const x = last.marks[i].x - (b.x + b.spacing * (b.count - 1) * 0.5);
             const scale = this.#scale.set(0.72 * spacing, height, width).multiplyScalar(1 - ease((t - 0.53) / 0.2));
             for (const sign of [-1, 1]) {
-                const y0 = b.y + sign * height * 0.25;
+                const y0 = centre.y + sign * height * 0.25;
                 const vy = sign * (0.92 + ((i * 5 + 3) % 7) * 0.34);
                 const floor = 0.19,
                     gravity = 9.81;
@@ -283,7 +291,7 @@ export class BoardScene {
                     i,
                     x + speed * travel,
                     y,
-                    side * travel * (0.36 + ((i * 3) % 5) * 0.52),
+                    centre.z - b.z + side * travel * (0.36 + ((i * 3) % 5) * 0.52),
                     sign,
                     scale,
                     sign * travel * (4.2 + ((i * 7) % 11) * 0.84),
@@ -296,6 +304,8 @@ export class BoardScene {
     paint(b, clock) {
         if (this.#root.visible !== !!b) this.#deck.color.setHex(b ? 0x704743 : 0xb56a46);
         if (!b) {
+            this.#sliding.hide();
+            this.#base.visible = false;
             this.#root.visible =
                 this.#floor.visible =
                 this.#prints.visible =
@@ -309,11 +319,17 @@ export class BoardScene {
         }
         const { x, y, z, count, width, height, spacing, last } = b;
         const midpoint = x + spacing * (count - 1) * 0.5;
-        this.#root.visible = this.#floor.visible = true;
+        this.#root.visible = true;
+        this.#base.visible = this.#floor.visible = !b.moving;
+        if (b.moving) this.#sliding.paint(b, clock, midpoint, this.#reduced.matches);
+        else {
+            this.#sliding.hide();
+            this.#base.position.set(midpoint, 0, z);
+        }
         this.#root.position.set(midpoint, 0, z);
         this.#floor.position.set(midpoint, 0, z);
         if (last?.id !== this.#last?.id) {
-            this.#previous = this.#last;
+            this.#previous = last ? this.#last : null;
             this.#resetAt = null;
         }
         this.#last = last;
@@ -322,13 +338,13 @@ export class BoardScene {
         // A clean sweep leaves one short beat of empty air before the next stack rises.
         const restoreAge =
             reloading && !this.#reduced.matches ? clock - this.#resetAt - (last.score === last.total ? 0.075 : 0) : 1;
-        const moving = last && !b.ready;
+        const striking = last && !b.ready;
         let broken = 0;
-        if (moving)
+        if (striking)
             while (broken < last.score && (this.#reduced.matches || clock >= fractureTime(last, broken))) broken++;
         const front = x + spacing * broken;
         const shake =
-            !this.#reduced.matches && moving
+            !this.#reduced.matches && striking
                 ? Math.sin((clock - last.time) * 90) * Math.exp(-13 * Math.max(0, clock - last.time)) * 0.024
                 : 0;
         this.#batch.count = 0;
@@ -350,20 +366,22 @@ export class BoardScene {
         const loaded = restoreAge >= 0.06 + (last?.score ?? 0) * 0.008;
         this.#guide.visible = !open && loaded;
         this.#guide.position.set(front + shake - 0.003, y, z);
-        this.#goal.visible = loaded && b.best < count && broken <= b.best;
+        this.#goal.visible = !b.moving && loaded && b.best < count && broken <= b.best;
         this.#goal.position.set(x + spacing * (b.best + 0.36) + shake, y, z + width / 2 + 0.023);
         const stop = last?.stop ?? (reloading && last.score < last.total ? last.point : null);
-        this.#chalk.visible = !!stop && !open && loaded;
+        this.#chalk.visible = !b.moving && !!stop && !open && loaded;
         if (stop)
             this.#chalk.position.set(
                 front + shake - 0.009,
                 T.MathUtils.clamp(stop.y, y - height * 0.5 + 0.11, y + height * 0.5 - 0.11),
                 T.MathUtils.clamp(stop.z, z - width * 0.5 + 0.084, z + width * 0.5 - 0.084),
             );
-        this.#prints.visible = !!last;
-        if (last) this.#prints.position.set(last.origin.x, 0, last.origin.z);
+        this.#prints.visible = !b.moving && !!last;
+        if (this.#prints.visible) this.#prints.position.set(last.origin.x, 0, last.origin.z);
         this.#badge.visible = open || !!(last?.finished && last.score === last.total && !loaded);
-        this.#badge.position.set(front - 0.008, y, z);
+        const badgeCentre = last?.center ?? b;
+        const badgeX = last?.center ? last.center.x + spacing * last.total : front;
+        this.#badge.position.set(badgeX - 0.008, badgeCentre.y, badgeCentre.z);
         this.#badge.scale.setScalar(!last || this.#reduced.matches ? 1 : 0.35 + 0.75 * ease((clock - last.time) / 0.1));
     }
 }

@@ -454,12 +454,6 @@
                 padding: 0 max(18px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom))
                     max(18px, env(safe-area-inset-left));
             }
-            .menu-actions {
-                width: min(100%, 670px);
-                display: grid;
-                grid-template-columns: 1.2fr 1fr 1fr;
-                gap: 10px;
-            }
             .action-button {
                 border: 0;
                 width: 100%;
@@ -925,12 +919,6 @@
                     padding: 0 8px;
                 }
             }
-            @media (max-width: 439px), (max-width: 530px) and (min-height: 491px) {
-                .menu-actions {
-                    grid-template-columns: 1fr;
-                    max-width: 340px;
-                }
-            }
             @media (max-height: 490px) {
                 .title-art {
                     padding-top: max(8px, env(safe-area-inset-top));
@@ -943,10 +931,6 @@
                 }
                 .title-english {
                     font-size: 10px;
-                }
-                .menu-actions .action-button {
-                    min-height: 46px;
-                    padding: 9px 10px;
                 }
                 .menu-bottom {
                     gap: 5px;
@@ -1890,33 +1874,53 @@
             </div>
             <div class="menu-bottom">
                 <div class="menu-actions">
-                    <button class="primary action-button" id="tour-start" type="button" disabled>
-                        도장깨기 <span id="tour-progress">관원 1명</span>
-                    </button>
-                    <button class="secondary action-button" id="match-start" type="button" disabled>빠른 겨루기</button>
-                    <button class="action-button" id="ring-start" type="button" disabled>
-                        <svg viewBox="0 0 32 24" aria-hidden="true">
-                            <ellipse cx="16" cy="12" rx="14" ry="9" stroke="#ffab91" stroke-width="4" />
-                            <ellipse cx="16" cy="12" rx="9" ry="5" stroke="#fff8df" stroke-width="1.7" />
-                        </svg>
-                        장외전
-                    </button>
-                    <button class="secondary action-button" id="online-start" type="button">온라인 1대1</button>
-                    <button class="secondary action-button" id="online-cancel" type="button" hidden>매칭 취소</button>
-                    <button class="action-button" id="break-start" type="button" disabled>
-                        <svg viewBox="0 0 32 28" aria-hidden="true">
+                    <button id="match-start" type="button" disabled>
+                        <svg aria-hidden="true" viewBox="0 0 40 40">
                             <path
-                                fill="#ffe1a1"
+                                fill="currentColor"
                                 stroke="none"
-                                d="M1 13 12 9l3 3-4 3 5 2L4 24zm30 0L20 9l-3 3 4 3-5 2 12 7z"
+                                d="M2 10h12l-3 6H1zm2 10h7l-3 6H3zM19 5l19 15-28 15z"
+                            /></svg
+                        >빠른 겨루기
+                    </button>
+                    <button id="tour-start" type="button" disabled>
+                        <svg aria-hidden="true" viewBox="0 0 40 40">
+                            <path fill="#ed7559" stroke="none" d="M1 9q9 3 19-6 10 9 19 6l-6 8H7z" />
+                            <path stroke="#ffce79" stroke-width="4" d="M10 16v16m20-16v16M5 34h30M7 17h26" />
+                            <circle cx="20" cy="25" r="4" fill="#ffce79" stroke="none" /></svg
+                        ><span>도장깨기<small id="tour-progress">관원 1명</small></span>
+                    </button>
+                    <button id="boards-open" type="button" aria-haspopup="dialog" disabled>
+                        <svg aria-hidden="true" viewBox="0 0 40 40">
+                            <path
+                                fill="#ffcb82"
+                                stroke="#ffa456"
+                                d="M2 21l13-7 2 6-4 4 5 2L5 34zm36 0-13-7-2 6 4 4-5 2 13 8z"
                             />
-                            <path d="m11 5-2-3m7 3V1m5 4 2-3" stroke="#ffdb65" />
-                        </svg>
-                        <span>송판 격파</span><small id="break-badge" hidden></small>
+                            <path stroke="#fff096" stroke-width="3" d="m13 9-3-4m10 3V2m7 7 3-4" /></svg
+                        >송판 격파
                     </button>
-                    <button class="secondary action-button" id="practice-start" type="button" disabled>
-                        자유 연습
-                    </button>
+                    <div class="more-modes">
+                        <button id="ring-start" type="button" disabled>
+                            <svg aria-hidden="true" viewBox="0 0 28 28">
+                                <ellipse cx="14" cy="15" rx="12" ry="8" stroke="#ff9581" stroke-width="3" />
+                                <ellipse cx="14" cy="15" rx="7" ry="4" /></svg
+                            >장외전
+                        </button>
+                        <button id="online-start" type="button">
+                            <svg aria-hidden="true" viewBox="0 0 28 28">
+                                <circle cx="14" cy="14" r="11" />
+                                <ellipse cx="14" cy="14" rx="5" ry="11" />
+                                <path d="M3 14h22" /></svg
+                            ><span id="online-label">온라인 1대1</span>
+                        </button>
+                        <button id="online-cancel" type="button" hidden>매칭 취소</button>
+                        <button id="practice-start" type="button" disabled>
+                            <svg aria-hidden="true" viewBox="0 0 28 28">
+                                <path d="M14 2v4M9 6h10v16l-5 4-5-4zM9 11h10m-10 8h10" /></svg
+                            >자유 연습
+                        </button>
+                    </div>
                 </div>
                 <div aria-live="polite" id="online-status"></div>
                 <span id="version"></span>
@@ -1925,6 +1929,59 @@
                 </p>
             </div>
         </main>
+        <dialog id="board-select" aria-labelledby="board-title">
+            <h2 id="board-title">송판 격파</h2>
+            <div class="board-choices">
+                <button id="moving-start" type="button" autofocus>
+                    <svg aria-hidden="true" viewBox="0 0 180 100">
+                        <defs>
+                            <g id="plank" stroke="#803a22" stroke-width="2">
+                                <path fill="#ab592c" d="M0 0l79 6v52L0 52z" />
+                                <path fill="#ffcc82" d="M0 0l9-5 78 6-8 5z" />
+                                <path fill="#e89345" d="M79 6l8-5v51l-8 6z" />
+                                <path fill="#ffb866" d="M0 0l79 6v49L0 49z" />
+                                <path
+                                    stroke="#d68039"
+                                    stroke-width="1.5"
+                                    d="M2 11q32-3 45 3t30 2M2 42q25 3 40 0t35 3M3 33l12 1m48-9 13 1"
+                                />
+                                <path stroke="#ffe5ac" d="M3 3l73 6" />
+                                <circle cx="40" cy="28" r="15" fill="#be392b" stroke="#fff4c3" stroke-width="3" />
+                                <circle cx="40" cy="28" r="6" fill="#fff4c3" stroke="none" />
+                            </g>
+                        </defs>
+                        <path
+                            stroke="#96fff5"
+                            stroke-width="4"
+                            d="M52 35H17m26 16H6m45 16H25m126-37V9l-9 9m9-9 9 9m-9 51v21l-9-9m9 9 9-9"
+                        />
+                        <g class="flying">
+                            <use href="#plank" x="56" y="15" />
+                            <use href="#plank" x="49" y="19" />
+                            <use href="#plank" x="42" y="23" />
+                        </g>
+                    </svg>
+                    <strong>움직이는 송판</strong><span>몇 번 연속으로 깰 수 있을까?</span
+                    ><small id="moving-badge" hidden></small>
+                </button>
+                <button id="break-start" type="button">
+                    <svg aria-hidden="true" viewBox="0 0 180 100">
+                        <path stroke="#35405a" stroke-width="10" d="M31 90h112M54 47v43m79-43v43" />
+                        <use href="#plank" x="66" y="10" />
+                        <use href="#plank" x="60" y="14" />
+                        <use href="#plank" x="54" y="18" />
+                        <use href="#plank" x="48" y="22" />
+                        <use href="#plank" x="42" y="26" />
+                        <use href="#plank" x="36" y="30" />
+                        <use href="#plank" x="30" y="34" /></svg
+                    ><strong>고정 송판</strong><span>한 발로 몇 장까지 깰 수 있을까?</span
+                    ><small id="break-badge" hidden></small>
+                </button>
+            </div>
+            <button type="button" id="boards-close" aria-label="닫기">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5" /></svg>
+            </button>
+        </dialog>
         <dialog id="tour" aria-labelledby="tour-title">
             <button id="tour-film" type="button" hidden aria-label="장면 건너뛰기"></button>
             <div id="tour-card">
@@ -1987,9 +2044,13 @@
             </aside>
         </header>
         <div id="board-hud" hidden>
-            <div class="board-total"><b id="board-count">0</b>장</div>
+            <div class="board-total">
+                <span id="board-label">격파</span><b id="board-count">0</b><span id="board-unit">장</span>
+            </div>
             <div id="board-slots" aria-hidden="true"></div>
-            <div class="board-pb"><span id="board-best-label">최고</span> <b id="board-best">0</b>장</div>
+            <div class="board-pb">
+                <span id="board-best-label">최고</span> <b id="board-best">0</b><span id="board-best-unit">장</span>
+            </div>
         </div>
         <div id="board-call" role="status" hidden></div>
         <div id="match-hud" hidden aria-label="전투 상태">

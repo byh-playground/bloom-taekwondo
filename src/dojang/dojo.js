@@ -61,7 +61,7 @@ class DojangApplication {
         this.#local = new LocalDojang(this.#host, this.#receiveLocal, this.#applyLocalConfirmed, this.#fail);
         this.#navigation = createNavigation({
             normalize: ({ screen, item }) => ({
-                screen: ['main', 'practice', 'break', 'match', 'ring', 'tour', 'challenge'].includes(screen)
+                screen: ['main', 'practice', 'break', 'moving', 'match', 'ring', 'tour', 'challenge'].includes(screen)
                     ? screen
                     : 'main',
                 item: screen === 'challenge' || screen === 'ring' ? item : null,
@@ -181,12 +181,20 @@ class DojangApplication {
             if (this.#ringStage !== undefined && this.#result())
                 this.#navigation.replace({ screen: 'ring', item: String((this.#ringStage + 1) % RIVALS.length) });
         };
-        this.#element('break-start').onclick = () => {
+        const picker = this.#element('board-select');
+        this.#element('boards-open').onclick = () => {
             this.#online.leave();
-            this.#navigation.navigate({ screen: 'break' });
+            picker.showModal();
         };
+        this.#element('boards-close').onclick = () => picker.close();
+        for (const screen of ['break', 'moving']) {
+            this.#element(screen + '-start').onclick = () => {
+                picker.close();
+                this.#navigation.navigate({ screen });
+            };
+        }
         this.#element('break-practice').onclick = () => {
-            this.#navigation.replace({ screen: this.#screen() === 'break' ? 'practice' : 'break' });
+            this.#navigation.replace({ screen: this.#inPractice() ? 'break' : 'practice' });
         };
         this.#element('practice-start').onclick = () => {
             this.#online.leave();
@@ -225,7 +233,7 @@ class DojangApplication {
         document.addEventListener('click', (e) => {
             if (
                 e.target.closest(
-                    '#tour-stamps button, #tour-photo, #online-start, #online-cancel, #resume, #game-menu, #result-home, #pause-home, #tour-close, #show',
+                    '#boards-open, #boards-close, #tour-stamps button, #tour-photo, #online-start, #online-cancel, #resume, #game-menu, #result-home, #pause-home, #tour-close, #show',
                 )
             )
                 this.#sound.play('select', 0.63);
@@ -235,7 +243,7 @@ class DojangApplication {
         };
         this.#element('match-start').disabled = this.#element('practice-start').disabled = false;
         this.#element('tour-start').disabled = false;
-        this.#element('break-start').disabled = this.#element('ring-start').disabled = false;
+        this.#element('boards-open').disabled = this.#element('ring-start').disabled = false;
         this.#navigation.subscribe(
             ({ screen, item }) => {
                 const next = this.#stage === undefined ? undefined : this.#stage + 1;
@@ -344,7 +352,11 @@ class DojangApplication {
             this.#epoch,
             this.#menuOpen || document.hidden || (this.#screen() === 'main' && this.#reducedMotion.matches),
             this.#ringStage ?? this.#stage,
-            this.#screen() === 'break' ? this.#hud.boardBest : undefined,
+            this.#screen() === 'break'
+                ? this.#hud.boardBest
+                : this.#screen() === 'moving'
+                  ? this.#hud.movingBest
+                  : undefined,
         );
     };
 
@@ -393,6 +405,7 @@ class DojangApplication {
         this.#input.resetCycle();
         this.#mark = null;
         this.#clear();
+        this.#element('board-select').close();
         document.body.dataset.screen = mode;
         this.#element('mode-title').textContent = ring
             ? '장외전'
@@ -400,8 +413,10 @@ class DojangApplication {
               ? '겨루기'
               : mode === 'break'
                 ? '송판 격파'
-                : '자유 연습';
-        this.#element('break-practice').textContent = mode === 'break' ? '자유 연습' : '송판 격파';
+                : mode === 'moving'
+                  ? '이동 격파'
+                  : '자유 연습';
+        this.#element('break-practice').textContent = mode === 'practice' ? '고정 송판 격파' : '자유 연습';
         document.title = 'BLOOM 태권도' + (mode === 'main' ? '' : ' · ' + this.#element('mode-title').textContent);
         this.#canvas.setAttribute(
             'aria-label',
@@ -580,7 +595,7 @@ class DojangApplication {
     #syncOnlineButton = () => {
         const button = this.#element('online-start');
         button.disabled = !navigator.onLine || !!this.#online.pending;
-        button.textContent = navigator.onLine ? '온라인 1대1' : '오프라인';
+        this.#element('online-label').textContent = navigator.onLine ? '온라인 1대1' : '오프라인';
     };
 
     #loop = (now) => {
