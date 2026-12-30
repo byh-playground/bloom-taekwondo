@@ -401,7 +401,21 @@ export class DojangHud {
         ring.style.translate = point.x + 'px ' + point.y + 'px';
         if (duration) ring.style.setProperty('--hold', duration + 'ms');
     }
+    #series(score) {
+        const result = this.#id('series-result');
+        result.hidden = !score;
+        for (const side of ['player', 'opponent']) {
+            const wins = this.#id(side + '-wins');
+            wins.hidden = !score;
+            wins.textContent = score ? score[side] + '승' : '';
+            this.#id('series-' + side).textContent = String(score?.[side] ?? 0);
+        }
+        const draws = this.#id('series-draws');
+        draws.hidden = !score?.draw;
+        draws.textContent = score?.draw ? score.draw + '무' : '';
+    }
     rematch(duel) {
+        this.#series(duel?.series);
         const status = this.#id('rematch-status'),
             again = this.#id('restart-match'),
             change = this.#id('rematch-switch'),

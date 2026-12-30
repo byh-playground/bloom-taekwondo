@@ -131,7 +131,28 @@ try {
         );
     };
     const state = (p, value) => p.waitForSelector('#rematch-status[data-state="' + value + '"]');
-    const start = async (ring) => {
+    // The desktop fighter walks off the cliff. Both HUDs must show the
+    // same tally from their own seat, never just the host's perspective.
+    const score = async (p, touchWins, resultDraws = null) => {
+        const [own, other] = p === pc ? [0, touchWins] : [touchWins, 0];
+        for (const [side, wins] of [
+            ['player', own],
+            ['opponent', other],
+        ]) {
+            const badge = p.locator('#' + side + '-wins');
+            // The cliff finish deliberately hides the fight HUD behind its result.
+            if (resultDraws === null) assert.ok(await badge.isVisible());
+            assert.equal(await badge.textContent(), wins + '승');
+        }
+        assert.equal(await p.locator('#series-result').isVisible(), resultDraws !== null);
+        if (resultDraws === null) return;
+        assert.equal(await p.locator('#series-player').innerText(), String(own));
+        assert.equal(await p.locator('#series-opponent').innerText(), String(other));
+        const draws = p.locator('#series-draws');
+        assert.equal(await draws.isVisible(), resultDraws > 0);
+        if (resultDraws) assert.equal(await draws.innerText(), resultDraws + '무');
+    };
+    const start = async (ring, touchWins) => {
         await both((p) =>
             p.waitForSelector(
                 'body[data-seat] #arena[data-match-phase="fighting"][data-player-health="200"][data-opponent-health="200"]',
@@ -144,6 +165,7 @@ try {
                 peer: window.connectedPeer(),
             }));
             assert.ok(identity.peer >= 0);
+            await score(p, touchWins);
             assert.equal(await p.locator('body[data-ring]').count(), Number(ring));
             assert.equal(await p.locator('#opponent-name').textContent(), ring ? '장외전 · 상대' : '상대');
             assert.equal(await p.locator('#arena').getAttribute('data-ring-loss'), ring ? '' : null);
@@ -155,7 +177,7 @@ try {
         assert.deepEqual(ids.map((id) => id.seat).sort(), ['blue', 'red']);
         return ids;
     };
-    const drop = async () => {
+    const drop = async (touchWins, draws) => {
         await pc.keyboard.down('a');
         try {
             await both((p) => p.waitForSelector('#match-result[open]'));
@@ -165,6 +187,7 @@ try {
         await both((p) => state(p, 'available'));
         for (const p of pages) {
             const f = await p.locator('#arena').evaluate((c) => ({ ...c.dataset }));
+            await score(p, touchWins, draws);
             assert.equal(f.matchReason, 'ring');
             assert.equal(f.winner, p === pc ? 'opponent' : 'player');
             assert.equal(f.ringLoss, p === pc ? 'player' : 'opponent');
@@ -179,23 +202,25 @@ try {
     assert.equal(waiting.size, 2);
     await press(touch, '#online-cancel');
     await choose(touch, 'ring');
-    const firstPair = await start(true);
+    const firstPair = await start(true, 0);
     assert.deepEqual(joins, ['ring', 'sparring', 'ring']);
-    await drop();
+    await drop(1, 0);
     await press(pc, '#restart-match');
     await Promise.all([state(pc, 'waiting'), state(touch, 'offered')]);
     assert.equal(await pc.locator('#restart-match').innerText(), '신청 취소');
     assert.equal(await touch.locator('#restart-match').innerText(), '재대전 수락');
     await press(pc, '#restart-match');
     await both((p) => state(p, 'available'));
+    await both((p) => score(p, 1, 0));
     await press(touch, '#restart-match');
     await Promise.all([state(touch, 'waiting'), state(pc, 'offered')]);
     await press(pc, '#restart-match');
-    assert.deepEqual(await start(true), firstPair);
-    await drop();
+    assert.deepEqual(await start(true, 1), firstPair);
+    await drop(2, 0);
     assert.equal(joins.length, 3, 'the second round must reuse the same peer');
     await press(pc, '#result-home');
     await state(touch, 'left');
+    await score(touch, 2, 0);
     assert.ok(await touch.locator('#restart-match').isDisabled());
     assert.equal(await touch.locator('#restart-match').innerText(), '재대전 불가');
     await press(touch, '#online-other');
@@ -203,7 +228,7 @@ try {
     assert.equal(joins.at(-1), 'ring');
     await press(touch, '#online-cancel');
     await both((p) => choose(p, 'sparring'));
-    const secondPair = await start(false);
+    const secondPair = await start(false, 0);
     assert.deepEqual(joins, ['ring', 'sparring', 'ring', 'ring', 'sparring', 'sparring']);
     await pc.keyboard.down('a');
     try {
@@ -214,23 +239,28 @@ try {
     await both((p) => p.waitForSelector('#arena[data-match-phase="fighting"]:not([data-ring-loss])'));
     await both((p) => p.waitForSelector('#match-result[open]', { timeout: 90000 }));
     await both((p) => state(p, 'available'));
-    for (const p of pages) assert.equal(await p.locator('#arena').getAttribute('data-match-reason'), 'time');
-    const switchMode = async (sender, receiver, ring) => {
+    for (const p of pages) {
+        assert.equal(await p.locator('#arena').getAttribute('data-match-reason'), 'time');
+        assert.equal(await p.locator('#arena').getAttribute('data-winner'), 'draw');
+        await score(p, 0, 1);
+    }
+    const switchMode = async (sender, receiver, ring, touchWins) => {
         const label = ring ? '장외전' : '기본 겨루기';
         await press(sender, '#rematch-switch');
         await Promise.all([state(sender, 'waiting'), state(receiver, 'offered')]);
         assert.ok((await receiver.locator('#rematch-status').textContent()).includes(label));
         assert.equal(await receiver.locator('#rematch-switch').innerText(), label + ' 수락');
+        await both((p) => score(p, touchWins, 1));
         await press(receiver, '#rematch-switch');
-        assert.deepEqual(await start(ring), secondPair, 'keep the same WebRTC peer and seat');
+        assert.deepEqual(await start(ring, touchWins), secondPair, 'keep the same WebRTC peer and seat');
         assert.equal(joins.length, 6, 'switching modes should not rejoin the queue');
     };
-    await switchMode(pc, touch, true);
-    await drop();
-    await switchMode(touch, pc, false);
+    await switchMode(pc, touch, true, 0);
+    await drop(1, 1);
+    await switchMode(touch, pc, false, 1);
     assert.deepEqual(errors, []);
     console.log(
-        'Isolated online queues, cliff falls, cancellation, mutual rematch, peer departure and sparring → cliff → sparring passed.',
+        'Mirrored series scores, isolated online queues, cliff falls, cancellation, mutual rematch, peer departure and sparring → cliff → sparring passed.',
     );
 } finally {
     await browser.close();

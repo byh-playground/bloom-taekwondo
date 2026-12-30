@@ -86,9 +86,9 @@ function peer(role) {
         get generation() {
             return starts.at(-1).connectionId;
         },
-        frame(phase = 'fighting', generation = this.generation) {
+        frame(phase = 'fighting', generation = this.generation, winner = null) {
             duel.frame(
-                { ...body, opponent: body, net: { confirmed: phase === 'result' ? 10 : 0 }, match: { phase } },
+                { ...body, opponent: body, net: { confirmed: phase === 'result' ? 10 : 0 }, match: { phase, winner } },
                 generation,
             );
         },
@@ -271,3 +271,67 @@ for (const initial of ['sparring', 'ring']) {
     }
 }
 console.log('Rematch mode disagreement, cancellation and switching in both directions passed.');
+
+// The host gets the reliable result first, the guest sees the terminal pose
+// first. Repeated delivery, a late old round and a mode swap must all agree.
+{
+    const a = peer('host'),
+        b = peer('join');
+    const score = (player, opponent, draw) => {
+        assert.deepEqual(a.duel.series, { player, opponent, draw });
+        assert.deepEqual(b.duel.series, { player: opponent, opponent: player, draw });
+    };
+    const finish = (winner) => {
+        for (const p of [a, b]) {
+            const event = {
+                type: 'duel-confirmed',
+                generation: p.generation,
+                confirmed: 11,
+                stable: { ...body, opponent: body, match: { phase: 'result', winner } },
+            };
+            if (p === a) p.duel.event(event);
+            p.frame('result', p.generation, winner);
+            p.duel.event(event);
+            p.frame('result', p.generation, winner);
+        }
+    };
+    const again = (mode) => {
+        const old = a.generation;
+        a.duel.rematch(mode);
+        a.drain(b);
+        b.duel.rematch(mode);
+        b.drain(a);
+        a.drain(b);
+        a.frame();
+        b.frame();
+        a.frame('result', old, 'player');
+    };
+    try {
+        for (const p of [a, b]) {
+            await p.duel.join('test');
+            p.frame();
+        }
+        score(0, 0, 0);
+        finish('player');
+        score(1, 0, 0);
+        again('ring');
+        score(1, 0, 0);
+        finish('opponent');
+        score(1, 1, 0);
+        again('sparring');
+        finish('draw');
+        score(1, 1, 1);
+        again('sparring');
+        finish('player');
+        score(2, 1, 1);
+        b.drop();
+        score(2, 1, 1);
+        a.duel.leave();
+        b.duel.leave();
+        score(0, 0, 0);
+    } finally {
+        a.duel.leave();
+        b.duel.leave();
+    }
+}
+console.log('Series: mirrored wins, draws, confirmed/pose deduplication, mode changes and reset passed.');
