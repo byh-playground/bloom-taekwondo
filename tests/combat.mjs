@@ -182,7 +182,8 @@ for (const extra of [{ dt: 0.3 }, { clearAttack: true }, { push: { x: -4.4, z: 0
             hit = false;
         for (let i = 0; i < 500; i++) {
             const before = f;
-            f = step(game, i >= 375 ? { kind: 'light', target: { x: 4, y: 1.29, z: 0 } } : null);
+            // Start on the quick opponent's three-second opening beat.
+            f = step(game, i >= 3 * HZ ? { kind: 'light', target: { x: 4, y: 1.29, z: 0 } } : null);
             if (before && f.match.playerHealth < before.match.playerHealth) {
                 assert.ok(before.queued);
                 assert.equal(f.recovery, '');
