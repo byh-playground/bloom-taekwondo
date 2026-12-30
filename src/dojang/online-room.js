@@ -36,6 +36,8 @@ function roundTransport(carrier, round) {
     };
 }
 
+const emptySeries = () => ({ player: 0, opponent: 0, draw: 0 });
+
 export class OnlineDuel {
     static url = 'wss://bloom-matchmaking.byh-playground.workers.dev/matchmaking';
     #status;
@@ -52,6 +54,7 @@ export class OnlineDuel {
     #guest = false;
     #matchId;
     #round = 0;
+    #series = emptySeries();
     #vote = 0;
     #peerVote = 0;
     #requested = null;
@@ -86,6 +89,9 @@ export class OnlineDuel {
     }
     get mode() {
         return this.#mode;
+    }
+    get series() {
+        return this.#series;
     }
     get requestedMode() {
         return this.#requested;
@@ -272,6 +278,16 @@ export class OnlineDuel {
         }
         pending.length = 0;
     }
+    // Confirmations and rendered poses may deliver the same terminal match.
+    // Only the first transition out of the active round counts, in local seat order.
+    #recordResult(match) {
+        if (this.#phase !== 'active' || match.phase !== 'result') return;
+        this.#phase = 'ended';
+        const winner = match.winner;
+        if (winner === 'player' || winner === 'opponent' || winner === 'draw') {
+            this.#series = { ...this.#series, [winner]: this.#series[winner] + 1 };
+        }
+    }
     event(event) {
         if (this.#link?.receive(event)) return;
         if (!this.#generation || event.generation !== this.#generation) return;
@@ -280,8 +296,9 @@ export class OnlineDuel {
             this.#critical = event;
             if (this.#phase === 'active') {
                 this.#confirmed = event.confirmed;
-                if (event.stable.match.phase === 'result') this.#phase = 'ended';
-                this.#confirm(DuelPerspective.confirmed(event.stable, this.guest), event.confirmed);
+                const stable = DuelPerspective.confirmed(event.stable, this.guest);
+                this.#recordResult(stable.match);
+                this.#confirm(stable, event.confirmed);
             }
         }
         if (event.type === 'duel-error') {
@@ -309,8 +326,9 @@ export class OnlineDuel {
             };
         }
         this.#confirmed = Math.max(this.#confirmed, frame.net.confirmed);
-        if (frame.match.phase === 'result') this.#phase = 'ended';
-        this.#receive(DuelPerspective.view(frame, this.guest));
+        const view = DuelPerspective.view(frame, this.guest);
+        this.#recordResult(view.match);
+        this.#receive(view);
     }
     takePresentationYield() {
         return this.#mailbox?.takePresentationYield() ?? false;
@@ -351,6 +369,7 @@ export class OnlineDuel {
         const request = this.#request;
         this.#request = null;
         this.#phase = 'idle';
+        this.#series = emptySeries();
         this.#round = this.#vote = this.#peerVote = 0;
         this.#peerReady = false;
         this.#guest = false;

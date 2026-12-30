@@ -1255,27 +1255,117 @@ body:not([data-screen='moving']) #board-sight {
 body[data-seat] #match-result .dialog {
     width: min(100%, 395px);
 }
+body[data-seat] .gauge-caption span {
+    margin: 0;
+}
+.series-wins {
+    color: #ffe59a;
+    font:
+        900 clamp(11px, 1.15vw, 14px)/1.2 system-ui,
+        sans-serif;
+    font-variant-numeric: tabular-nums;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: #071629ba;
+    white-space: nowrap;
+    margin-right: auto;
+}
+.opponent-gauge .series-wins {
+    margin-right: 0;
+    margin-left: auto;
+}
+body[data-seat] {
+    --own-score: #80caff;
+    --rival-score: #ff9e8c;
+}
+body[data-seat='red'] {
+    --own-score: #ff9e8c;
+    --rival-score: #80caff;
+}
+#series-result {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: #091a30;
+    border: 1px solid #ffffff25;
+    padding: 8px;
+    border-radius: 12px;
+    font-weight: 850;
+    font-size: 15px;
+    margin-bottom: 8px;
+    font-variant-numeric: tabular-nums;
+}
+#series-result b {
+    font-size: 34px;
+    line-height: 1.1;
+}
+#series-player {
+    color: var(--own-score);
+}
+#series-opponent {
+    color: var(--rival-score);
+}
+#series-draws {
+    letter-spacing: 0;
+    font-size: 13px;
+    color: #ffdc80;
+}
+body[data-seat] #match-result .final-health-heading,
 body[data-seat] #match-result .final-health {
-    margin-bottom: 10px;
+    display: inline-flex;
+    vertical-align: middle;
+    font-size: 13px;
+    line-height: 1.2;
+    gap: 5px;
+    margin: 0 0 12px;
+    color: #c9d5e5;
+}
+body[data-seat] #match-result .final-health small {
+    display: none;
+}
+body[data-seat] #match-result .final-health b {
+    font-size: 14px;
+}
+body[data-seat] .final-health span:first-child b {
+    color: var(--own-score);
+}
+body[data-seat] .final-health span:last-child b {
+    color: var(--rival-score);
+}
+@media (max-width: 500px) {
+    body[data-seat][data-ring] #opponent-name {
+        font-size: 0;
+    }
+    body[data-seat][data-ring] #opponent-name::after {
+        content: attr(data-name);
+        font-size: 11px;
+    }
+    body[data-seat] .gauge-caption {
+        gap: 3px;
+        padding-inline: 7px;
+    }
+    .series-wins {
+        padding-inline: 3px;
+    }
 }
 body[data-seat] #match-result .action-button:disabled {
     opacity: 0.6;
-}
-body[data-seat='red'] .final-health span:first-child b {
-    color: #ff9a90;
-}
-body[data-seat='red'] .final-health span:last-child b {
-    color: #80bfff;
 }
 @media (max-height: 400px) {
     body[data-seat] #match-result .dialog {
         padding: 10px 14px;
     }
-    body[data-seat] #match-result .final-health-heading {
-        display: none;
+    #series-result {
+        padding: 4px 8px;
+        margin-bottom: 4px;
     }
-    body[data-seat] #match-result .final-health b {
-        font-size: 29px;
+    #series-result b {
+        font-size: 26px;
+    }
+    body[data-seat] #match-result .final-health-heading,
+    body[data-seat] #match-result .final-health {
+        margin-bottom: 5px;
     }
     body[data-seat] #rematch-status {
         margin-bottom: 8px;
