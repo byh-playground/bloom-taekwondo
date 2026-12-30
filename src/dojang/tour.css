@@ -703,7 +703,8 @@ body:is([data-ring], [data-seat]) #match-result .action-button {
     min-height: 44px;
     font-size: 15px;
 }
-body:is([data-ring], [data-seat]) #result-home {
+body[data-ring]:not([data-seat]) #result-home,
+body[data-seat]:has(#rematch-switch[hidden]) #result-home {
     grid-column: 1/-1;
 }
 /* Once a result is locked, free the view down the cliff for both players. */
@@ -1248,7 +1249,7 @@ body:not([data-screen='moving']) #board-sight {
     font-weight: 700;
     word-break: keep-all;
 }
-#rematch-status:is([data-state='offered'], [data-state='waiting']) {
+#rematch-status:is([data-state='offered'], [data-state='waiting'], [data-state='conflict']) {
     color: #7af1da;
 }
 body[data-seat] #match-result .dialog {
@@ -1278,5 +1279,17 @@ body[data-seat='red'] .final-health span:last-child b {
     }
     body[data-seat] #rematch-status {
         margin-bottom: 8px;
+    }
+}
+
+@media (max-width: 360px) {
+    body[data-seat] #match-result .dialog {
+        padding-inline: 12px;
+    }
+    body[data-seat] #match-result .action-button {
+        font-size: 14px;
+    }
+    body[data-seat] #rematch-status {
+        font-size: 13px;
     }
 }
