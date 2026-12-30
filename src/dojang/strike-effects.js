@@ -1,3 +1,4 @@
+import { BoardEffects } from './board-effects.js';
 import { KickTrace } from './kick-trace.js';
 import { ImpactArt } from './impact-art.js';
 
@@ -5,6 +6,7 @@ export class StrikeEffects {
     #canvas;
     #ctx;
     #scene;
+    #boards = new BoardEffects();
     #blue = new KickTrace();
     #red = new KickTrace();
     #hits = Array.from({ length: 4 }, () => ({ clock: -Infinity, life: 0 }));
@@ -73,7 +75,9 @@ export class StrikeEffects {
             if (clock - hit.clock >= (reducedMotion ? 0.155 : hit.life)) hit.clock = -Infinity;
             else if (hit.clock <= clock) active = true;
         }
-        if (!active) return;
+        const wood = frame.boards?.last;
+        const cracking = BoardEffects.active(wood, clock, reducedMotion);
+        if (!active && !cracking) return;
 
         const ctx = this.#ctx,
             canvas = this.#canvas;
@@ -91,6 +95,11 @@ export class StrikeEffects {
         if (!reducedMotion) {
             this.#blue.paint(ctx, scene, clock, unit, false);
             this.#red.paint(ctx, scene, clock, unit, true);
+        }
+        if (cracking) {
+            ctx.save();
+            this.#boards.paint(ctx, scene, wood, clock, unit, reducedMotion);
+            ctx.restore();
         }
         for (const hit of this.#hits) {
             const t = (clock - hit.clock) / (reducedMotion ? 0.155 : hit.life);

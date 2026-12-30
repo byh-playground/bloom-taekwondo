@@ -54,7 +54,8 @@ export class IntroHints {
     reset(mode) {
         this.dismiss();
         if (mode !== 'main') {
-            this.#target = mode === 'practice' ? 'bag' : 'opponent';
+            this.#target =
+                mode === 'ring' ? 'ring' : mode === 'break' ? 'boards' : mode === 'practice' ? 'bag' : 'opponent';
             this.#fadeAt = undefined;
         }
     }

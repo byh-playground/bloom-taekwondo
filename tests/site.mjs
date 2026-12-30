@@ -33,6 +33,7 @@ try {
         'pwa.browser',
         'feedback.browser',
         'health.browser',
+        'expansion.browser',
         'tour.browser',
         'controls.browser',
         'canvas',

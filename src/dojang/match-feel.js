@@ -1,3 +1,4 @@
+import { BoardCues } from './board-effects.js';
 import { Quaternion, Vector3 } from 'three';
 import { CameraFeel } from '../../sdk/camera-feel.js';
 import { StrikeEffects } from './strike-effects.js';
@@ -113,6 +114,7 @@ class ContactPose {
 export class MatchFeel {
     blue = new FighterCues();
     red = new FighterCues();
+    #boards = new BoardCues();
     #sound;
     #effects;
     #scene;
@@ -138,6 +140,7 @@ export class MatchFeel {
     #ownPose = new ContactPose();
     #otherPose = new ContactPose();
     #finished = false;
+    #ringCall = false;
     constructor(scene, canvas, sound, motion) {
         this.#sound = sound;
         this.#motion = motion;
@@ -149,6 +152,18 @@ export class MatchFeel {
         return ((2 * this.#projected.x) / this.#scene.width - 1) * 0.65;
     }
     confirmed(frame, clock, away) {
+        if (frame.boards) {
+            const last = frame.boards.last;
+            if (!last || !this.#boards.contact(last, this.#sound, this.#pan(last.point))) return;
+            // A board resists the foot. Keep its first contact crisp while later
+            // fractures and the player's actual motion proceed on the shared clock.
+            if (!this.#motion.matches) {
+                const speed = clamp((frame.last?.speed ?? 4) / 8, 0, 1);
+                const weight = 0.29 + speed * 0.29;
+                this.#recoil(clock, frame.last?.incoming, false, weight, speed, 0.019 + 0.02 * speed);
+            }
+            return;
+        }
         const duel = !!frame.match;
         this.#contact(
             frame,
@@ -172,16 +187,20 @@ export class MatchFeel {
         this.#effects.hit(hit);
         if (!this.#motion.matches) {
             const weight = ko ? 1 : hit.broken ? 0.84 : hit.counter ? 0.7 : heavy ? 0.55 : hit.technique ? 0.38 : 0.23;
-            this.#camera.addTrauma(weight * (0.7 + 0.24 * speed));
-            this.#camera.punch(weight * (0.078 + 0.065 * speed));
-            this.#kickAt = clock;
-            this.#hold = ko ? 0.065 : hit.broken ? 0.05 : hit.counter ? 0.042 : heavy || hit.air ? 0.03 : 0;
-            this.#sourceRed = red;
-            this.#ownPose.reset();
-            this.#otherPose.reset();
-            this.#kickX = (hit.incoming?.x ?? 0) * weight;
-            this.#kickY = -(hit.incoming?.y ?? 0) * weight;
+            const hold = ko ? 0.065 : hit.broken ? 0.05 : hit.counter ? 0.042 : heavy || hit.air ? 0.03 : 0;
+            this.#recoil(clock, hit.incoming, red, weight, speed, hold);
         }
+    }
+    #recoil(clock, incoming, red, weight, speed, hold) {
+        this.#camera.addTrauma(weight * (0.7 + 0.24 * speed));
+        this.#camera.punch(weight * (0.078 + 0.065 * speed));
+        this.#kickAt = clock;
+        this.#hold = hold;
+        this.#sourceRed = red;
+        this.#ownPose.reset();
+        this.#otherPose.reset();
+        this.#kickX = (incoming?.x ?? 0) * weight;
+        this.#kickY = -(incoming?.y ?? 0) * weight;
     }
     present(frame) {
         const clock = frame.clock;
@@ -203,6 +222,10 @@ export class MatchFeel {
                 this.#motion.matches,
             );
         this.#camera.setEnabled(!this.#motion.matches);
+        if (frame.boards && this.#boards.advance(clock, this.#sound) && !this.#motion.matches) {
+            this.#camera.addTrauma(0.53);
+            this.#camera.punch(0.087);
+        }
         this.#camera.update(dt, this.#view);
         const age = clock - this.#kickAt;
         if (!this.#motion.matches && age >= 0 && age < 0.14) {
@@ -223,6 +246,14 @@ export class MatchFeel {
             frame = this.#ownPose.sample(frame, blend, received ? shake : 0);
             if (frame.opponent) frame.opponent = this.#otherPose.sample(frame.opponent, blend, received ? 0 : shake);
         }
+        if (frame.match?.ring?.loss && !this.#ringCall) {
+            this.#ringCall = true;
+            this.#sound.play('stamp', 0.95);
+            if (!this.#motion.matches) {
+                this.#camera.addTrauma(0.7);
+                this.#camera.punch(0.084);
+            }
+        }
         this.#scene.paint(frame, this, this.#view);
         this.#effects.paint(frame, this.#motion.matches);
     }
@@ -235,11 +266,13 @@ export class MatchFeel {
     reset() {
         this.#started = false;
         this.#finished = false;
+        this.#ringCall = false;
         this.#clock = undefined;
         this.blue = new FighterCues();
         this.red = new FighterCues();
         this.#kickAt = -Infinity;
         this.#camera.reset();
+        this.#boards.reset();
         this.#effects.reset();
         this.#scene.resetImpact();
         this.#sound.stop();
