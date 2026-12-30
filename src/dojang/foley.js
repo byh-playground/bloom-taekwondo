@@ -136,6 +136,8 @@ const CUES = {
     woodChips: ['floor', 360, 0.39],
     woodRecord: ['balance', 460, 0.7],
     woodClear: ['balance', 490, 0.95],
+    rush: ['swing', 290, 0.32],
+    plunge: ['floor', 930, 0.69],
 };
 
 export class DojangFoley {
@@ -225,6 +227,18 @@ export class DojangFoley {
                 s.mode(6, 236, 36, 0.41, 235, 8);
                 s.mode(24, 128, 68, 0.57, 137, 23);
                 s.air(40, 8, 65, 150, 1230, 1.45, 0.31);
+                break;
+            case 'rush':
+                s.air(0, 28, 54, 390, 3300, 0.83, 0.28);
+                s.air(26, 51, 60, 120, 960, 1.7, 0.24);
+                break;
+            case 'plunge':
+                // A scrape of stone followed by the rush of air over the lip.
+                s.air(0, 2, 19, 620, 4400, 0.8);
+                s.mode(3, 81, 88, 0.4, 105);
+                s.air(0, 65, 160, 128, 1450, 1.85, 0.12);
+                s.air(38, 170, 148, 560, 3650, 0.63, 0.08);
+                s.air(150, 125, 130, 65, 680, 1.95, 0.22);
                 break;
             case 'fall':
                 // Shoulder, hip and loose fabric land at different times.

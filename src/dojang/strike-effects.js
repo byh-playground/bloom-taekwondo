@@ -1,3 +1,4 @@
+import { CliffTrace } from './cliff-trace.js';
 import { BoardEffects } from './board-effects.js';
 import { KickTrace } from './kick-trace.js';
 import { ImpactArt } from './impact-art.js';
@@ -7,6 +8,8 @@ export class StrikeEffects {
     #ctx;
     #scene;
     #boards = new BoardEffects();
+    #launchedBlue = new CliffTrace();
+    #launchedRed = new CliffTrace();
     #blue = new KickTrace();
     #red = new KickTrace();
     #hits = Array.from({ length: 4 }, () => ({ clock: -Infinity, life: 0 }));
@@ -21,6 +24,8 @@ export class StrikeEffects {
         this.#scene = scene;
     }
     reset() {
+        this.#launchedBlue.reset();
+        this.#launchedRed.reset();
         this.#blue.reset();
         this.#red.reset();
         for (const hit of this.#hits) hit.clock = -Infinity;
@@ -63,13 +68,21 @@ export class StrikeEffects {
             return;
         }
         let active = false;
+        const ring = frame.match?.ring;
         if (reducedMotion) {
+            this.#launchedBlue.reset();
+            this.#launchedRed.reset();
             this.#blue.reset();
             this.#red.reset();
         } else {
             const blue = this.#blue.sample(frame.redSeat ? frame.opponent : frame, clock);
             const red = this.#red.sample(frame.redSeat ? frame : frame.opponent, clock);
             active = blue || red;
+            if (ring) {
+                const flyingBlue = this.#launchedBlue.sample(frame, frame.opponent, clock, ring.playerFalling);
+                const flyingRed = this.#launchedRed.sample(frame.opponent, frame, clock, ring.opponentFalling);
+                active ||= flyingBlue || flyingRed;
+            }
         }
         for (const hit of this.#hits) {
             if (clock - hit.clock >= (reducedMotion ? 0.155 : hit.life)) hit.clock = -Infinity;
@@ -90,12 +103,17 @@ export class StrikeEffects {
         }
         const origin = scene.worldToScreenInto(0, 0, 0, this.#point).x;
         const dx = scene.worldToScreenInto(1, 0, 0, this.#point).x - origin;
-        const unit = frame.boards?.moving
-            ? Math.hypot(dx, scene.worldToScreenInto(0, 0, 1, this.#point).x - origin)
-            : Math.abs(dx);
+        const unit =
+            frame.boards?.moving || ring
+                ? Math.hypot(dx, scene.worldToScreenInto(0, 0, 1, this.#point).x - origin)
+                : Math.abs(dx);
         ctx.save();
         ctx.scale(dpr, dpr);
         if (!reducedMotion) {
+            if (ring) {
+                this.#launchedBlue.paint(ctx, scene, unit, false);
+                this.#launchedRed.paint(ctx, scene, unit, true);
+            }
             this.#blue.paint(ctx, scene, clock, unit, false);
             this.#red.paint(ctx, scene, clock, unit, true);
         }

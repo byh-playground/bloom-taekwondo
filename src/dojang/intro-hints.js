@@ -56,7 +56,7 @@ export class IntroHints {
         if (mode !== 'main') {
             this.#target =
                 mode === 'ring'
-                    ? 'ring'
+                    ? 'cliff'
                     : mode === 'moving'
                       ? 'arcade-chase'
                       : mode === 'break'

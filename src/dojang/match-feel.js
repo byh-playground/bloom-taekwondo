@@ -166,6 +166,7 @@ export class MatchFeel {
             return;
         }
         const duel = !!frame.match;
+        const cliff = !!frame.match?.ring;
         this.#contact(
             frame,
             frame.opponent?.poise ?? frame.targetPoise,
@@ -173,10 +174,11 @@ export class MatchFeel {
             !!away,
             duel,
             frame.match?.opponentHealth === 0,
+            cliff,
         );
-        if (duel) this.#contact(frame.opponent, frame.poise, clock, !away, true, frame.match.playerHealth === 0);
+        if (duel) this.#contact(frame.opponent, frame.poise, clock, !away, true, frame.match.playerHealth === 0, cliff);
     }
-    #contact(attacker, target, clock, red, duel, ko) {
+    #contact(attacker, target, clock, red, duel, ko, cliff) {
         const hit = (red ? this.red : this.blue).contact(attacker, target, clock, ko, red);
         if (!hit) return;
         const heavy = hit.kind === 'heavy';
@@ -185,11 +187,19 @@ export class MatchFeel {
         const voice = duel ? (heavy ? 'crack' : 'pad') : heavy ? 'bagHeavy' : 'bag';
         this.#sound.play(voice, 0.73 + 0.27 * speed, pan);
         if (hit.broken) this.#sound.play('break', 0.83, pan);
+        if (cliff) this.#sound.play('rush', 0.56 + 0.37 * speed, pan);
         this.#effects.hit(hit);
         if (!this.#motion.matches) {
             const weight = ko ? 1 : hit.broken ? 0.84 : hit.counter ? 0.7 : heavy ? 0.55 : hit.technique ? 0.38 : 0.23;
             const hold = ko ? 0.065 : hit.broken ? 0.05 : hit.counter ? 0.042 : heavy || hit.air ? 0.03 : 0;
-            this.#recoil(clock, hit.incoming, red, weight, speed, hold);
+            this.#recoil(
+                clock,
+                hit.incoming,
+                red,
+                cliff ? Math.max(0.45, weight) : weight,
+                speed,
+                cliff ? Math.max(hold, 0.024) : hold,
+            );
         }
     }
     #recoil(clock, incoming, red, weight, speed, hold) {
@@ -253,7 +263,9 @@ export class MatchFeel {
         }
         if (frame.match?.ring?.loss && !this.#ringCall) {
             this.#ringCall = true;
-            this.#sound.play('stamp', 0.95);
+            const loss = frame.match.ring.loss;
+            const athlete = loss === 'player' ? frame : frame.opponent;
+            this.#sound.play('plunge', 1, loss === 'both' ? 0 : this.#pan(athlete.parts[0][0]));
             if (!this.#motion.matches) {
                 this.#camera.addTrauma(0.7);
                 this.#camera.punch(0.084);

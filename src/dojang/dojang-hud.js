@@ -219,6 +219,13 @@ export class DojangHud {
                 if (panel.hasAttribute('data-outside') !== outside) panel.toggleAttribute('data-outside', outside);
             }
             this.#canvas.dataset.ringLoss = match.ring.loss ?? '';
+            this.#canvas.dataset.ringFall = match.ring.playerFalling
+                ? match.ring.opponentFalling
+                    ? 'both'
+                    : 'player'
+                : match.ring.opponentFalling
+                  ? 'opponent'
+                  : '';
         }
         this.#canvas.dataset.matchReason = match.reason ?? '';
         this.#canvas.dataset.winner = match.winner ?? '';
@@ -226,7 +233,7 @@ export class DojangHud {
         const ringOut = match.reason === 'ring';
         const reason =
             match.reason === 'ring-ko'
-                ? '장외 · K.O. 동시 판정'
+                ? '추락 · K.O. 동시 판정'
                 : ringOut
                   ? '장외'
                   : match.reason === 'ko'
@@ -235,7 +242,7 @@ export class DojangHud {
         this.#id('finish-call').hidden = match.phase !== 'ending';
         if (match.phase === 'ending')
             this.#id('finish-call').textContent = ringOut
-                ? { player: '장외패', opponent: '장외승', both: '동시 장외' }[match.ring.loss]
+                ? { player: '장외패', opponent: '장외승', both: '동시 추락' }[match.ring.loss]
                 : reason;
         if (match.phase === 'result') {
             this.#id('match-result-title').textContent = { player: '승리!', opponent: '패배', draw: '무승부' }[
@@ -243,8 +250,10 @@ export class DojangHud {
             ];
             this.#id('match-result-reason').textContent = ringOut
                 ? match.ring.loss === 'both'
-                    ? '동시 장외'
-                    : '장외 다운'
+                    ? '두 선수 모두 추락'
+                    : match.ring.loss === 'player'
+                      ? '절벽 아래로 떨어졌어요'
+                      : '상대가 절벽 아래로 떨어졌어요'
                 : reason;
             this.#id('final-player-health').textContent = String(Math.ceil(match.playerHealth));
             this.#id('final-opponent-health').textContent = String(Math.ceil(match.opponentHealth));
@@ -358,6 +367,7 @@ export class DojangHud {
         this.#boards.reset(mode);
         this.#id('finish-call').hidden = true;
         delete this.#canvas.dataset.ringLoss;
+        delete this.#canvas.dataset.ringFall;
         for (const side of ['player', 'opponent'])
             this.#id(side + '-health-meter').parentElement.removeAttribute('data-outside');
         this.#id('menu-error').hidden = true;
@@ -373,7 +383,7 @@ export class DojangHud {
         this.#id('cue').hidden = true;
         this.#id('cue').firstElementChild.textContent =
             mode === 'ring'
-                ? '빨간 곳에서 넘어지면 패배'
+                ? '상대를 절벽 밖으로 날려요'
                 : mode === 'moving'
                   ? '깨고 발자국을 따라가요'
                   : mode === 'break'

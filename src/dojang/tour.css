@@ -671,7 +671,7 @@ body:is([data-screen='break'], [data-screen='moving']) #result {
     }
 }
 body[data-ring] #cue span {
-    background: #771c34;
+    background: #20324b;
     color: #fff8df;
     border: 1px solid #ffcb82;
     box-shadow: 0 2px 0 #39132f80;
@@ -706,8 +706,38 @@ body[data-ring] #match-result .action-button {
 body[data-ring] #result-home {
     grid-column: 1/-1;
 }
+/* Once a result is locked, free the view down the cliff for both players. */
+body[data-ring]:has(#finish-call:not([hidden]), #match-result[open])
+    :is(#match-hud, header, #touch, footer, #result, #chain-guide) {
+    visibility: hidden;
+}
 body[data-ring] #finish-call {
     color: #fff4bc;
+    top: max(15px, env(safe-area-inset-top));
+    font-size: clamp(26px, 5.3vh, 51px);
+    -webkit-text-stroke: 4px #301c32;
+    paint-order: stroke fill;
+    text-shadow:
+        0 4px 0 #301c32,
+        0 5px 16px #35152dcc;
+}
+@media (prefers-reduced-motion: no-preference) {
+    body[data-ring] #finish-call:not([hidden]) {
+        animation: cliff-call 0.33s ease-out;
+    }
+    @keyframes cliff-call {
+        from {
+            opacity: 0;
+            transform: translateX(-50%) scale(1.7) rotate(-6deg);
+        }
+        55% {
+            opacity: 1;
+            transform: translateX(-50%) scale(0.92);
+        }
+        to {
+            transform: translateX(-50%);
+        }
+    }
 }
 @media (max-width: 380px) {
     body[data-ring] #opponent-name {

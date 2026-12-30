@@ -211,7 +211,9 @@ export class CanvasMeshRenderer {
             if (!m.visible) continue;
             if (m.isGroup) groups.push(m);
             else if (m.isMesh) {
-                if (this.#cloth.has(m)) {
+                if (m.paintFacets) {
+                    m.paintFacets(this.#ctx, this.#view, this.#canvas.width, this.#canvas.height);
+                } else if (this.#cloth.has(m)) {
                     this.#cloth.get(m).forEach((v, i) => {
                         v.fromBufferAttribute(m.geometry.attributes.position, i).applyMatrix4(this.#view);
                         v.x = ((1 + v.x) * this.#canvas.width) / 2;

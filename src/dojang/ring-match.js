@@ -1,9 +1,20 @@
-// The white circle belongs to this ruleset. It is not a collider.
-const RADIUS = 2.2;
-const outside = ({ x, z }) => x * x + z * z > RADIUS * RADIUS;
+// The collider and the danger cue use the same edge. Only the cue starts early.
+const RADIUS = 2.55;
+const danger = ({ x, z }) => x * x + z * z >= (RADIUS - 0.5) ** 2;
 
 export class RingMatch {
-    #down = [false, false];
+    get radius() {
+        return RADIUS;
+    }
+    falling({ x, z }) {
+        return x * x + z * z > RADIUS * RADIUS;
+    }
+    // Match the impulse to the measured closing speed, including for balanced targets.
+    transfer(hit) {
+        const heavy = hit.kind === 'heavy';
+        const contact = Math.min(1, hit.speed / 11);
+        return Math.min(5.7, (heavy ? 3.45 + 2.25 * contact : 2.8 + 1.85 * contact) * hit.push);
+    }
     #escape = 0;
     #loss = null;
     #point = null;
@@ -11,23 +22,23 @@ export class RingMatch {
     snapshot(blue, red) {
         return {
             radius: RADIUS,
-            playerOutside: outside(blue),
-            opponentOutside: outside(red),
+            playerOutside: danger(blue),
+            playerFalling: this.falling(blue),
+            opponentOutside: danger(red),
+            opponentFalling: this.falling(red),
             loss: this.#loss,
             point: this.#point,
             time: this.#time,
         };
     }
-    // Only a new grounded fall counts. Sliding out during an existing fall is safe.
-    #landed(side, athlete) {
-        const wasDown = this.#down[side];
-        this.#down[side] = athlete.groundedFall;
-        return !wasDown && athlete.groundedFall && outside(athlete.root);
+    // A grounded knockdown on the mat is safe. A body must physically pass the lip.
+    #dropped(athlete) {
+        return this.falling(athlete.root) && athlete.hipHeight < 0;
     }
     resolve(blue, red, time, blueKo, redKo) {
         if (this.#loss) return;
-        const a = this.#landed(0, blue),
-            b = this.#landed(1, red);
+        const a = this.#dropped(blue),
+            b = this.#dropped(red);
         if (!a && !b) return;
         this.#loss = (a || blueKo) && (b || redKo) ? 'both' : a ? 'player' : 'opponent';
         const { x, z } = a ? blue.root : red.root;
@@ -58,10 +69,9 @@ export class RingMatch {
         input.z = -nz * inward + nx * along;
     }
     capture() {
-        return { down: this.#down, escape: this.#escape, loss: this.#loss, point: this.#point, time: this.#time };
+        return { escape: this.#escape, loss: this.#loss, point: this.#point, time: this.#time };
     }
     load(s) {
-        this.#down = s.down;
         this.#escape = s.escape;
         this.#loss = s.loss;
         this.#point = s.point;
