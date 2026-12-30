@@ -82,6 +82,36 @@ const ACTIVE_RIG = Object.freeze({
     arm: PhysicalRig.motorProfile(10, 19, 0.065, 0.05, 0.36),
     hand: PhysicalRig.motorProfile(7, 12, 0.035, 0.03, 0.25),
 });
+// A short prediction catches an accelerating lean before the torso folds.
+// Blend only the pelvis/chest motors. Feet, head and arms retain their lag.
+function walkingRig(bodies, speed) {
+    if (speed < 0.1) return ACTIVE_RIG;
+    const hip = bodies[0],
+        chest = bodies[1];
+    const p = hip.translation(),
+        c = chest.translation();
+    const v = hip.linvel(),
+        w = chest.linvel();
+    // Anticipate 60 ms of relative motion, not the speed across the floor.
+    const horizon = 0.06;
+    const lean = Math.hypot(c.x - p.x + (w.x - v.x) * horizon, c.z - p.z + (w.z - v.z) * horizon);
+    // Keep normal sway up to 7 cm, then increase support over the next 6 cm.
+    const weight = Math.min(1, speed / 1.7) * Math.min(1, Math.max(0, (lean - 0.07) / 0.06));
+    if (!weight) return ACTIVE_RIG;
+    const base = ACTIVE_RIG.core,
+        brace = DASH_RIG.core;
+    const mix = (key) => base[key] + (brace[key] - base[key]) * weight;
+    return {
+        ...ACTIVE_RIG,
+        core: {
+            positionGain: mix('positionGain'),
+            rotationGain: mix('rotationGain'),
+            damping: mix('damping'),
+            angularBlend: mix('angularBlend'),
+            limit: mix('limit'),
+        },
+    };
+}
 const STRIKE_RIG = Object.freeze({
     ...ACTIVE_RIG,
     legs: PhysicalRig.motorProfile(43, 96, 0.6, 0.65, 12),
@@ -99,6 +129,13 @@ const TURN_RIG = Object.freeze({
     arm: PhysicalRig.motorProfile(30, 70, 0.3, 0.32, 4),
     hand: PhysicalRig.motorProfile(26, 58, 0.25, 0.28, 3),
 });
+// Inner faces of the court colliders. Slow only the inward walking
+// component so the stride cannot keep pushing the hips through a wall.
+const COURT = Object.freeze({ x: 4, z: 3 });
+function brakeAtWall(velocity, position, edge) {
+    const gap = edge - position * Math.sign(velocity);
+    return velocity * Math.max(0, Math.min(1, (gap - 0.36) / 0.48));
+}
 const COMBAT = Object.freeze({
     lead: 0.025,
     impulseGain: 0.24,
@@ -515,6 +552,10 @@ class Fighter {
         }
         const SPEED = this.#action ? (this.#ROOT.y > 0 ? 1.65 : 0.95) : MOVE_SPEED;
         const WANT = ASSIST ?? new Vector3(input.x, 0, input.z).clampLength(0, 1).multiplyScalar(SPEED);
+        if (!ASSIST && !this.#airborne && !this.#action && !this.#RECOVERY.mode) {
+            WANT.x = brakeAtWall(WANT.x, this.#ROOT.x, COURT.x);
+            WANT.z = brakeAtWall(WANT.z, this.#ROOT.z, COURT.z);
+        }
         const burst = this.#footwork.update(
             this.#clock,
             input,
@@ -762,7 +803,9 @@ class Fighter {
                   ? STRIKE_RIG
                   : this.#footwork.bracing(this.#clock)
                     ? DASH_RIG
-                    : ACTIVE_RIG,
+                    : this.#airborne || this.#RECOVERY.mode || this.#recoil || this.#feedbackTicks
+                      ? ACTIVE_RIG
+                      : walkingRig(this.#BODIES, WALK),
         );
         // Pose motors articulate limbs without creating a net horizontal
         // force. Grounded gait supplies a bounded traction impulse.
@@ -1091,12 +1134,12 @@ export class Dojang {
         for (const sign of [-1, 1]) {
             world.createCollider(
                 RAPIER.ColliderDesc.cuboid(0.12, 3, 4)
-                    .setTranslation(sign * 4.12, 3, 0)
+                    .setTranslation(sign * (COURT.x + 0.12), 3, 0)
                     .setCollisionGroups(groups),
             );
             world.createCollider(
                 RAPIER.ColliderDesc.cuboid(5, 3, 0.12)
-                    .setTranslation(0, 3, sign * 3.12)
+                    .setTranslation(0, 3, sign * (COURT.z + 0.12))
                     .setCollisionGroups(groups),
             );
         }
