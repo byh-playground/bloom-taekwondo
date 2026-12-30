@@ -3,6 +3,38 @@ import { DojangInputMailbox } from './input-mailbox.js';
 import { connectOneToOneMatch } from '../../sdk/transport.js';
 import { bindSimulationPacketTransport } from '../../sdk/simulation-host.js';
 
+// The ordered app channel carries votes. READY echoes the other player's
+// vote number so a withdrawal crossing a READY cannot authorize a later vote.
+const OFFER = 1,
+    WITHDRAW = 2,
+    READY = 3;
+
+// A room outlives its rollback session. GameKit's carrier uses byte 5 to
+// choose the channel and allows no extra bytes on a full snapshot chunk.
+// Reuse the reserved 16-bit wire tag (zero on standalone createSession).
+function roundTransport(carrier, round) {
+    return {
+        state: carrier.state,
+        subscribeStatus: (fn) => carrier.subscribeStatus?.(fn),
+        send(bytes) {
+            if (!round) return carrier.send(bytes);
+            const packet = bytes.slice();
+            new DataView(packet.buffer).setUint16(6, round, true);
+            return carrier.send(packet);
+        },
+        subscribe(fn) {
+            return carrier.subscribe((bytes) => {
+                if (bytes.length < 12 || new DataView(bytes.buffer, bytes.byteOffset).getUint16(6, true) !== round)
+                    return;
+                if (!round) return fn(bytes);
+                const packet = bytes.slice();
+                packet[6] = packet[7] = 0;
+                fn(packet);
+            });
+        },
+    };
+}
+
 export class OnlineDuel {
     static url = 'wss://bloom-matchmaking.byh-playground.workers.dev/matchmaking';
     #status;
@@ -15,6 +47,14 @@ export class OnlineDuel {
     #confirmed = -1;
     #room;
     #link;
+    #mode = 'sparring';
+    #guest = false;
+    #matchId;
+    #round = 0;
+    #vote = 0;
+    #peerVote = 0;
+    #prepared;
+    #peerReady = false;
     #generation;
     #serial = 0;
     #mailbox;
@@ -30,7 +70,7 @@ export class OnlineDuel {
         this.#receive = receive;
     }
     get active() {
-        return this.#phase === 'active' || this.#phase === 'ended';
+        return ['active', 'ended', 'restarting', 'left'].includes(this.#phase);
     }
     get pairing() {
         return this.#phase === 'pair';
@@ -39,10 +79,21 @@ export class OnlineDuel {
         return !!this.#request;
     }
     get guest() {
-        return this.#room?.role === 'join';
+        return this.#guest;
     }
-    async join(version) {
+    get mode() {
+        return this.#mode;
+    }
+    get rematchState() {
+        if (this.#phase === 'left') return 'left';
+        if (this.#prepared || this.#phase === 'restarting') return 'starting';
+        if (this.#vote % 2) return 'waiting';
+        return this.#peerVote % 2 ? 'offered' : 'available';
+    }
+    async join(version, mode = 'sparring') {
+        if (!['sparring', 'ring'].includes(mode)) throw new RangeError('Unknown online duel mode');
         this.leave();
+        this.#mode = mode;
         const request = (this.#request = new AbortController());
         this.#phase = 'search';
         this.#status('search');
@@ -52,7 +103,7 @@ export class OnlineDuel {
             const { room, matchId } = await this.#connect({
                 url: OnlineDuel.url,
                 gameCode: 'taekwondo',
-                mode: 'sparring',
+                mode,
                 version,
                 signal: request.signal,
                 onQueued: () => {
@@ -66,43 +117,19 @@ export class OnlineDuel {
                 return;
             }
             this.#room = room;
+            this.#matchId = matchId;
+            this.#guest = room.role === 'join';
             this.#phase = 'pair';
             this.#status('pair');
-            const lost = (error) => {
-                if (this.#room !== room || this.#phase === 'ended') return;
-                if (error instanceof Error) console.error(error);
-                this.leave('disconnected');
-            };
             room.subscribe((e) => {
-                if (e.type === 'state' && ['failed', 'interrupted', 'closed'].includes(e.state)) lost();
+                if (this.#room === room && e.type === 'state' && ['failed', 'interrupted', 'closed'].includes(e.state))
+                    this.#lost();
             });
-            room.app.subscribe((b) => {
-                if (b.length === 1 && b[0] === 0) lost();
+            room.app.subscribe((bytes) => {
+                if (this.#room === room) this.#message(bytes);
             });
             await room.opened;
-            if (this.#room !== room) return;
-            const generation = (this.#generation = matchId + ':' + ++this.#serial);
-            if (
-                !this.#host.send({
-                    type: 'online-start',
-                    id: matchId,
-                    connectionId: generation,
-                    seat: this.guest ? 'b' : 'a',
-                })
-            ) {
-                lost(new Error('Simulation host unavailable'));
-                return;
-            }
-            this.#mailbox = new DojangInputMailbox((command) =>
-                this.#host.send({ type: 'online-input', generation, command }),
-            );
-            this.#link = bindSimulationPacketTransport({
-                id: generation,
-                transport: room.transport,
-                post: (message) => this.#host.send(message),
-                onError: lost,
-            });
-            this.#timer = setTimeout(lost, 20000);
+            if (this.#room === room) this.#begin(this.#prepare(0));
         } catch (error) {
             if (this.#request === request) {
                 console.error(error);
@@ -110,26 +137,130 @@ export class OnlineDuel {
             }
         }
     }
+    #lost = (error) => {
+        if (error instanceof Error) console.error(error);
+        if (!this.#room) return;
+        if (!['ended', 'restarting'].includes(this.#phase)) return this.leave('disconnected');
+        this.#phase = 'left';
+        this.#disconnect();
+        this.#status('rematch');
+    };
+    #signal(code, vote) {
+        const bytes = new Uint8Array(7);
+        const view = new DataView(bytes.buffer);
+        bytes[0] = code;
+        view.setUint16(1, this.#round);
+        view.setUint32(3, vote);
+        try {
+            if (this.#room.app.send(bytes) !== false) return true;
+        } catch (error) {
+            this.#lost(error);
+            return false;
+        }
+        this.#lost();
+        return false;
+    }
+    rematch() {
+        if (this.#phase !== 'ended' || this.#prepared) return false;
+        this.#vote++;
+        if (!this.#signal(this.#vote % 2 ? OFFER : WITHDRAW, this.#vote)) return false;
+        this.#checkVotes();
+        return true;
+    }
+    #message(bytes) {
+        if (bytes.length === 1 && bytes[0] === 0) return this.#lost();
+        if (bytes.length !== 7) return;
+        const view = new DataView(bytes.buffer, bytes.byteOffset);
+        if (view.getUint16(1) !== this.#round) return;
+        const vote = view.getUint32(3);
+        if (bytes[0] === READY) {
+            if (vote !== this.#vote || !(vote % 2) || !(this.#peerVote % 2)) return;
+            if (this.#prepared) this.#begin(this.#prepared);
+            else this.#peerReady = true;
+            return;
+        }
+        if (vote !== this.#peerVote + 1 || bytes[0] !== (vote % 2 ? OFFER : WITHDRAW)) return;
+        this.#peerVote = vote;
+        this.#peerReady = false;
+        if (this.#phase === 'ended') this.#checkVotes();
+    }
+    #checkVotes() {
+        if (this.#prepared && !(this.#peerVote % 2)) {
+            this.#prepared.link.close();
+            this.#prepared = null;
+            clearTimeout(this.#timer);
+        }
+        if (!this.#prepared && this.#vote % 2 && this.#peerVote % 2) {
+            this.#prepared = this.#prepare(this.#round + 1);
+            this.#timer = setTimeout(this.#lost, 20000);
+            if (!this.#signal(READY, this.#peerVote)) return;
+            if (this.#peerReady && this.#prepared) this.#begin(this.#prepared);
+        }
+        this.#status('rematch');
+    }
+    #prepare(round) {
+        const id = round ? this.#matchId + ':' + round : this.#matchId;
+        const generation = id + ':' + ++this.#serial;
+        // Data and app channels race. Subscribe before READY and hold the
+        // bridge's credit-bounded ingress until both sides have acknowledged.
+        const pending = [];
+        const link = bindSimulationPacketTransport({
+            id: generation,
+            transport: roundTransport(this.#room.transport, round),
+            post: (message) => (this.#generation === generation ? this.#host.send(message) : pending.push(message)),
+            onError: this.#lost,
+        });
+        return { id, generation, link, pending, round };
+    }
+    #begin({ id, generation, link, pending, round }) {
+        this.#prepared = null;
+        this.#closeRound();
+        if (round) this.#phase = 'restarting';
+        this.#round = round;
+        this.#vote = this.#peerVote = 0;
+        this.#peerReady = false;
+        this.#generation = generation;
+        this.#link = link;
+        if (
+            !this.#host.send({
+                type: 'online-start',
+                mode: this.#mode,
+                id,
+                connectionId: generation,
+                seat: this.guest ? 'b' : 'a',
+            })
+        ) {
+            this.#lost(new Error('Simulation host unavailable'));
+            return;
+        }
+        this.#mailbox = new DojangInputMailbox((command) =>
+            this.#host.send({ type: 'online-input', generation, command }),
+        );
+        this.#timer = setTimeout(this.#lost, 20000);
+        for (const message of pending) {
+            if (!this.#host.send(message)) return this.#lost();
+        }
+        pending.length = 0;
+    }
     event(event) {
         if (this.#link?.receive(event)) return;
         if (!this.#generation || event.generation !== this.#generation) return;
         if (event.type === 'input-ack') this.#mailbox?.ack(event.lane, performance.now());
         if (event.type === 'duel-confirmed' && event.confirmed > this.#confirmed) {
             this.#critical = event;
-            if (this.active) {
+            if (this.#phase === 'active') {
                 this.#confirmed = event.confirmed;
                 if (event.stable.match.phase === 'result') this.#phase = 'ended';
                 this.#confirm(DuelPerspective.confirmed(event.stable, this.guest), event.confirmed);
             }
         }
         if (event.type === 'duel-error') {
-            console.error(event.error);
-            this.leave('disconnected');
+            this.#lost(event.error);
         }
     }
     frame(frame, generation) {
         if (!this.#generation || generation !== this.#generation) return;
-        if (this.#phase === 'pair') {
+        if (this.#phase === 'pair' || this.#phase === 'restarting') {
             this.#phase = 'active';
             clearTimeout(this.#timer);
             this.#start();
@@ -159,19 +290,23 @@ export class OnlineDuel {
         this.#mailbox.accept(DuelPerspective.command(command, this.guest), performance.now());
         return true;
     }
-    leave(status = 'idle') {
-        const room = this.#room,
-            request = this.#request,
-            generation = this.#generation;
-        this.#room = this.#request = this.#generation = null;
+    #closeRound() {
         clearTimeout(this.#timer);
-        this.#phase = 'idle';
+        const generation = this.#generation;
         this.#critical = null;
         this.#confirmed = -1;
+        this.#generation = null;
         this.#link?.close();
         this.#link = null;
         if (generation) this.#host.send({ type: 'online-close', generation });
         this.#mailbox = null;
+    }
+    #disconnect() {
+        const room = this.#room;
+        this.#room = null;
+        this.#prepared?.link.close();
+        this.#prepared = null;
+        this.#closeRound();
         if (room) {
             try {
                 room.app.send(Uint8Array.of(0));
@@ -180,6 +315,15 @@ export class OnlineDuel {
             }
             room.close();
         }
+    }
+    leave(status = 'idle') {
+        const request = this.#request;
+        this.#request = null;
+        this.#phase = 'idle';
+        this.#round = this.#vote = this.#peerVote = 0;
+        this.#peerReady = false;
+        this.#guest = false;
+        this.#disconnect();
         request?.abort();
         this.#status(status);
     }

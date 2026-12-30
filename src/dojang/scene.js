@@ -604,6 +604,9 @@ export class DojangScene {
         for (const mesh of group.children) if (mesh.material === source) mesh.material = pad;
         return pad;
     }
+    prepareCliff() {
+        this.#ring.prepare(this.#renderer);
+    }
     setTourStage(stage) {
         this.#tour.set(stage);
     }

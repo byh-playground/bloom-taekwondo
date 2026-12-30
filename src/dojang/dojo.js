@@ -81,6 +81,10 @@ class DojangApplication {
         this.#screen = () => document.body.dataset.screen;
         this.#online = new OnlineDuel(
             (status) => {
+                if (status === 'rematch') {
+                    this.#hud.rematch(this.#online.rematchState);
+                    return;
+                }
                 if (status === 'pair') {
                     this.#local.close();
                 } else if (status === 'failed' || status === 'disconnected' || status === 'idle') {
@@ -89,18 +93,17 @@ class DojangApplication {
                     }
                 }
                 this.#syncOnlineButton();
-                this.#hud.matchmaking(status);
+                this.#hud.matchmaking(status, this.#online.mode);
                 if (status === 'disconnected' && this.#screen() !== 'main')
                     this.#navigation.navigate({ screen: 'main' });
             },
             () => {
                 this.#onlinePose = new PeerPoseView();
                 this.#pacer.rebase();
-                this.#navigation.navigate({ screen: 'match' });
+                // Rematches reuse the current route, but need a fresh HUD and input cycle.
+                if (this.#screen() === 'match') this.#activate('match');
+                else this.#navigation.navigate({ screen: 'match' });
                 this.#hud.matchmaking('active');
-                document.body.dataset.seat = this.#online.guest ? 'red' : 'blue';
-                this.#element('restart-match').textContent = '다시 매칭';
-                this.#element('mode-title').textContent = this.#online.guest ? '온라인 · 홍' : '온라인 · 청';
             },
             (frame) => {
                 const now = performance.now();
@@ -165,14 +168,32 @@ class DojangApplication {
             if (this.#stage !== undefined && this.#state.match.winner === 'player') {
                 this.#navigation.replace({ screen: 'tour' });
             } else if (this.#online.active) {
-                this.#navigation.navigate({ screen: 'main' });
-                this.#online.join(this.#version ?? '0.4.6');
+                this.#online.rematch();
             } else this.#activate(this.#screen());
         };
         window.addEventListener('offline', this.#syncOnlineButton);
         window.addEventListener('online', this.#syncOnlineButton);
         this.#syncOnlineButton();
-        this.#element('online-start').onclick = () => this.#online.join(this.#version ?? '0.4.6');
+        const onlinePicker = this.#element('online-select');
+        this.#element('online-start').onclick = () => onlinePicker.showModal();
+        this.#element('online-close').onclick = () => onlinePicker.close();
+        const findOpponent = (mode) => {
+            // Build and upload the cliff before either peer starts its first simulation tick.
+            if (mode === 'ring') this.#scene.prepareCliff();
+            this.#online.join(this.#version ?? 'dev', mode);
+        };
+        for (const mode of ['sparring', 'ring']) {
+            this.#element('online-' + mode).onclick = () => {
+                onlinePicker.close();
+                findOpponent(mode);
+            };
+        }
+        this.#element('online-other').onclick = () => {
+            if (!this.#online.active || !this.#result()) return;
+            const mode = this.#online.mode;
+            this.#navigation.navigate({ screen: 'main' });
+            findOpponent(mode);
+        };
         this.#element('online-cancel').onclick = () => this.#online.leave();
         this.#element('tour-start').onclick = () => {
             this.#online.leave();
@@ -242,7 +263,7 @@ class DojangApplication {
         document.addEventListener('click', (e) => {
             if (
                 e.target.closest(
-                    '#boards-open, #boards-close, #tour-stamps button, #tour-photo, #online-start, #online-cancel, #resume, #game-menu, #result-home, #pause-home, #tour-close, #show',
+                    '#boards-open, #boards-close, #tour-stamps button, #tour-photo, #online-start, #online-sparring, #online-ring, #online-close, #online-cancel, #online-other, body[data-seat] #restart-match, #resume, #game-menu, #result-home, #pause-home, #tour-close, #show',
                 )
             )
                 this.#sound.play('select', 0.63);
@@ -280,7 +301,7 @@ class DojangApplication {
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 this.#local.pause(true);
-                if (this.#online.active) this.#online.leave('disconnected');
+                if (this.#online.active && !this.#result()) this.#online.leave('disconnected');
                 else if (this.#inGame()) this.#setMenu(true);
             } else {
                 this.#pacer.rebase();
@@ -388,17 +409,23 @@ class DojangApplication {
     #activate = (mode) => {
         this.#local.close();
         if (mode === 'main' && this.#online.pending) this.#online.leave();
-        if (!this.#online.active) {
+        const online = this.#online.active;
+        if (!online) {
             this.#onlinePose = null;
             delete document.body.dataset.seat;
-            this.#element('restart-match').textContent = '다시 겨루기';
-        }
+        } else document.body.dataset.seat = this.#online.guest ? 'red' : 'blue';
+        this.#hud.rematch(online ? 'available' : null);
         this.#epoch++;
         this.#tour.enter(this.#ringStage ?? this.#stage);
-        const ring = this.#ringStage !== undefined;
+        const localRing = this.#ringStage !== undefined;
+        const ring = localRing || (online && this.#online.mode === 'ring');
         document.body.toggleAttribute('data-ring', ring);
-        this.#element('ring-next').hidden = !ring;
-        if (ring) {
+        this.#element('ring-next').hidden = !localRing;
+        if (online) {
+            this.#element('opponent-name').dataset.name = '상대';
+            this.#element('opponent-name').textContent = ring ? '장외전 · 상대' : '상대';
+        }
+        if (localRing) {
             this.#element('ring-next').textContent =
                 '다음 상대 · ' + RIVALS[(this.#ringStage + 1) % RIVALS.length].name;
             this.#element('opponent-name').dataset.name = RIVALS[this.#ringStage].name;
@@ -416,16 +443,19 @@ class DojangApplication {
         this.#mark = null;
         this.#clear();
         this.#element('board-select').close();
+        this.#element('online-select').close();
         document.body.dataset.screen = mode;
-        this.#element('mode-title').textContent = ring
-            ? '장외전'
-            : mode === 'match'
-              ? '겨루기'
-              : mode === 'break'
-                ? '송판 격파'
-                : mode === 'moving'
-                  ? '이동 격파'
-                  : '자유 연습';
+        this.#element('mode-title').textContent = online
+            ? '온라인 ' + (ring ? '장외전' : '겨루기') + ' · ' + (this.#online.guest ? '홍' : '청')
+            : ring
+              ? '장외전'
+              : mode === 'match'
+                ? '겨루기'
+                : mode === 'break'
+                  ? '송판 격파'
+                  : mode === 'moving'
+                    ? '이동 격파'
+                    : '자유 연습';
         this.#element('break-practice').textContent = mode === 'practice' ? '고정 송판 격파' : '자유 연습';
         document.title = 'BLOOM 태권도' + (mode === 'main' ? '' : ' · ' + this.#element('mode-title').textContent);
         this.#canvas.setAttribute(
@@ -487,6 +517,8 @@ class DojangApplication {
             this.#sound.stop();
             this.#tour.result(this.#stage, match.winner, () => this.#feel.finish(match, this.#stage));
         }
+        if (this.#online.active && match.phase === 'result' && previousPhase !== 'result')
+            this.#hud.rematch(this.#online.rematchState);
         this.#hud.match(match, previousPhase);
         if (this.#stage === undefined) this.#feel.finish(match);
         if (match.phase !== previousPhase) {
@@ -618,6 +650,8 @@ class DojangApplication {
     #syncOnlineButton = () => {
         const button = this.#element('online-start');
         button.disabled = !navigator.onLine || !!this.#online.pending;
+        this.#element('online-ring').disabled = this.#element('online-sparring').disabled = button.disabled;
+        this.#element('online-other').disabled = !navigator.onLine;
         this.#element('online-label').textContent = navigator.onLine ? '온라인 1대1' : '오프라인';
     };
 

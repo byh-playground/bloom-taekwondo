@@ -11,16 +11,18 @@ export class OnlineAuthority {
     #next;
     #last = -1;
     #critical = null;
+    #confirmedThrough = 0;
     #scheduler;
     #ended = false;
     #closed = false;
-    constructor({ id, seat, connectionId, publish, event }) {
+    constructor({ id, seat, connectionId, publish, event, mode = 'sparring' }) {
         this.#event = event;
         this.#publish = publish;
         this.#peer = createSimulationPacketTransport({ id: connectionId, post: event });
         this.#duel = new PhysicalDuelSession({
             id,
             seat,
+            mode,
             clock: () => performance.now(),
             transport: this.#peer,
             onEvent: (e) => {
@@ -71,7 +73,9 @@ export class OnlineAuthority {
         const d = this.#duel,
             s = d.session;
         d.poll();
-        if (s.failure || ['failed', 'disconnected', 'interrupted'].includes(s.status)) {
+        // A brief interruption clears session.ready. Keep polling heartbeats
+        // and resume on fresh packets, or exit on the SDK's disconnect timeout.
+        if (s.failure || ['failed', 'disconnected'].includes(s.status)) {
             this.fail(new Error(s.status));
             return;
         }
@@ -87,7 +91,18 @@ export class OnlineAuthority {
             done = d.resultConfirmed;
         const stable = d.adapter.confirmedView(s.confirmedBoundary);
         if (!stable) return;
-        this.#confirmed(stable, s.confirmedBoundary);
+        // A burst of packets may confirm the entire trip from the warning
+        // zone to the drop at once. Preserve each distinct transition in order.
+        if (s.confirmedBoundary > this.#confirmedThrough) {
+            if (stable.match.ring) {
+                for (let tick = this.#confirmedThrough + 1; tick < s.confirmedBoundary; tick++) {
+                    const prior = d.adapter.confirmedView(tick);
+                    if (prior) this.#confirmed(prior, tick);
+                }
+            }
+            this.#confirmed(stable, s.confirmedBoundary);
+            this.#confirmedThrough = s.confirmedBoundary;
+        }
         if (this.#ended || (s.tick === this.#last && !done) || (f.match.phase === 'result' && !done)) return;
         const frame = {
             ...OnlineAuthority.#decorate(f, stable),
@@ -110,6 +125,7 @@ export class OnlineAuthority {
             match.playerHealth,
             match.opponentHealth,
             match.winner,
+            match.ring,
             last?.id,
             last?.hit,
             hits,

@@ -222,10 +222,18 @@ export class RingScene {
         this.#markers = ['#9cffff', '#ffb79c'].map((c) => new FootMark(scene, builder, c, danger));
         this.#chips = [new Rockfall(scene, builder), new Rockfall(scene, builder)];
     }
+    prepare(renderer) {
+        if (this.#sky) return;
+        this.#create();
+        for (const mesh of [this.#sky, this.#mist, this.#mountain, this.#floor]) {
+            mesh.visible = false;
+            if (renderer?.isWebGLRenderer && mesh.material.map) renderer.initTexture(mesh.material.map);
+        }
+    }
     select(ring) {
         if (this.#active === !!ring) return;
         this.#active = !!ring;
-        if (!this.#sky) this.#create();
+        this.prepare();
         for (const m of this.#regular) m.visible = !ring;
         this.#sky.visible = this.#mist.visible = this.#mountain.visible = this.#floor.visible = !!ring;
         if (!ring) {
@@ -257,7 +265,7 @@ export class RingScene {
             const root = i ? f.opponent.root : f.root;
             const falling = i ? ring.opponentFalling : ring.playerFalling;
             const unsafe = i ? ring.opponentOutside : ring.playerOutside;
-            const marker = this.#markers[i];
+            const marker = this.#markers[f.redSeat ? 1 - i : i];
             if (falling) marker.hide();
             else marker.paint(root, radius, unsafe, f.clock, reduced);
             this.#chips[i].paint(root, radius, f.clock, falling && !reduced);
