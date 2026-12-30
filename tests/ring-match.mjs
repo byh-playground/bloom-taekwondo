@@ -43,13 +43,18 @@ function replay(opening) {
             const x = dx / Math.max(d, 0.001),
                 z = dz / Math.max(d, 0.001);
             const ready = !f.phase && !f.recovery && !f.opponent.recovery;
-            const speed = !ready ? 0 : d > 1.1 ? 0.65 : d < 0.9 ? -0.5 : 0;
+            // Once the exit and return are verified, concede a real health
+            // deficit and press toward the opponent for a ring-out comeback.
+            const comeback = t >= 210;
+            const speed = comeback ? 0.8 : !ready ? 0 : d > 1.1 ? 0.65 : d < 0.9 ? -0.5 : 0;
             const cmd = { dt: 1 / 60, x: x * speed, z: z * speed };
             if (t < 54) Object.assign(cmd, opening);
             else if (t < 105) {
                 const r = Math.hypot(f.root[0], f.root[2]);
                 cmd.x = -f.root[0] / r;
                 cmd.z = -f.root[2] / r;
+            } else if (comeback && f.match.playerHealth + 40 > f.match.opponentHealth) {
+                cmd.x = cmd.z = 0;
             } else if (ready && d <= 1.15 && d >= 0.8 && t >= next) {
                 next = t + 50;
                 const p = f.opponent.parts[1][0];

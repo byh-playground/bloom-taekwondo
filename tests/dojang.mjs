@@ -124,7 +124,10 @@ try {
         riseAt = null,
         recovered = false,
         koClock = null;
-    for (let i = 0; i < 3800 && f.match.phase !== 'result'; i++) {
+    // Contacts and recovery timing vary with the learned gait. Play the full
+    // regulation match plus the KO presentation, still requiring a player KO.
+    const maxTicks = (opening.duration + 2) * 120;
+    for (let i = 0; i < maxTicks && f.match.phase !== 'result'; i++) {
         const p = f.root,
             o = f.opponent.root;
         const distance = Math.hypot(o[0] - p[0], o[2] - p[2]);
