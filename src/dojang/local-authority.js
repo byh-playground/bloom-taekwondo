@@ -98,7 +98,11 @@ export class LocalAuthority {
         this.#refreshClock(true);
     }
     #canAdvance() {
-        return this.#admitted && !this.#paused && (this.#lobby || this.#frame.match?.phase !== 'result');
+        return (
+            this.#admitted &&
+            !this.#paused &&
+            (this.#lobby || (this.#frame.match?.phase !== 'result' && !this.#frame.boards?.arcade?.ended))
+        );
     }
     #refreshClock(rebase = false) {
         if (this.#published && !this.#canAdvance()) this.#scheduler.stop();
@@ -149,7 +153,7 @@ export class LocalAuthority {
                 this.#frame = this.#lobby ? this.#lobby.step() : this.#advance(this.#input(now, i === 0 ? elapsed : 0));
                 this.#time += STEP * 1000;
                 this.#confirmed();
-                if (this.#frame.match?.phase === 'result' && !this.#lobby) break;
+                if (!this.#canAdvance()) break;
             }
             this.#published = false;
         }
@@ -170,6 +174,7 @@ export class LocalAuthority {
             f.boards?.ready,
             f.boards?.streak,
             f.boards?.misses,
+            f.boards?.arcade?.ended,
             f.poise.broken,
             match?.phase,
             match?.playerHealth,

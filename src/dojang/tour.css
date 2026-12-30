@@ -617,6 +617,7 @@ body:is([data-screen='practice'], [data-screen='break'], [data-screen='moving'])
     }
 }
 body:is([data-screen='break'], [data-screen='moving']) #result {
+    left: 50%;
     top: auto;
     bottom: max(85px, env(safe-area-inset-bottom));
     max-width: 55vw;
@@ -1017,5 +1018,161 @@ body[data-ring] #finish-call {
 @media (max-width: 359px) {
     .menu-actions button {
         font-size: 13px;
+    }
+}
+#arcade-hud {
+    position: fixed;
+    top: max(10px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    border: 1px solid #ffffff40;
+    border-radius: 15px;
+    padding: 5px 14px 8px;
+    background: linear-gradient(145deg, #223958fa, #0c1c33fa);
+    box-shadow: 0 3px 9px #08142655;
+    overflow: hidden;
+    pointer-events: none;
+    font-size: 15px;
+    font-weight: 900;
+    color: #fff8e6;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+#arcade-stage {
+    color: #83f4df;
+}
+.arcade-points {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 74px;
+    justify-content: center;
+}
+#arcade-score,
+#arcade-seconds {
+    font: italic 1000 29px/1 system-ui;
+    color: #ffda71;
+    font-variant-numeric: tabular-nums;
+}
+#arcade-clock {
+    border-left: 1px solid #ffffff44;
+    padding-left: 12px;
+}
+#arcade-seconds {
+    display: inline-block;
+    text-align: center;
+    min-width: 2ch;
+    color: white;
+    font-size: 23px;
+    margin-right: 3px;
+}
+#arcade-hud[data-urgent] #arcade-clock,
+#arcade-hud[data-urgent] #arcade-seconds {
+    color: #ff9074;
+}
+#arcade-track {
+    position: absolute;
+    inset: auto 0 0;
+    height: 4px;
+    background: #73ffdc;
+    transform-origin: left;
+}
+#arcade-result .dialog {
+    width: min(100%, 396px);
+    text-align: center;
+    background: linear-gradient(155deg, #263f5e, #0b1d34);
+    max-height: 100%;
+    overflow: auto;
+    touch-action: pan-y;
+}
+#arcade-summary {
+    font-size: 16px;
+    color: #79f7df;
+}
+#arcade-result h2 {
+    font-size: clamp(18px, 5vw, 24px);
+    margin: 6px 0 0;
+    word-break: keep-all;
+}
+#arcade-final {
+    font-size: 22px;
+    color: #ffda71;
+    font-weight: 900;
+}
+#arcade-total {
+    font: italic 1000 clamp(44px, 10vh, 74px)/1.15 system-ui;
+    margin-right: 5px;
+}
+#arcade-record {
+    margin: 4px 0 18px;
+    font-size: 14px;
+    color: #d1e1f7;
+}
+#arcade-result .dialog-actions {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 10px;
+}
+#arcade-result button {
+    font-size: 16px;
+    min-height: 44px;
+    padding: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+    #arcade-track {
+        transition: transform 160ms ease-out;
+    }
+    #arcade-hud[data-urgent] #arcade-seconds {
+        animation: arcade-tick 1s ease-out infinite;
+    }
+    @keyframes arcade-tick {
+        from {
+            transform: scale(1.18);
+        }
+        30%,
+        to {
+            transform: none;
+        }
+    }
+}
+@media (max-width: 420px) {
+    #arcade-hud {
+        left: max(9px, env(safe-area-inset-left));
+        transform: none;
+        gap: 9px;
+        padding-inline: 10px;
+        font-size: 13px;
+    }
+    #arcade-score {
+        font-size: 25px;
+    }
+    #arcade-clock {
+        padding-left: 8px;
+    }
+}
+@media (max-height: 380px) {
+    #arcade-result .dialog {
+        padding: 12px 16px;
+    }
+    #arcade-record {
+        margin-bottom: 12px;
+    }
+}
+
+#arcade-chase {
+    color: #ffda71;
+    font-size: 12px;
+}
+@media (max-width: 360px) {
+    #arcade-hud {
+        padding-inline: 7px;
+        gap: 6px;
+    }
+    #arcade-chase {
+        font-size: 11px;
     }
 }

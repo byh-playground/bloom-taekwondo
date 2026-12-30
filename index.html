@@ -1961,7 +1961,7 @@
                             <use href="#plank" x="42" y="23" />
                         </g>
                     </svg>
-                    <strong>움직이는 송판</strong><span>몇 번 연속으로 깰 수 있을까?</span
+                    <strong>움직이는 송판</strong><span>따라가서 25초 안에 6점!</span
                     ><small id="moving-badge" hidden></small>
                 </button>
                 <button id="break-start" type="button">
@@ -2043,6 +2043,26 @@
                 </button>
             </aside>
         </header>
+        <div id="arcade-hud" hidden>
+            <span id="arcade-stage"></span>
+            <div class="arcade-points">
+                <b id="arcade-score">0</b><span id="arcade-target"></span><span id="arcade-chase" hidden></span>
+            </div>
+            <span id="arcade-clock"><b id="arcade-seconds"></b>초</span>
+            <i id="arcade-track" aria-hidden="true"></i>
+        </div>
+        <dialog class="overlay" id="arcade-result" aria-labelledby="arcade-title" hidden>
+            <div class="dialog">
+                <strong id="arcade-summary"></strong>
+                <h2 id="arcade-title"></h2>
+                <div id="arcade-final"><b id="arcade-total"></b>점</div>
+                <p id="arcade-record"></p>
+                <div class="dialog-actions">
+                    <button class="primary action-button" type="button" id="arcade-retry" autofocus>다시 도전</button>
+                    <button class="secondary action-button" type="button" id="arcade-home">처음으로</button>
+                </div>
+            </div>
+        </dialog>
         <div id="board-hud" hidden>
             <div class="board-total">
                 <span id="board-label">격파</span><b id="board-count">0</b><span id="board-unit">장</span>

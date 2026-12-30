@@ -375,7 +375,7 @@ export class DojangHud {
             mode === 'ring'
                 ? '빨간 곳에서 넘어지면 패배'
                 : mode === 'moving'
-                  ? '송판이 갈 곳을 노려요'
+                  ? '깨고 발자국을 따라가요'
                   : mode === 'break'
                     ? '한 발에 몇 장?'
                     : mode === 'practice'
@@ -420,7 +420,7 @@ export class DojangHud {
             panel.hidden = true;
         }
     }
-    modal({ inGame, menuOpen, closing, ended, loading }) {
+    modal({ inGame, menuOpen, closing, ended, loading, arcade }) {
         const blocked = menuOpen || closing || ended || (inGame && loading);
         const wasBlocked = this.#canvas.inert;
         const visible = menuOpen && inGame && !closing && !ended;
@@ -434,7 +434,8 @@ export class DojangHud {
                 panel.querySelector('.dialog').scrollTop = 0;
             }
         }
-        this.#dialog('match-result', ended);
+        this.#dialog('match-result', ended && !arcade);
+        this.#dialog('arcade-result', ended && arcade);
         for (const node of [
             this.#canvas,
             document.querySelector('header'),

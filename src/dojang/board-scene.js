@@ -301,7 +301,7 @@ export class BoardScene {
             }
         }
     }
-    paint(b, clock) {
+    paint(b, clock, playerRoot) {
         if (this.#root.visible !== !!b) this.#deck.color.setHex(b ? 0x704743 : 0xb56a46);
         if (!b) {
             this.#sliding.hide();
@@ -321,7 +321,7 @@ export class BoardScene {
         const midpoint = x + spacing * (count - 1) * 0.5;
         this.#root.visible = true;
         this.#base.visible = this.#floor.visible = !b.moving;
-        if (b.moving) this.#sliding.paint(b, clock, midpoint, this.#reduced.matches);
+        if (b.moving) this.#sliding.paint(b, clock, midpoint, this.#reduced.matches, playerRoot);
         else {
             this.#sliding.hide();
             this.#base.position.set(midpoint, 0, z);

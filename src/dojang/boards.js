@@ -1,7 +1,7 @@
 import { RackTravel } from './rack-travel.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { BOARD_START as START_COUNT, BOARD_LIMIT as LIMIT, MOVING_COUNT, RACK } from './board-spec.js';
+import { BOARD_START as START_COUNT, BOARD_LIMIT as LIMIT, MOVING_COUNT, MOVING_STANDOFF, RACK } from './board-spec.js';
 const HALF_DEPTH = 0.009;
 const WORK = 5;
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
@@ -12,6 +12,9 @@ export class BoardRack {
     body;
     ready = true;
     #travel;
+    get last() {
+        return this.#last;
+    }
     #streak = 0;
     #misses = 0;
     #block;
@@ -28,8 +31,8 @@ export class BoardRack {
         z: RACK.z,
     }));
 
-    // The pelvis and torso stay on the approach side. Only feet meet the
-    // unbroken board; the rig's default floor and self-collision masks remain.
+    // Only feet meet the unbroken board. The extra torso group is used by
+    // the stationary stand; a moving rack has no full-width approach wall.
     static collisionGroups(i) {
         return i < 2 ? 0x1000e : i === 5 || i === 8 ? 0x10016 : 0x10006;
     }
@@ -39,11 +42,14 @@ export class BoardRack {
         this.#count = this.#nextCount();
         const body = moving ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.fixed();
         this.body = world.createRigidBody(body.setTranslation(RACK.x, RACK.y, RACK.z));
-        world.createCollider(
-            RAPIER.ColliderDesc.cuboid(0.06, 2, 4)
-                .setTranslation(RACK.x - 0.25, 2, 0)
-                .setCollisionGroups(0x80001),
-        );
+        // Only the stationary stand has a hard approach stop. The travelling
+        // rack must leave an open path to its other side and never tow a player.
+        if (!moving)
+            world.createCollider(
+                RAPIER.ColliderDesc.cuboid(0.06, 2, 4)
+                    .setTranslation(RACK.x - 0.25, 2, 0)
+                    .setCollisionGroups(0x80001),
+            );
         this.#block = world.createCollider(
             RAPIER.ColliderDesc.cuboid(0.25, RACK.height / 2, RACK.width / 2)
                 .setFriction(0.25)
@@ -51,13 +57,22 @@ export class BoardRack {
                 .setEnabled(false),
         );
     }
-    approach(x, input) {
+    approach(x, input, z = 0) {
         if (input.x <= 0) return input;
+        if (this.#travel) {
+            const center = this.body.translation();
+            const gap = center.x - x;
+            // Only ease the final step onto the mark. Both axes remain free
+            // behind the rack or when cutting across to the next lane.
+            if (gap <= 0 || Math.abs(z - center.z) > RACK.width) return input;
+            const factor = Math.max(0, Math.min(1, (gap - (MOVING_STANDOFF - 0.1)) / 0.28));
+            return factor === 1 ? input : { ...input, x: input.x * factor };
+        }
         const factor = Math.max(0, Math.min(1, (RACK.x - x - 0.62) / 0.17));
         return factor === 1 ? input : { ...input, x: input.x * factor };
     }
-    advance(dt) {
-        if (this.#travel && this.ready) this.body.setNextKinematicTranslation(this.#travel.step(dt, this.#streak));
+    advance(dt, stage = 1) {
+        if (this.#travel && this.ready) this.body.setNextKinematicTranslation(this.#travel.step(dt, stage));
     }
     miss() {
         if (!this.#travel) return;
@@ -87,6 +102,7 @@ export class BoardRack {
             // Repeat within a substep: fast feet can reach two adjacent sheets.
             // The next sheet is never credited until its own volume is touched.
             const surface = this.#centres[index];
+            if (this.#travel) surface.x = center.x + HALF_DEPTH + index * RACK.spacing;
             surface.y = center.y;
             surface.z = center.z;
             const contact = collider.contactShape(this.#slab, surface, IDENTITY, 0);
@@ -94,7 +110,8 @@ export class BoardRack {
             const face = surface.x - HALF_DEPTH;
             const point = { x: face, y: contact.point2.y, z: contact.point2.z };
             if (!a.hit && !hit) {
-                if (contact.normal2.x >= -0.15) break;
+                if (contact.normal2.x >= -0.15 || (this.#travel && (foot.linvel().x <= 0.45 || root.x >= center.x)))
+                    break;
                 this.ready = false;
                 this.#energy = 0.5 * foot.mass() * incoming.x ** 2;
                 this.#last = {
@@ -154,7 +171,7 @@ export class BoardRack {
         if (this.ready || (phase > 0 && phase < 0.86)) return false;
         this.#block.setEnabled(false);
         this.ready = true;
-        this.#travel?.resume();
+        this.#travel?.resume(this.#last.score > 0);
         this.#count = this.#nextCount();
         if (!this.#last.finished) this.#last = { ...this.#last, finished: true };
         return true;
@@ -164,7 +181,16 @@ export class BoardRack {
         return {
             ...RACK,
             ...(this.#travel
-                ? { moving: true, x: center.x, y: center.y, z: center.z, streak: this.#streak, misses: this.#misses }
+                ? {
+                      moving: true,
+                      x: center.x,
+                      y: center.y,
+                      z: center.z,
+                      streak: this.#streak,
+                      misses: this.#misses,
+                      destination: this.#travel.destination,
+                      travelling: this.#travel.travelling,
+                  }
                 : {}),
             count: this.#count,
             broken: this.ready ? 0 : this.#last.score,
