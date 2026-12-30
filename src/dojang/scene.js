@@ -640,7 +640,7 @@ export class DojangScene {
             this.#frame(Math.max(3.22 + Math.abs(b.z - Z) * 0.18, (span + 2.05) / this.#aspect));
         } else if (f.match?.ring) {
             this.#cameraOffset.set(0, 5.3, 10);
-            this.#frame(RingScene.frame(f, this.#focus, this.#aspect));
+            this.#frame(RingScene.frame(f, this.#focus, this.#aspect, this.#cameraOffset));
         } else if (opponent) {
             const [ox, oy, oz] = opponent.root;
             this.#focus.set((X + ox) * 0.5, 1.14 + (Y + oy) * 0.215, (Z + oz) * 0.5);

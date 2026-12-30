@@ -261,7 +261,7 @@ export class RingScene {
     }
     // Include the nearest route back to the circle, even when a corner
     // puts both athletes outside the same side of a narrow portrait view.
-    static frame(f, focus, aspect) {
+    static frame(f, focus, aspect, offset) {
         const [x, y, z] = f.root,
             [a, b, c] = f.opponent.root;
         const radius = f.match.ring.radius;
@@ -273,6 +273,26 @@ export class RingScene {
         const near = Math.max(z, c, z * s, c * t);
         const far = Math.min(z, c, z * s, c * t);
         focus.set((right + left) / 2, 1.02 + (y + b) * 0.2, (near + far) / 2);
-        return Math.max(4.3 + Math.abs(y - b) + (near - far) * 0.42, Math.max(3.94, right - left) / aspect);
+        // A collision can launch a ragdoll while the walking root is still at y=0.
+        // Fit the real articulated pose below the timer and above the lower controls.
+        const length = Math.hypot(offset.y, offset.z);
+        const up = offset.z / length,
+            depth = offset.y / length;
+        let top = 0,
+            bottom = -(near - focus.z) * depth - 0.09;
+        for (const athlete of [f, f.opponent]) {
+            for (const [p] of athlete.parts) {
+                const projected = p.y * up - (p.z - focus.z) * depth;
+                top = Math.max(top, projected + 0.19);
+                bottom = Math.min(bottom, projected - 0.09);
+            }
+        }
+        const height = Math.max(
+            4.3 + Math.abs(y - b) + (near - far) * 0.42,
+            Math.max(3.94, right - left) / aspect,
+            (top - bottom) / 0.65,
+        );
+        focus.y = T.MathUtils.clamp(focus.y, (top - height * 0.31) / up, (bottom + height * 0.34) / up);
+        return height;
     }
 }

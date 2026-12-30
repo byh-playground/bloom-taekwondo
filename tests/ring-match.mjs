@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { Vector3 } from 'three';
+import { RingScene } from '../src/dojang/ring-scene.js';
 import { READY } from '../src/rig.js';
 import { Dojang } from '../src/dojang/simulation.js';
 import { RingMatch } from '../src/dojang/ring-match.js';
@@ -57,6 +59,14 @@ function replay(opening) {
                 };
             }
             f = game.advance(cmd);
+            if (f.opponent.recovery && f.opponent.parts[2][0].y > 1.9) {
+                const focus = new Vector3(),
+                    offset = new Vector3(0, 5.3, 10);
+                const height = RingScene.frame(f, focus, 844 / 390, offset);
+                const head = f.opponent.parts[2][0];
+                const above = ((head.y - focus.y) * offset.z - (head.z - focus.z) * offset.y) / offset.length();
+                assert.ok(above / height < 0.31, 'Keep an airborne opponent below the HUD');
+            }
             crossed ||= f.match.ring.playerOutside;
             returned ||= crossed && !f.match.ring.playerOutside;
             if (t === (opening.x === -1 ? 104 : 209)) {
