@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="ko">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+        <title>BLOOM 유도 — 물리 목업</title>
+        <style>
+            html,
+            body {
+                margin: 0;
+                height: 100%;
+                overflow: hidden;
+                background: #1a2436;
+                font-family:
+                    system-ui,
+                    -apple-system,
+                    'Segoe UI',
+                    sans-serif;
+                color: #f2ede2;
+                touch-action: none;
+                user-select: none;
+                -webkit-user-select: none;
+            }
+            #view {
+                width: 100%;
+                height: 100%;
+                display: block;
+            }
+            #title {
+                position: fixed;
+                top: 14px;
+                left: 16px;
+                pointer-events: none;
+                text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+            }
+            #title h1 {
+                margin: 0;
+                font-size: 22px;
+                letter-spacing: 0.04em;
+            }
+            #title p {
+                margin: 4px 0 0;
+                font-size: 13px;
+                opacity: 0.88;
+                line-height: 1.5;
+            }
+            #hud {
+                position: fixed;
+                top: 14px;
+                right: 16px;
+                font-size: 14px;
+                font-weight: 600;
+                text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+                pointer-events: none;
+                text-align: right;
+            }
+            #toast {
+                position: fixed;
+                top: 22%;
+                left: 50%;
+                transform: translateX(-50%);
+                font-size: 44px;
+                font-weight: 800;
+                letter-spacing: 0.06em;
+                text-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
+                opacity: 0;
+                transition: opacity 0.25s;
+                pointer-events: none;
+            }
+            .bar {
+                position: fixed;
+                bottom: 14px;
+                left: 50%;
+                transform: translateX(-50%);
+                display: flex;
+                gap: 8px;
+            }
+            .bar button {
+                background: rgba(20, 28, 44, 0.72);
+                color: #f2ede2;
+                border: 1px solid rgba(242, 237, 226, 0.35);
+                border-radius: 999px;
+                padding: 7px 14px;
+                font-size: 13px;
+                cursor: pointer;
+            }
+            #stick {
+                position: fixed;
+                left: 22px;
+                bottom: 64px;
+                width: 118px;
+                height: 118px;
+                border-radius: 50%;
+                background: rgba(20, 28, 44, 0.45);
+                border: 1px solid rgba(242, 237, 226, 0.35);
+                display: none;
+            }
+            #knob {
+                position: absolute;
+                left: 50%;
+                top: 50%;
+                width: 48px;
+                height: 48px;
+                margin: -24px 0 0 -24px;
+                border-radius: 50%;
+                background: rgba(242, 237, 226, 0.75);
+            }
+            .foot {
+                position: fixed;
+                bottom: 64px;
+                width: 84px;
+                height: 84px;
+                border-radius: 50%;
+                background: rgba(20, 28, 44, 0.5);
+                border: 1px solid rgba(242, 237, 226, 0.4);
+                color: #f2ede2;
+                font-size: 15px;
+                font-weight: 700;
+                display: none;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+            }
+            .foot.on {
+                background: rgba(255, 217, 122, 0.75);
+                color: #1a2436;
+            }
+            #foot-left {
+                right: 122px;
+            }
+            #foot-right {
+                right: 22px;
+            }
+            @media (max-width: 640px) {
+                #title h1 {
+                    font-size: 17px;
+                }
+                #title p {
+                    font-size: 11px;
+                    max-width: 62vw;
+                }
+                #hud {
+                    top: auto;
+                    bottom: 150px;
+                    right: 12px;
+                    font-size: 12px;
+                }
+                .bar button {
+                    font-size: 12px;
+                    padding: 6px 10px;
+                    white-space: nowrap;
+                }
+            }
+            @media (pointer: coarse) {
+                #stick {
+                    display: block;
+                }
+                .foot {
+                    display: flex;
+                }
+                #title p .desktop {
+                    display: none;
+                }
+            }
+        </style>
+        <script type="importmap">
+            {
+                "imports": {
+                    "three": "./node_modules/three/build/three.module.js",
+                    "three/addons/": "./node_modules/three/examples/jsm/",
+                    "@dimforge/rapier3d-compat": "./node_modules/@dimforge/rapier3d-compat/dist/rapier.mjs"
+                }
+            }
+        </script>
+    </head>
+    <body>
+        <canvas id="view"></canvas>
+        <div id="title">
+            <h1>BLOOM 유도</h1>
+            <p>
+                <span class="desktop">WASD 이동 · 가까이 가면 자동으로 잡는다<br /></span>
+                좌클릭 왼발 / 우클릭 오른발 들기 — 든 채 마우스를 휙 휘두르면 허리가 돌며 발이 걸린다
+            </p>
+        </div>
+        <div id="hud"></div>
+        <div id="toast"></div>
+        <div id="stick"><div id="knob"></div></div>
+        <div class="foot" id="foot-left">왼발</div>
+        <div class="foot" id="foot-right">오른발</div>
+        <div class="bar">
+            <button id="mode">발 제어 B · 스윙 (T)</button>
+            <button id="reset">초기화 (R)</button>
+        </div>
+        <script type="module" src="./src/judo/main.js"></script>
+    </body>
+</html>
