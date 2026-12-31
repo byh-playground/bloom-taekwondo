@@ -133,3 +133,25 @@ await writeFile(
 await stageBrowserRelease({ outDir });
 await rm('site/entry.js');
 await verifyBrowserRelease({ outDir });
+
+// BLOOM Judo mockup: separate entry, bundled standalone into the same site
+// so it deploys beside the taekwondo game without touching its runtime.
+const judoBundle = await build({
+    entryPoints: ['src/judo/main.js'],
+    bundle: true,
+    minify: true,
+    format: 'esm',
+    target: 'es2022',
+    write: false,
+});
+const judoHtml = (await readFile('judo.html', 'utf8'))
+    .replace(/<script type="importmap">[\s\S]*?<\/script>/, '')
+    .replace(
+        /<script type="module" src="\.\/src\/judo\/main\.js"><\/script>/,
+        () =>
+            '<script type="module">' +
+            judoBundle.outputFiles[0].text.replace(/<\/script/gi, '<\\/script') +
+            '</script>',
+    );
+await writeFile('site/judo.html', judoHtml);
+await writeFile('judo-portable.html', judoHtml);
