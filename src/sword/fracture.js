@@ -141,7 +141,10 @@ export class Fracture {
             normal: this.normal,
             drive: this.drive,
             seconds: this.age / HZ,
-            transforms: this.fragments.map((f) => f.transforms()),
+            // Three's quaternion accessors do not survive worker structured cloning.
+            transforms: this.fragments.map((f) =>
+                f.transforms().map(([position, { x, y, z, w }, origin]) => [position, { x, y, z, w }, origin]),
+            ),
         };
     }
 }

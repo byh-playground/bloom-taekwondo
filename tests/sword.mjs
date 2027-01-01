@@ -181,6 +181,8 @@ for (const [lane, height, area] of [
     }
     if (cut.part >= 3)
         assert.ok(cut.fragments[1].bones.every((b) => Math.floor(b.part / 3) === Math.floor(cut.part / 3)));
+    for (const half of structuredClone(cut.snapshot()).transforms)
+        for (const [, q] of half) assert.ok(Math.abs(Math.hypot(q.x, q.y, q.z, q.w) - 1) < 0.001);
     const initial = cut.fragments.map((f) => f.bones[0].center);
     for (let tick = 0; tick < 2 * HZ && !cut.finished; tick++) duel.step();
     assert.deepEqual(duel.score, [1, 0]);
