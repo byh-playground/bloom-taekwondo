@@ -192,7 +192,6 @@ const keys = new Set(),
     plane = new T.Plane(new V(0, 0, 1), 0);
 let state,
     pointer = null,
-    drag = false,
     lastId = 0,
     flash = 0,
     ready = false;
@@ -206,7 +205,6 @@ function stop() {
     gesture = null;
     pointer = null;
     clearStick();
-    drag = false;
 }
 function reset() {
     stop();
@@ -287,48 +285,40 @@ stick.onpointerup =
             if (e.pointerId === movementId) clearStick();
         };
 canvas.onpointerdown = (e) => {
-    if (gesture || !state || state.cut || e.button !== 0) return;
-    const start = project(e);
-    if (!start) return;
-    canvas.setPointerCapture(e.pointerId);
-    gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, start };
-    hover(e);
-};
-function trace(e) {
-    if (!drag) {
-        if (Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) < (e.pointerType === 'mouse' ? 5 : 10)) return;
-        drag = true;
-        input('begin', gesture.start);
-    }
-    const point = project(e);
-    if (point) input('trace', point);
-}
-canvas.onpointermove = (e) => {
-    if (!state || state.cut) return;
-    if (!gesture) {
-        if (e.pointerType === 'mouse') hover(e);
+    if (!state || state.cut || gesture !== null) return;
+    if (e.pointerType === 'mouse') {
+        if (e.button === 0 || e.button === 2) input(e.button === 2 ? 'heavy' : 'light');
         return;
     }
-    if (gesture.id !== e.pointerId) return;
-    const samples = e.getCoalescedEvents?.();
-    if (samples?.length) for (const sample of samples) trace(sample);
-    else trace(e);
+    gesture = e.pointerId;
+    canvas.setPointerCapture(gesture);
+    hover(e);
+};
+canvas.onpointermove = (e) => {
+    if (!state || state.cut) return;
+    if (e.pointerType === 'mouse' || gesture === e.pointerId) hover(e);
 };
 canvas.onpointerleave = () => {
-    if (!gesture) pointer = null;
+    if (gesture === null) pointer = null;
 };
-function release(e) {
-    if (gesture?.id !== e.pointerId) return;
-    if (e.type === 'pointerup' && !state.cut) {
-        trace(e);
-        if (drag) input('end');
-        hover(e);
-    } else input('cancel');
-    gesture = null;
-    drag = false;
-    if (e.pointerType !== 'mouse') pointer = null;
+canvas.onpointerup =
+    canvas.onpointercancel =
+    canvas.onlostpointercapture =
+        (e) => {
+            if (gesture !== e.pointerId) return;
+            gesture = null;
+            pointer = null;
+        };
+for (const kind of ['light', 'heavy']) {
+    const button = document.getElementById(kind);
+    button.onpointerdown = (e) => {
+        if (e.button === 0 && state && !state.cut) input(kind);
+    };
+    button.onclick = (e) => {
+        if (e.detail === 0) input(kind);
+    };
+    button.oncontextmenu = (e) => e.preventDefault();
 }
-canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = release;
 worker.onmessage = ({ data }) => {
     data.injuries = data.wounds.map((w, i) => (data.cut?.victim === i ? data.cut : w));
     data.injuries.forEach((injury, i) => {
@@ -346,6 +336,13 @@ function resize() {
 }
 window.onresize = resize;
 resize();
+function stance({ x, y }) {
+    if (Math.hypot(x, y) < 0.4) return '중앙 · 짧은 베기';
+    const side = x < 0 ? '왼쪽' : '오른쪽';
+    if (Math.abs(y) < Math.abs(x) * 0.42) return side + ' 횡베기';
+    const verticalCut = y > 0 ? '내려베기' : '올려베기';
+    return Math.abs(x) < Math.abs(y) * 0.42 ? verticalCut : side + ' 대각선 ' + verticalCut;
+}
 function frame() {
     const { players: poses, hand, tip, target: p, result, ratio } = state;
     players.forEach((v, i) => v.update(poses[i]));
@@ -373,7 +370,7 @@ function frame() {
     camera.lookAt(mid.x, 1.16, mid.z);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    if (pointer && !gesture && !state.cut) hover(pointer);
+    if (pointer && !state.cut) hover(pointer);
     sword.position.copy(hand);
     sword.quaternion.setFromUnitVectors(new V(1, 0, 0), new V().subVectors(tip, hand).normalize());
     const rival = state.opponent;
@@ -388,7 +385,11 @@ function frame() {
     marks.forEach((mark, i) => {
         mark.visible = !state.cut;
         const warning = state.warning === directionNames[i] || (rival?.target && rival.lane === i - 1);
-        const selected = state.lane === i - 1;
+        const selected =
+            state.lane === i - 1 &&
+            (state.warning ||
+                rival?.target ||
+                (Math.hypot(state.pose.x, state.pose.y) >= 0.4 && state.pose.y >= -Math.abs(state.pose.x) * 0.42));
         mark.position.copy(poses[1][1][0]);
         mark.quaternion.copy(camera.quaternion);
         mark.material.color.set(selected ? 0x3effd5 : 0xffffff);
@@ -406,7 +407,7 @@ function frame() {
     values.forEach((value, i) => {
         if (score.children[i].textContent !== value) score.children[i].textContent = value;
     });
-    guide.visible = !state.cut && !!pointer && !p && !drag;
+    guide.visible = !state.cut && !!pointer && !p;
     control.visible = !state.cut;
     control.quaternion.copy(camera.quaternion);
     guide.quaternion.copy(camera.quaternion);
@@ -457,25 +458,33 @@ function frame() {
         mesh.material.opacity = 1 - t * t;
     });
     const incoming = !state.cut && (state.warning || rival?.target);
+    const action = state.kind === 'heavy' ? '강베기' : '베기';
     const label = state.cut
         ? result.label
         : state.warning
           ? state.warning + '에서 공격'
           : rival?.target
             ? '상대 공격'
-            : p
-              ? '베기'
-              : remain > 0 && result
-                ? result.label + (result.impulse && rival?.stun && !state.stun ? ' · 반격 기회' : '')
-                : gesture
-                  ? '자세 조절 중'
-                  : directionNames[state.lane + 1] + ' 자세';
+            : state.phase === 'draw'
+              ? action + ' 준비'
+              : state.phase === 'swing'
+                ? action
+                : state.phase === 'recover' && !(remain > 0 && result)
+                  ? '자세 회복'
+                  : remain > 0 && result
+                    ? result.label + (result.impulse && rival?.stun && !state.stun ? ' · 반격 기회' : '')
+                    : stance(state.pose);
     const tone =
         incoming || label.includes('피격')
             ? 'warning'
             : label.startsWith('막기') || label.startsWith('쳐내기') || label.includes('적중')
               ? 'good'
               : '';
+    for (const kind of ['light', 'heavy']) {
+        const button = document.getElementById(kind);
+        const busy = !!(state.phase || state.stun || state.cut);
+        if (button.disabled !== busy) button.disabled = busy;
+    }
     if (status.dataset.tone !== tone) status.dataset.tone = tone;
     if (status.textContent !== label) status.textContent = label;
     renderer.render(scene, camera);
