@@ -37,7 +37,7 @@ await page.goto(`http://localhost:${port}/judo.html`);
 await page.waitForFunction(() => globalThis.__judo, null, { timeout: 20000 });
 await page.waitForTimeout(600);
 await shot(page, '1-start');
-// Walk toward opponent (D = +x) until grip, then lift right foot + whip.
+// Walk toward opponent (D = +x) until grip, then turn while aiming.
 await page.keyboard.down('KeyD');
 await page.waitForFunction(() => globalThis.__judo.match.gripped, null, { timeout: 8000 });
 await page.keyboard.up('KeyD');
@@ -45,7 +45,15 @@ await page.waitForTimeout(400);
 await shot(page, '2-grip');
 await page.mouse.move(640, 420);
 await page.mouse.down({ button: 'right' });
+await page.keyboard.down('Space');
+await page.keyboard.down('KeyA');
 await page.waitForTimeout(450);
+const turning = await page.evaluate(() => globalThis.__judo.command());
+assert.ok(turning.turn && turning.aim.right && turning.move.x < 0);
+await shot(page, 'turn');
+await page.keyboard.up('Space');
+await page.keyboard.up('KeyA');
+assert.equal(await page.evaluate(() => globalThis.__judo.command().turn), false);
 await shot(page, '3-lift');
 for (let i = 0; i < 6; i++) {
     await page.mouse.move(640 + (i % 2 ? -260 : 260), 520, { steps: 4 });
@@ -99,6 +107,11 @@ for (const button of ['left', 'right']) {
     assert.ok(planted.height < held.height - 0.1, 'release should lower the foot');
 }
 
+await page.keyboard.down('Space');
+await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+assert.equal(await page.evaluate(() => globalThis.__judo.command().turn), false);
+await page.keyboard.up('Space');
+
 // Mobile viewport + touch buttons.
 const mobile = await browser.newPage({
     viewport: { width: 390, height: 844 },
@@ -122,6 +135,24 @@ assert.ok(dragged.aim.right.y > start.y + 0.15, 'dragging outside the button sho
 await shot(mobile, 'mobile-drag');
 await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 assert.equal(await mobile.evaluate(() => globalThis.__judo.command().aim.right), null);
+// Two thumbs can turn, move and aim together. Cancelling must not leave
+// the player turning, walking or balancing on one leg.
+const pad = await mobile.locator('#turn').boundingBox();
+const turn = { id: 1, x: pad.x + pad.width / 2, y: pad.y + pad.height / 2 };
+const foot = { id: 2, x, y };
+const sendTouch = (type, ...touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+await sendTouch('touchStart', turn);
+assert.equal(await mobile.evaluate(() => globalThis.__judo.command().turn), true);
+await sendTouch('touchEnd');
+assert.equal(await mobile.evaluate(() => globalThis.__judo.command().turn), false);
+await sendTouch('touchStart', turn, foot);
+await sendTouch('touchMove', { ...turn, x: turn.x + 50 }, { ...foot, y: y - 100 });
+const combined = await mobile.evaluate(() => globalThis.__judo.command());
+assert.ok(combined.turn && combined.move.x > 0 && combined.aim.right);
+await shot(mobile, 'turn-drag');
+await sendTouch('touchCancel');
+const cancelled = await mobile.evaluate(() => globalThis.__judo.command());
+assert.ok(!cancelled.turn && !cancelled.aim.right && cancelled.move.x === 0);
 await browser.close();
 server.close();
 console.log('done');

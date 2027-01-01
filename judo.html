@@ -131,6 +131,15 @@
                 font-weight: 600;
                 opacity: 0.8;
             }
+            #turn {
+                left: 26px;
+                bottom: 196px;
+                width: 112px;
+                height: 54px;
+                padding: 0;
+                border-radius: 28px;
+                font-family: inherit;
+            }
             .foot.on {
                 background: rgba(255, 217, 122, 0.85);
                 color: #1a2436;
@@ -151,8 +160,7 @@
                     max-width: 62vw;
                 }
                 #hud {
-                    top: auto;
-                    bottom: 206px;
+                    top: 94px;
                     right: 12px;
                     font-size: 12px;
                 }
@@ -160,6 +168,20 @@
                     font-size: 12px;
                     padding: 6px 10px;
                     white-space: nowrap;
+                }
+            }
+            @media (max-width: 360px) {
+                #stick {
+                    left: 8px;
+                }
+                #turn {
+                    left: 12px;
+                }
+                #foot-left {
+                    right: 100px;
+                }
+                #foot-right {
+                    right: 8px;
                 }
             }
             @media (pointer: coarse) {
@@ -195,17 +217,18 @@
             <h1>BLOOM 유도</h1>
             <p>
                 <span class="desktop"
-                    >WASD 이동 · 가까이 가면 자동으로 잡는다<br />좌클릭은 왼발 · 우클릭은 오른발<br />누른 채 발목을
-                    쓸거나 허벅지 안쪽으로 끌어 올리세요</span
+                    >WASD 이동 · 가까이 가면 자동 잡기<br />스페이스를 누른 동안 등 돌리기<br />왼쪽·오른쪽 클릭을 누른
+                    채 발 조준</span
                 >
                 <span class="mobile"
-                    >왼쪽 스틱 이동 · 가까이 가면 자동으로 잡는다<br />발 버튼을 누른 채 쓸거나 위로 끌어 올리세요</span
+                    >스틱으로 이동 · 가까이 가면 자동 잡기<br />등 돌리기도 끌어서 이동<br />발 버튼을 끌어 조준</span
                 >
             </p>
         </div>
         <div id="hud"></div>
         <div id="toast"></div>
         <div id="stick"><div id="knob"></div></div>
+        <button class="foot" id="turn">등 돌리기<small>누른 채 이동</small></button>
         <div class="foot" id="foot-left">왼발<small>누른 채 끌기</small></div>
         <div class="foot" id="foot-right">오른발<small>누른 채 끌기</small></div>
         <div class="bar">
