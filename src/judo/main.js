@@ -131,6 +131,7 @@ const opponentView = athleteView(0x2e5aa8, 0x22242e);
 
 // Grip lines show where the hands hold, only while the grip is engaged.
 const gripLines = [];
+const gripTaut = new THREE.Color(0xff5736);
 for (let i = 0; i < 4; i++) {
     const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
     const line = new THREE.Line(
@@ -438,6 +439,7 @@ const IPPON_TOAST_MS = 1350;
 let lastIppon = 0;
 let lastPlayerIppon = 0;
 let impactAt = -Infinity;
+let impactStrength = 0;
 let impactPose = null;
 let toastUntil = 0;
 let prevFalls = { p: 0, o: 0 };
@@ -451,12 +453,11 @@ function command() {
     move.x += stick.x;
     move.z += stick.y;
     if (move.lengthSq() > 1) move.normalize();
-    move.multiplyScalar(match.gripped ? TUNING.gripSpeed : TUNING.walkSpeed);
+    move.multiplyScalar(TUNING.walkSpeed);
     // Once the player walks beyond a planted step, return it to the gait.
     if (
         placement &&
-        (match.player.stepConsumed ||
-            match.player.down ||
+        (match.player.down ||
             match.player.recovering ||
             (!dragSide &&
                 !footDrag &&
@@ -501,7 +502,9 @@ function frame(now) {
         if (snap.ippons + snap.opponentIppons > lastIppon) {
             impactAt = now;
             impactPose = snap;
-            matSound.play('ippon');
+            const landed = snap.ippons > lastPlayerIppon ? 1 : 0;
+            impactStrength = Math.min(1, snap.landingImpulse[landed] / (2 * TUNING.ipponImpulse));
+            matSound.play('ippon', impactStrength);
             toast.classList.add('ippon');
             toast.textContent = snap.ippons > lastPlayerIppon ? '한판!' : '상대 한판!';
             toastUntil = now + IPPON_TOAST_MS;
@@ -537,8 +540,11 @@ function frame(now) {
         [match.opponent.handPosition('left'), match.player.anchorPoint('right').world],
     ];
     gripLines.forEach((line, i) => {
-        line.visible = (i < 2 ? snap.playerGrip : snap.opponentGrip) && !impactPose;
-        if (line.visible) line.geometry.setFromPoints(pairs[i]);
+        line.visible = snap.grips[i] && !impactPose;
+        if (line.visible) {
+            line.geometry.setFromPoints(pairs[i]);
+            line.material.color.setHex(0xffd97a).lerp(gripTaut, Math.min(1, snap.tensions[i] / TUNING.gripStrength));
+        }
     });
 
     const mid = new THREE.Vector3(
@@ -550,7 +556,8 @@ function frame(now) {
     const aspect = innerWidth / innerHeight;
     const distance = aspect < 1 ? 4.55 / Math.max(0.45, aspect) : 4.55;
     camera.position.set(focus.x + 0.35, aspect < 1 ? 3.4 : 2.65, focus.z + distance);
-    const rebound = age < 180 && !reducedMotion.matches ? 0.052 * Math.cos(age * 0.05) * (1 - age / 180) ** 2 : 0;
+    const rebound =
+        age < 180 && !reducedMotion.matches ? 0.052 * impactStrength * Math.cos(age * 0.05) * (1 - age / 180) ** 2 : 0;
     camera.lookAt(focus.x, 0.75 - rebound, focus.z);
 
     // The existing fall counter can update several frames after the impact.
@@ -563,7 +570,13 @@ function frame(now) {
     toast.style.opacity = now < toastUntil ? '1' : '0';
     hud.textContent =
         `한판  나 ${snap.ippons} : ${snap.opponentIppons} 상대 · 낙상 ${snap.player.falls} : ${snap.opponent.falls}` +
-        (snap.gripped ? ' · 잡았다!' : snap.gripWeight > 0.25 ? ' · 손이 닿는다…' : ' · 다가가면 자동 잡기');
+        (snap.playerGrip
+            ? ' · 잡았다!'
+            : snap.opponentGrip
+              ? ' · 잡혔다!'
+              : snap.gripWeight > 0.25
+                ? ' · 손을 뻗는 중'
+                : ' · 다가가면 자동 잡기');
     renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);
