@@ -48,15 +48,16 @@
             "dist": "a261c0307ab52413b21b545d966a024e71501abd"
         },
         "simloop.js": {
-            "version": "0.88.0",
-            "tag": "v0.88.0",
-            "source": "4caf1909c4558008d626bd90692b25d3fd8235e8",
-            "dist": "bd7cbd818c6467e654cd3e268afc48bd17f706ce"
+            "version": "0.88.1",
+            "tag": "v0.88.1",
+            "source": "fcdac3fadca0577e5800b542f1f84f70b147ac0a",
+            "dist": "d3e7ab58d8f407a83aed5500212c9b32c4444d14"
         },
         "simulation-host.js": {
             "version": "0.88.1",
-            "source": "b8b43eb9c7ed508a5beb7b80ab34acd8afc53d64",
-            "dist": null
+            "tag": "v0.88.1",
+            "source": "fcdac3fadca0577e5800b542f1f84f70b147ac0a",
+            "dist": "d3e7ab58d8f407a83aed5500212c9b32c4444d14"
         }
     }
 }

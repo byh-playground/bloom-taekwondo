@@ -132,7 +132,7 @@ async function match(game, rtt) {
                 }),
             );
             assert.ok(stats('ms')[0] > 0);
-            routes.push(result.net.direct);
+            routes.push(result.net.direct && result.net.simulationPackets > 0);
         }
         if (!sword) {
             const attacker = pages[rtt === 50 || rtt === 200 ? 1 : 0];

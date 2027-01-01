@@ -51,6 +51,14 @@ export function delayNetwork(rtt) {
         if (globalThis.delayInstalled) return;
         globalThis.delayInstalled = true;
         if (!globalThis.RTCDataChannel) return;
+        if (!globalThis.document) {
+            const post = globalThis.postMessage.bind(globalThis);
+            globalThis.postMessage = function (data, ...args) {
+                const net = (data?.local ?? data?.event?.metadata)?.net;
+                if (net) net.simulationPackets = globalThis.directPackets || 0;
+                return post(data, ...args);
+            };
+        }
         const original = RTCDataChannel.prototype.send;
         RTCDataChannel.prototype.send = function (bytes) {
             if (this.label.startsWith('simulation-') && typeof bytes !== 'string')
