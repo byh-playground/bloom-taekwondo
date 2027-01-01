@@ -129,7 +129,7 @@ export class Blade {
             target: this.attack?.stroke && !this.attack.stroke.active ? undefined : this.attack?.target,
             pose: this.pose,
             mark: Stroke.mark(this.pose),
-            outside: this.attack?.stroke?.outside ?? Stroke.outside(this.pose),
+            outside: this.attack?.stroke?.outside ?? this.extended,
             cutting: !!this.attack?.stroke?.active && !this.attack.hit,
             phase: this.attack?.stroke?.phase,
             kind: this.attack?.stroke?.kind,
@@ -153,8 +153,14 @@ export class Blade {
         this.reach = clip(Math.abs(side), 0.35, 1.25);
         this.height = clip(delta.y, -0.42, 0.95);
     }
+    get extended() {
+        return !!this.cursor && Stroke.outside(this.cursor);
+    }
     strike(p, kind) {
         if (this.stun || this.attack || !this.owner.upright()) return;
+        // The click belongs to the current pointer sample, even between physics ticks.
+        // Rejected clicks never allocate a stroke or enter recovery.
+        if (kind && !this.extended) return;
         const target = new V().copy(p);
         const d = target.clone().sub(this.pivot);
         const forward = this.forward,
@@ -166,7 +172,13 @@ export class Blade {
             .addScaledVector(lateral, d.dot(lateral))
             .setY(d.y)
             .normalize();
-        const stroke = kind ? new Stroke(kind, this.pose, HZ) : null;
+        const stroke = kind
+            ? new Stroke(
+                  kind,
+                  Stroke.outside(this.pose) && this.pose.dot(this.cursor) > 0 ? this.pose : this.cursor,
+                  HZ,
+              )
+            : null;
         if (stroke) {
             axis = this.vector(0, stroke.pose.y, stroke.pose.x);
             axis.addScaledVector(center, -axis.dot(center)).normalize();

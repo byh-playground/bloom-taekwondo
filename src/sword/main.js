@@ -195,6 +195,7 @@ function hover(e) {
     pointer = { clientX: e.clientX, clientY: e.clientY };
     const p = project(e);
     if (p) input('hover', p);
+    return p;
 }
 canvas.oncontextmenu = (e) => e.preventDefault();
 
@@ -227,7 +228,8 @@ stick.onpointerup =
 canvas.onpointerdown = (e) => {
     if (!arena.playing || !state || state.cut || gesture !== null) return;
     if (e.pointerType === 'mouse') {
-        hover(e);
+        const sample = hover(e);
+        if (!sample || !Stroke.outside(sample)) return;
         if (e.button === 0 || e.button === 2) input(e.button === 2 ? 'heavy' : 'light');
         return;
     }
@@ -261,7 +263,8 @@ for (const kind of ['light', 'heavy']) {
     button.oncontextmenu = (e) => e.preventDefault();
 }
 function present(data) {
-    if (data.tick <= (state?.tick || 0)) {
+    if (data === state) return;
+    if (data.tick < (state?.tick || 0)) {
         lastId = flash = 0;
     }
     if (arena.mode !== 'demo' && data.phase === 'swing' && state?.phase !== 'swing') swing(data.kind === 'heavy');
@@ -434,15 +437,11 @@ function frame() {
           : rival?.target
             ? '상대 공격'
             : state.phase === 'draw'
-              ? state.outside
-                  ? action + ' 준비'
-                  : '거리 부족 · 표시 밖에서 시작'
+              ? action + ' 준비'
               : state.phase === 'swing'
-                ? !state.outside
-                    ? '거리 부족 · 표시 밖에서 시작'
-                    : state.cutting
-                      ? action + ' · 절단 가능'
-                      : action
+                ? state.cutting
+                    ? action + ' · 절단 가능'
+                    : action
                 : state.phase === 'recover' && !(remain > 0 && result)
                   ? '자세 회복'
                   : remain > 0 && result
@@ -456,7 +455,7 @@ function frame() {
               : '';
     for (const kind of ['light', 'heavy']) {
         const button = document.getElementById(kind);
-        const busy = !!(state.phase || state.stun || state.cut);
+        const busy = !state.outside || !!(state.phase || state.stun || state.cut);
         if (button.disabled !== busy) button.disabled = busy;
     }
     if (status.dataset.tone !== tone) status.dataset.tone = tone;

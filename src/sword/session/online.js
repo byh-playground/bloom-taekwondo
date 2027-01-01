@@ -105,13 +105,18 @@ export class Duel {
     }
     receive([round, type, value]) {
         if (type === 'ready') {
+            // A disconnect may have lost the host's first begin packet.
+            if (!this.guest && this.round > 1 && round === this.round - 1) this.send('begin');
             this.send('ack');
+            if (this.round && !this.guest && !this.interrupted) this.view.resync();
+            if (this.mine) this.send('again');
         }
         if (type === 'ack' || type === 'ready') {
             if (type === 'ack') clearInterval(this.timer);
             if (!this.round) this.start(1);
             else if (this.interrupted) {
                 this.interrupted = false;
+                if (!this.guest) this.view.resync();
                 this.view.suspend(false);
                 if (this.mine) this.send('again');
             }
@@ -121,7 +126,7 @@ export class Duel {
         if (!this.round || round !== this.round) return;
         if (type === 'input' && !this.guest && !this.finished && ['move', 'blade'].includes(value?.type))
             this.view.input(value);
-        if (type === 'frame' && this.guest) this.view.frame(value);
+        if (type === 'frame' && this.guest && !this.finished) this.view.frame(value);
         if (type === 'again') {
             this.theirs = true;
             this.agree();

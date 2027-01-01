@@ -97,7 +97,7 @@ export class SwordLab {
             // leaving the sword extended cannot earn a block.
             if (attacks.length === 1) {
                 const defender = attacks[0] === b ? a : b;
-                if (defender.attack?.stroke || Stroke.outside(defender.pose)) return;
+                if (defender.attack?.stroke || defender.extended) return;
             }
             this.pause = Math.round(0.086 * HZ);
             this.warning = null;
@@ -196,7 +196,7 @@ export class SwordLab {
                 this.result = {
                     id: ++this.serial,
                     seat: i,
-                    label: a.stroke && !a.stroke.outside ? '거리 부족 · 표시 밖에서 시작' : '빗나감',
+                    label: '빗나감',
                 };
             blade.attack = null;
         }

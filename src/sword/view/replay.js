@@ -3,7 +3,9 @@ export class Replay {
     history = [];
     angle = 0;
     record(frame) {
-        if (frame.tick % 2 && !frame.ended && !frame.injuries.some((i) => i?.surfaces)) return;
+        const last = this.history.at(-1);
+        const changed = frame.injuries.some((injury, i) => injury?.surfaces !== last?.injuries[i]?.surfaces);
+        if (last && frame.tick - last.tick < 2 && !frame.ended && !changed) return;
         this.history.push(frame);
         if (this.history.length > 126) this.history.shift();
     }

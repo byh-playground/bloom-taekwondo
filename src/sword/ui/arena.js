@@ -25,6 +25,7 @@ export class Arena {
                 this.panel.show('온라인 1대1', [['취소', () => this.home()]], message);
                 if (url) this.panel.link(url);
             },
+            resync: () => this.post('resync'),
             frame: (value) => this.post('frame', value),
             input: (cmd) => this.post(cmd.type, cmd.value, 1),
             lost: () => {
@@ -43,6 +44,7 @@ export class Arena {
                 this.paused = paused;
                 if (this.mode === 'host') {
                     this.post('move', { x: 0, z: 0 }, 1);
+                    this.post('blade', { kind: 'cancel' }, 1);
                     this.post('paused', paused);
                 }
                 if (paused) this.panel.show('다시 연결하는 중', [['처음으로', () => this.home()]]);
@@ -84,6 +86,7 @@ export class Arena {
             if (data.epoch !== this.epoch) return;
             if (data.remote) this.duel.publish(data.remote);
             const local = data.local;
+            if (!local) return;
             if (local.ended && this.mode === 'demo') return this.restartDemo();
             this.latest = local;
             local.injuries = local.wounds.map((w, i) => (local.cut?.victim === i ? local.cut : w));

@@ -9,6 +9,15 @@ import { createDeadlineScheduler } from '../../../sdk/simloop.js';
 class GuestSurfaces {
     previous = [null, null];
     restore(frame) {
+        // A resumed peer may have missed the first arm cut. Rebuild the
+        // retained skin before applying the final cut, in contact order.
+        if (frame.rebuild) {
+            this.previous = [null, null];
+            for (const { recipe, victim } of frame.rebuild) {
+                this.restore({ wounds: [{ recipe, victim }], cut: null });
+            }
+            delete frame.rebuild;
+        }
         for (const injury of [...frame.wounds, frame.cut]) {
             if (!injury?.recipe) continue;
             const { parts, part, point, normal, previous } = injury.recipe;
@@ -51,6 +60,22 @@ class Match {
         if (this.geometry) {
             if (data.type === 'frame')
                 self.postMessage({ epoch: this.epoch, local: this.geometry.restore(data.value) });
+            return;
+        }
+        if (data.type === 'resync' && this.world.dual) {
+            const w = this.world;
+            const remote = w.snapshot(1);
+            remote.tick = this.tick;
+            remote.ended = !!this.ended;
+            remote.rebuild = [];
+            for (const [i, wound] of w.wounds.entries()) {
+                if (!wound) continue;
+                const victim = 1 - i;
+                if (remote.wounds[victim]) remote.wounds[victim].recipe = wound.recipe;
+                else remote.rebuild.push({ recipe: wound.recipe, victim });
+            }
+            if (remote.cut) remote.cut.recipe = w.cut.recipe;
+            self.postMessage({ epoch: this.epoch, remote });
             return;
         }
         if (data.type === 'paused') {
