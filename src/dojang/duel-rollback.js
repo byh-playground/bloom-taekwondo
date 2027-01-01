@@ -1,4 +1,5 @@
-import { createSession, profiles } from '../../sdk/rollback.js';
+import { duelProfile } from '../shared/duel-profile.js';
+import { createSession } from '../../sdk/rollback.js';
 import { Dojang } from './simulation.js';
 import { ReplayHistory } from './replay-history.js';
 import { AttackBuffer, ATTACK_BUFFER_SECONDS } from './combat.js';
@@ -131,19 +132,7 @@ export class PhysicalDuelSession {
             adapter: this.adapter,
             clock,
             onEvent,
-            profile: {
-                ...profiles.action,
-                tickRate: 20,
-                baseInputDelayTicks: 0,
-                minInputDelayTicks: 0,
-                maxInputDelayTicks: 0,
-                adaptiveInputDelay: false,
-                pacingPolicy: 'none',
-                rollbackWindowTicks: 16,
-                stateHistorySize: 32,
-                confirmedSnapshotIntervalTicks: 1,
-                checksumInterval: 20,
-            },
+            profile: duelProfile,
         });
         this.session.attachTransport(seat === 'a' ? 'b' : 'a', transport);
     }
