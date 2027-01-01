@@ -146,18 +146,23 @@ try {
             fx.paint(frame, reduced);
             const pixels = canvas.getContext('2d').getImageData(0, 0, 512, 288).data;
             let ink = 0,
+                drops = 0,
                 core = 0;
             for (let i = 3; i < pixels.length; i += 4)
                 if (pixels[i] > 48) {
                     ink++;
+                    // Cool, low-saturation droplets are specific to head contact.
+                    if (pixels[i - 1] > pixels[i - 3] + 14 && pixels[i - 3] > 160) drops++;
                     const n = i >> 2;
                     if (Math.hypot((n % 512) - 256, (n >> 9) - 144) < 12) core++;
                 }
-            return { ink, core, lowest };
+            return { ink, core, lowest, drops };
         };
         return {
             main: measure({}, 0.016),
             head: measure({ head: true }, 0),
+            sweat: measure({ head: true }, 0.18),
+            body: measure({}, 0.18),
             push: measure({ technique: 'short' }, 0),
             secondary: measure({ counter: true, secondary: true }, 0.016),
             break: measure({ broken: true }, 0.016),
@@ -165,16 +170,19 @@ try {
             counter: measure({ counter: true }, 0.016),
             finish: measure({ ko: true }, 0.05),
             ko: measure({ ko: true }, 0.2),
-            reduced: measure({ ko: true }, 0.016, true),
+            reduced: measure({}, 0.016, true),
+            reducedKO: measure({ ko: true }, 0.016, true),
             embers: measure({}, 0.56),
             edge: measure({ point: { x: 2.5, y: 1.2, z: 0 } }, 0.56, false, true),
             clear: measure({ ko: true }, 1),
         };
     });
     assert.ok(samples.main.ink > samples.reduced.ink && samples.reduced.ink > 0);
+    assert.ok(samples.main.ink < 2000, 'ordinary strike stays close to the point of contact');
+    assert.ok(samples.sweat.drops > 0 && samples.body.drops === 0, 'only a head strike scatters droplets');
     assert.ok(samples.break.ink > samples.main.ink && samples.counter.ink > samples.main.ink);
     for (const [name, sample] of Object.entries(samples)) {
-        if (['reduced', 'clear'].includes(name))
+        if (['reduced', 'reducedKO', 'clear'].includes(name))
             assert.equal(sample.core, 0, name + ' must keep the contact point clear');
         else if (['main', 'head', 'push', 'break', 'counter'].includes(name))
             assert.ok(sample.core > 0, name + ' must have a brief contact flash');
