@@ -4,7 +4,7 @@ import { ParticleFloor } from '../../sdk/particles.js';
 const HZ = 120;
 const STEP_MS = 1000 / HZ;
 const CAPACITY = 96;
-// [cloth puffs, short pressure marks, sweat, grains]. Only the grains
+// [cloth puffs, short pressure marks, sweat, grains, impact shards]. Only the grains
 // have enough mass and lifetime to stay visible when they hit the mat.
 const BODY = [4, 5, 0, 6];
 const HEAD = [2, 4, 6, 3];
@@ -12,7 +12,8 @@ const DRIVE = [6, 4, 0, 5];
 const DUST = 0,
     STROKE = 1,
     DROP = 2,
-    GRAIN = 3;
+    GRAIN = 3,
+    SHARD = 4;
 
 // Only the initial spray is random. Replaying a confirmed strike reproduces
 // its velocities, including the 180-degree rotation for the other seat.
@@ -51,14 +52,17 @@ export class ImpactParticles {
                 Math.imul(Math.round(y * 1000), 65537) ^
                 Math.round(z * side * 4096) ^
                 (red ? 0x72cef : 0) || 1;
-        const intensity = hit.ko ? 1 : hit.break ? 0.91 : hit.counter ? 0.8 : hit.heavy || hit.air ? 0.7 : 0.42;
+        const intensity = hit.decisive ? 1 : hit.break ? 0.91 : hit.counter ? 0.8 : hit.heavy || hit.air ? 0.7 : 0.42;
         const force = (0.65 + intensity * 0.5) * (0.68 + 0.46 * power);
         const mix = hit.head ? HEAD : hit.push ? DRIVE : BODY;
         const amount = (0.44 + intensity) * (0.8 + 0.2 * power);
         // The contact drives a narrow fan forward. Grit can shake loose on
         // either side, while sweat carries the motion of a turning head.
-        for (let kind = 0; kind < mix.length; kind++) {
-            const count = Math.round(mix[kind] * amount);
+        // Emit the extra impulse last so the ordinary spray retains its
+        // original seed, spread and bounce even when a kick ends the bout.
+        const shards = hit.decisive ? 10 : hit.heavy ? 5 : 0;
+        for (let kind = 0; kind <= SHARD; kind++) {
+            const count = kind === SHARD ? shards : Math.round(mix[kind] * amount);
             for (let i = 0; i < count; i++) {
                 const p = this.#pool[this.#cursor];
                 this.#cursor = (this.#cursor + 1) % CAPACITY;
@@ -76,7 +80,10 @@ export class ImpactParticles {
                 // main velocity in the direction of impact, even on an axe kick.
                 const lift = (this.#random() * 2 - 1) * scatter;
                 const fan =
-                    kind === STROKE ? ((i + 0.25 + this.#random() * 0.5) / count - 0.5) * (hit.push ? 1.25 : 1.7) : 0;
+                    kind === STROKE || kind === SHARD
+                        ? ((i + 0.25 + this.#random() * 0.5) / count - 0.5) *
+                          (kind === SHARD ? 2.2 : hit.push ? 1.25 : 1.7)
+                        : 0;
                 const along = kind === GRAIN ? 0.44 : kind === DUST ? 0.55 : 1;
                 const speed = force * (0.7 + this.#random() * 0.6);
                 let velocity;
@@ -100,6 +107,12 @@ export class ImpactParticles {
                     p.gravity = 15;
                     p.life = 31 + this.#random() * 21;
                     p.size = 0.034 + this.#random() * 0.023;
+                } else if (kind === SHARD) {
+                    velocity = (i % 4 === 1 ? -0.52 : 1) * force * (15 + this.#random() * 7);
+                    p.drag = 13;
+                    p.gravity = 10;
+                    p.life = 16 + this.#random() * 10;
+                    p.size = (hit.decisive ? 0.091 : 0.071) * (0.72 + this.#random() * 0.55);
                 } else {
                     velocity = speed * 3.6;
                     p.drag = 1.8 + this.#random();
@@ -192,8 +205,9 @@ export class ImpactParticles {
                 const steps = Math.max(1, Math.min(34, Math.ceil(Math.hypot(dx, dy))));
                 const size = Math.max(1, Math.round(scale * p.size * (0.67 + left)));
                 ctx.globalAlpha = Math.min(1, left * 2.1);
-                const edge = drop ? '#548899' : p.accent ? '#a0572c' : p.trim;
-                const fill = drop ? '#c0ebed' : p.accent ? '#ffdb8c' : '#ffdf98';
+                const shard = p.kind === SHARD;
+                const edge = shard ? '#b5642e' : drop ? '#548899' : p.accent ? '#a0572c' : p.trim;
+                const fill = shard ? '#fff4cb' : drop ? '#c0ebed' : p.accent ? '#ffdb8c' : '#ffdf98';
                 for (let layer = 0; layer < 2; layer++) {
                     ctx.fillStyle = layer ? fill : edge;
                     for (let i = steps; i >= 0; i--) {

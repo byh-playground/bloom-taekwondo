@@ -37,7 +37,23 @@ export class StrikeEffects {
         this.#clear();
     }
     hit(
-        { point, kind, speed, broken, ko, red, clock, incoming, counter, technique, id, air, head, secondary = false },
+        {
+            point,
+            kind,
+            speed,
+            broken,
+            ko,
+            decisive,
+            red,
+            clock,
+            incoming,
+            counter,
+            technique,
+            id,
+            air,
+            head,
+            secondary = false,
+        },
         motionClock = clock,
         away = false,
         reduced = false,
@@ -50,6 +66,7 @@ export class StrikeEffects {
         hit.clock = clock;
         hit.heavy = kind === 'heavy';
         hit.ko = ko;
+        hit.decisive = !!(ko || decisive);
         hit.break = broken || ko;
         hit.counter = !!counter;
         hit.id = id;

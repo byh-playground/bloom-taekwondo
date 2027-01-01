@@ -199,7 +199,7 @@ export class MatchFeel {
         this.#scene.worldToScreenInto(p.x, p.y, p.z, this.#projected);
         return ((2 * this.#projected.x) / this.#scene.width - 1) * 0.65;
     }
-    confirmed(frame, clock, away) {
+    confirmed(frame, clock, away, decider) {
         if (frame.boards) {
             const last = frame.boards.last;
             if (!last || !this.#boards.contact(last, this.#sound, this.#pan(last.point))) return;
@@ -226,6 +226,10 @@ export class MatchFeel {
         const b = duel && other.contact(frame.opponent, frame.poise, clock, frame.match.playerHealth === 0, !away);
         if (!a && !b) return;
         if (frame.match?.phase === 'result' || globalThis.document?.hidden) return;
+        // A ring-out is known only after the fall. On replay, accent just
+        // the confirmed winning kick, including when both fighters hit.
+        if (a && decider === 'player') a.decisive = true;
+        if (b && decider === 'opponent') b.decisive = true;
         // Consume metadata once. Start the sound, pose and light together on
         // the first presented sample, even when several Worker ticks arrived.
         const hits = [a, b].filter(Boolean).sort((x, y) => y.weight - x.weight);
@@ -362,7 +366,8 @@ export class MatchFeel {
         }
         if (contact) {
             const contactPose = { ...contact, clock: elapsed };
-            this.confirmed({ ...contact, contactPose }, elapsed, contact.redSeat);
+            const decider = clip.ring && contact.clock === clip.hit ? clip.attacker : undefined;
+            this.confirmed({ ...contact, contactPose }, elapsed, contact.redSeat, decider);
         }
         this.present(pose, { clip, cut, elapsed, contactTime: contact?.clock });
     }
