@@ -1200,7 +1200,9 @@ export class Dojang {
     #tactics = new Tactics();
     #aiStrike;
     #rival;
-    constructor({ pace, mode = 'practice', tourStage, best = 0, onlineMode = 'sparring' } = {}) {
+    #history;
+    constructor({ pace, mode = 'practice', tourStage, best = 0, onlineMode = 'sparring', history } = {}) {
+        this.#history = history;
         if (
             tourStage !== undefined &&
             (!['match', 'ring'].includes(mode) || !Number.isInteger(tourStage) || !TOUR_RIVALS[tourStage])
@@ -1326,10 +1328,11 @@ export class Dojang {
             return { ...frame, boards };
         }
         if (!this.#duel) return { ...frame, targetPoise: this.#bagPoise.snapshot() };
+        const opponent = this.#opponent.snapshot();
         return {
             ...frame,
-            opponent: this.#opponent.snapshot(),
-            targetPoise: this.#opponent.snapshot().poise,
+            opponent,
+            targetPoise: opponent.poise,
             match: {
                 ...(this.#ring ? { ring: this.#ring.snapshot(this.#fighter.root, this.#opponent.root) } : {}),
                 maxHealth: MATCH.health,
@@ -1403,6 +1406,7 @@ export class Dojang {
                 if (this.#phase === 'ending') {
                     this.#ending += DT;
                     if (this.#ending >= MATCH.koSeconds) this.#result();
+                    else this.#substepPose(false);
                     continue;
                 }
                 if (playerHit) {
@@ -1451,9 +1455,21 @@ export class Dojang {
                     this.#reason = 'time';
                     this.#result();
                 }
+                this.#substepPose(playerHit || opponentHit || this.#ring?.loss);
             }
         }
-        return this.snapshot();
+        const frame = this.snapshot();
+        this.#history?.capture(frame);
+        return frame;
+    }
+    #substepPose(contact) {
+        // The outer advance already snapshots its last step. Keep exact
+        // contacts and boundary crossings between those samples. At 20 TPS
+        // also keep intermediate poses during the strike and its aftermath.
+        if (!this.#history || this.#remaining < DT) return;
+        const action = this.#fighter.phase || this.#opponent.phase || this.#phase === 'ending';
+        if (contact || (this.#online && action && Math.round(this.#remaining / DT) % 2 === 0))
+            this.#history.capture(this.snapshot());
     }
     checkpoint() {
         const meta = {
@@ -1497,6 +1513,7 @@ export class Dojang {
         this.#ring?.load(d.ring);
         this.#fighter.load(d.blue);
         this.#opponent.load(d.red);
+        this.#history?.rewind(d.blue.scalars.clock);
         ({
             remaining: this.#remaining,
             elapsed: this.#elapsed,

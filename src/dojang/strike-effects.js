@@ -59,6 +59,25 @@ export class StrikeEffects {
         this.#ctx.clearRect(0, 0, this.#canvas.width, this.#canvas.height);
         this.#dirty = false;
     }
+    paintReplay(frame, clip, cut, reducedMotion) {
+        this.#clear();
+        const t = ((frame.clock - clip.hit) * 1000) / 145;
+        if (cut !== 1 || t < 0 || t >= 1) return;
+        const scene = this.#scene;
+        const { x, y, z } = clip.impact;
+        const p = scene.worldToScreenInto(x, y, z, this.#point);
+        const red = (clip.attacker === 'opponent') !== !!frame.redSeat;
+        const ctx = this.#ctx;
+        const radius = scene.pixelsPerMeter * (0.28 + t * 0.44);
+        ctx.save();
+        ctx.scale(this.#canvas.width / scene.width, this.#canvas.height / scene.height);
+        ctx.translate(p.x, p.y);
+        ctx.scale(radius, radius);
+        // Keep the centre clear so the foot and the actual contact stay visible.
+        ImpactArt.paint(ctx, { red, break: true }, reducedMotion ? t : t * t, 0, true);
+        ctx.restore();
+        this.#dirty = true;
+    }
     paint(frame, reducedMotion) {
         this.#clear();
         const clock = frame.clock;

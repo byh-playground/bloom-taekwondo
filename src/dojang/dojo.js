@@ -2,6 +2,7 @@ import { FriendInvites } from './friend-invites.js';
 import { DojangSound } from './sound.js';
 import { RIVALS } from './rivals.js';
 import { MatchFeel } from './match-feel.js';
+import { FinishReplay } from './finish-replay.js';
 import { DojangTour } from './tour.js';
 import { enableInstallation } from './installation.js';
 import { SpatialHud } from './spatial-hud.js';
@@ -25,6 +26,7 @@ class DojangApplication {
     #spatialHud;
     #sound;
     #feel;
+    #replay;
     #host;
     #local;
     #navigation;
@@ -76,6 +78,10 @@ class DojangApplication {
         this.#reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
         this.#sound = new DojangSound();
         this.#feel = new MatchFeel(this.#scene, this.#element('strike-fx'), this.#sound, this.#reducedMotion);
+        this.#replay = new FinishReplay(this.#element('replay'), this.#feel, this.#sound, () => {
+            this.#feel.finish(this.#state.match);
+            this.#updateModal();
+        });
         this.#version = document.querySelector('meta[name="bloom-version"]')?.content;
         this.#element('version').textContent = this.#version ? 'v' + this.#version : '';
         this.#state = null;
@@ -334,6 +340,7 @@ class DojangApplication {
         );
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
+                this.#replay.finish();
                 this.#local.pause(true);
                 if (this.#online.active && !this.#result()) this.#online.leave('disconnected');
                 else if (this.#inGame()) this.#setMenu(true);
@@ -382,8 +389,8 @@ class DojangApplication {
         this.#hud.modal({
             inGame: this.#inGame(),
             menuOpen: this.#menuOpen,
-            closing: this.#inGame() && this.#ending(),
-            ended: this.#inGame() && this.#result(),
+            closing: this.#inGame() && (this.#ending() || this.#replay.active),
+            ended: this.#inGame() && this.#result() && !this.#replay.active,
             arcade: this.#screen() === 'moving',
             loading: !this.#state,
         });
@@ -441,6 +448,7 @@ class DojangApplication {
     };
 
     #activate = (mode) => {
+        this.#replay.cancel();
         this.#local.close();
         if (mode === 'main' && this.#online.pending) this.#online.leave();
         const online = this.#online.active;
@@ -547,7 +555,15 @@ class DojangApplication {
             this.#hud.action('');
             this.#element('cue').hidden = this.#element('aim').hidden = true;
         }
-        if (match.phase === 'result' && previousPhase !== 'result') this.#sound.score('result');
+        if (match.phase === 'result' && previousPhase !== 'result') {
+            this.#sound.score('result');
+            if (match.replay) {
+                // Keep the transient pose buffer out of live state, even if no final pose arrives.
+                const { replay, ...result } = match;
+                this.#state.match = result;
+                if (this.#stage === undefined) this.#replay.begin(replay);
+            }
+        }
         if (this.#stage !== undefined && match.phase === 'result' && previousPhase !== 'result') {
             this.#sound.stop();
             this.#tour.result(this.#stage, match.winner, () => this.#feel.finish(match, this.#stage));
@@ -555,7 +571,7 @@ class DojangApplication {
         if (this.#online.active && match.phase === 'result' && previousPhase !== 'result')
             this.#hud.rematch(this.#online);
         this.#hud.match(match, previousPhase);
-        if (this.#stage === undefined) this.#feel.finish(match);
+        if (this.#stage === undefined && !this.#replay.active) this.#feel.finish(match);
         if (match.phase !== previousPhase) {
             this.#updateModal();
         }
@@ -693,6 +709,7 @@ class DojangApplication {
     #loop = (now) => {
         requestAnimationFrame(this.#loop);
         if (!this.#pacer.accept(now)) return;
+        if (this.#replay.active) return this.#replay.present(now);
         // Cooperative fallback only: do not start another expensive draw
         // ahead of a fresh edge on the same Main-thread host. At most one
         // frame is skipped per submitted edge, even if its ACK is delayed.

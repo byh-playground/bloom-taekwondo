@@ -15,9 +15,17 @@ export class DuelPerspective {
         return side === 'player' ? 'opponent' : side === 'opponent' ? 'player' : side;
     }
     static #match(match) {
-        const { ring } = match;
+        const { ring, replay } = match;
         return {
             ...match,
+            ...(replay && {
+                replay: {
+                    ...replay,
+                    attacker: this.#swap(replay.attacker),
+                    impact: this.#point(replay.impact),
+                    frames: replay.frames.map((f) => this.view(f, true)),
+                },
+            }),
             playerHealth: match.opponentHealth,
             opponentHealth: match.playerHealth,
             winner: this.#swap(match.winner),

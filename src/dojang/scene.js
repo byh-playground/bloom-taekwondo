@@ -1,4 +1,5 @@
 import { ChaseView } from './chase-view.js';
+import { ReplayCamera } from './replay-camera.js';
 import { RingScene } from './ring-scene.js';
 import { BoardScene } from './board-scene.js';
 import { FighterEyes } from './eyes.js';
@@ -339,6 +340,7 @@ export class DojangScene {
     #aspect = 1;
     #cameraHeight = 0;
     #backWall;
+    #replay;
     constructor(canvas, { film = false } = {}) {
         const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
         canvas.dataset.renderer = context ? 'webgl2' : 'canvas';
@@ -635,13 +637,29 @@ export class DojangScene {
         this.#renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
         this.#renderer.setSize(innerWidth, innerHeight, false);
     }
-    paint(f, cues, offset) {
+    paintReplay(f, clip, cut) {
+        if (this.#replay?.clip !== clip) {
+            this.#replay = { clip, camera: new ReplayCamera(clip) };
+        }
+        if (this.#replay.cut !== cut) {
+            this.resetImpact();
+            this.#replay.cut = cut;
+        }
+        this.paint(f, null, null, this.#replay);
+    }
+    endReplay() {
+        this.#replay = undefined;
+        this.resetImpact();
+    }
+    paint(f, cues, offset, replay) {
         const [X, Y, Z] = f.root;
         const opponent = f.match && f.opponent;
         this.#cameraOffset.set(0, 3.3, 10);
         this.#ring.select(f.match?.ring);
         if (!f.boards?.moving) this.#chase.reset();
-        if (f.boards) {
+        if (replay) {
+            this.#frame(replay.camera.frame(f.clock, replay.cut, this.#aspect, this.#focus, this.#cameraOffset));
+        } else if (f.boards) {
             // A three-quarter view separates the aim face and the stack. Follow
             // both the athlete and the rack when the player backs up or circles.
             const b = f.boards;
@@ -669,7 +687,7 @@ export class DojangScene {
         const red = f.redSeat ? f : opponent;
         // The original court is open on three sides. Cut away the rear
         // pillars and roof when looking into the court from behind them.
-        const showWall = !f.match?.ring && (!f.boards?.moving || this.#cameraOffset.z > 0);
+        const showWall = !f.match?.ring && (!(f.boards?.moving || replay) || this.#cameraOffset.z > 0);
         if (this.#backWall[0].visible !== showWall) for (const part of this.#backWall) part.visible = showWall;
         this.#camera.position.copy(this.#focus).add(this.#cameraOffset);
         this.#camera.lookAt(this.#focus);

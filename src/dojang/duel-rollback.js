@@ -1,5 +1,6 @@
 import { createSession, profiles } from '../../sdk/rollback.js';
 import { Dojang } from './simulation.js';
+import { ReplayHistory } from './replay-history.js';
 import { AttackBuffer, ATTACK_BUFFER_SECONDS } from './combat.js';
 export class DuelInput {
     static movement(x = 0, z = 0) {
@@ -57,15 +58,19 @@ export class DuelInput {
 }
 export class PhysicalDuelAdapter {
     #game;
+    #history = new ReplayHistory();
     frame;
     constructor(mode = 'sparring') {
-        this.#game = new Dojang({ mode: 'online', onlineMode: mode });
+        this.#game = new Dojang({ mode: 'online', onlineMode: mode, history: this.#history });
         this.frame = this.#game.snapshot();
     }
     resultTick = null;
     #rows = new Map();
     confirmedView(tick) {
         return this.#rows.get(tick) ?? null;
+    }
+    takeReplay(match) {
+        return this.#history.take(match);
     }
     saveInto(out) {
         out.write(this.#game.checkpoint());

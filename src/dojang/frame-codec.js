@@ -2,6 +2,14 @@
 export class DojangFrameCodec {
     static parts = 15;
     static bytes = 8 + 2 * (6 + 7 * this.parts) * 8;
+    // The reliable lane delivers a terminal clip once. A later pose can
+    // still need the same confirmed score but must never replay the clip.
+    static scoreOnly(event) {
+        if (!event.stable.match?.replay) return event;
+        const match = { ...event.stable.match };
+        delete match.replay;
+        return { ...event, stable: { ...event.stable, match } };
+    }
     static metadata(frame) {
         const metadata = { ...frame };
         delete metadata.root;
