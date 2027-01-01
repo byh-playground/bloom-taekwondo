@@ -143,12 +143,11 @@ export class SwordLab {
             const walking = !i && move.lengthSq() > 0;
             if (!this.anchors[i] || walking || p.recovering) this.anchors[i] = p.root.clone();
             const correction = this.anchors[i].clone().sub(p.root).multiplyScalar(8).clampLength(0, 0.48);
-            const cmd = p.groundCommand({
+            const cmd = p.motionCommand({
                 move: walking ? move.clone().clampLength(0, 1).multiplyScalar(TUNING.walkSpeed) : correction,
             });
             for (const k of ['x', 'z']) if (Math.abs(p.root[k]) > 2.5 && cmd.move[k] * p.root[k] > 0) cmd.move[k] = 0;
-            const stance = p.setStance(cmd.move, foe);
-            return p.prepare({ ...cmd, support: stance.support, face: foe.root });
+            return p.prepare({ ...cmd, face: foe.root });
         });
         this.world.step();
         this.actors.forEach((p, i) => p.finish(states[i]));

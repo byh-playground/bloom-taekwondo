@@ -67,7 +67,16 @@ const ARM = { right: 9, left: 12 };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
+function normalImpulse(world, a, b) {
+    let total = 0;
+    world.contactPair(a, b, (manifold) => {
+        for (let i = 0; i < manifold.numContacts(); i++) total += manifold.contactImpulse(i);
+    });
+    return total;
+}
+
 export class JudoAthlete {
+    #world;
     #floor;
     #rig;
     #bodies;
@@ -106,10 +115,11 @@ export class JudoAthlete {
     #wasDown = false;
     falls = 0;
     // Grip anchor targets in world space, set by the match each tick.
-    gripTargets = null;
+    gripTargets = {};
     reachWeight = 0;
 
     constructor({ world, floor, startX, facing = 0, groups }) {
+        this.#world = world;
         this.#floor = floor;
         this.#root = new Vector3(startX, 0, 0);
         this.#yaw = facing;
@@ -510,6 +520,9 @@ export class JudoAthlete {
         };
     }
     finish(state) {
+        this.supportImpulse =
+            normalImpulse(this.#world, this.#bodies[5].collider(0), this.#floor) +
+            normalImpulse(this.#world, this.#bodies[8].collider(0), this.#floor);
         const center = this.#bodies[0].translation();
         this.#root.set(center.x, 0, center.z);
         if (state.passive) return;
@@ -837,13 +850,6 @@ export class JudoMatch {
         }
         this.gripped = this.#links.some((link) => link.joint);
     }
-    #impulse(a, b) {
-        let total = 0;
-        this.#world.contactPair(a, b, (manifold) => {
-            for (let i = 0; i < manifold.numContacts(); i++) total += manifold.contactImpulse(i);
-        });
-        return total;
-    }
     #contacts(athletes, incoming) {
         this.#contactImpulse = 0;
         this.#footImpulse = 0;
@@ -853,21 +859,18 @@ export class JudoMatch {
             const c = body.collider(0);
             this.#world.contactPairsWith(c, (other) => {
                 if (other.collisionGroups() >>> 16 !== 4) return;
-                const impulse = this.#impulse(c, other);
+                const impulse = normalImpulse(this.#world, c, other);
                 this.#contactImpulse += impulse;
                 if (index === 5 || index === 8) this.#footImpulse += impulse;
             });
         }
         if (this.#links.some((link) => link.tension > 0) || this.#contactImpulse > 0) this.#lastContact = this.#time;
         for (const [seat, athlete] of athletes.entries()) {
-            athlete.supportImpulse =
-                this.#impulse(athlete.bodies[5].collider(0), this.#floor) +
-                this.#impulse(athlete.bodies[8].collider(0), this.#floor);
             const trunk = athlete.bodies[1];
-            const impulse = this.#impulse(trunk.collider(0), this.#floor);
+            const impulse = normalImpulse(this.#world, trunk.collider(0), this.#floor);
             this.#impact[seat] = impulse;
-            const head = this.#impulse(athlete.bodies[2].collider(0), this.#floor);
-            const hips = this.#impulse(athlete.bodies[0].collider(0), this.#floor);
+            const head = normalImpulse(this.#world, athlete.bodies[2].collider(0), this.#floor);
+            const hips = normalImpulse(this.#world, athlete.bodies[0].collider(0), this.#floor);
             // Once down, brief bounces belong to the same landing.
             athlete.onMat = !!(impulse || hips || head) || (athlete.onMat && !athlete.upright());
             // One landing can span several solver ticks. Accumulate only
