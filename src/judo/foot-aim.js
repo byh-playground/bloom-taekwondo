@@ -65,3 +65,79 @@ export function dragPlacement(placement, raw) {
     point.copy(placement.drag.start).add(delta);
     entry.weight = placement.drag.weight * (1 - MathUtils.smoothstep(delta.length(), 0.04, 0.26));
 }
+
+const shinIndex = { left: 7, right: 4 };
+
+// Choose once, before the feet start crossing. Use the grounded leg as
+// support when both paths are about as long.
+export function startHook(match, targetSide) {
+    const { player, opponent } = match;
+    const ankle = shin(opponent, shinIndex[targetSide], 0.12);
+    const forward = opponent.root.clone().sub(player.root).normalize();
+    const outside = new Vector3(-forward.z, 0, forward.x);
+    if (outside.dot(ankle.clone().sub(opponent.root)) < 0) outside.negate();
+    const cost = (side) => {
+        const foot = player.footPosition(side);
+        return (
+            Math.hypot(foot.x - ankle.x, foot.z - ankle.z) -
+            Math.min(foot.y, 0.2) -
+            0.4 * outside.dot(new Vector3().copy(foot).sub(player.root))
+        );
+    };
+    const side = cost('left') < cost('right') ? 'left' : 'right';
+    return {
+        side,
+        targetSide,
+        forward,
+        outside,
+        ankle,
+        start: match.time,
+        fired: false,
+        approach: match.gripped ? MathUtils.clamp((ankle.distanceTo(player.root) - 0.72) * 0.55, 0, 0.23) : 0,
+    };
+}
+
+function touchesLeg(match, side, targetSide) {
+    const sole = match.player.bodies[shinIndex[side] + 1].collider(0);
+    const shin = shinIndex[targetSide];
+    return [shin, shin + 1].some((i) => !!sole.contactCollider(match.opponent.bodies[i].collider(0), 0.005));
+}
+
+export function hookCommand(match, hook, drag) {
+    const { side, targetSide, forward, outside, ankle } = hook;
+    const contact = touchesLeg(match, side, targetSide);
+    const result = { aim: {}, entry: null, kick: null, hook: true, contact };
+    if (hook.fired) return result;
+    // Take a short diagonal step around the selected leg, never through it.
+    // Stop tracking after entry so a retreat or sidestep can escape the sweep.
+    const age = match.time - hook.start - hook.approach;
+    if (age < 0.4) ankle.copy(shin(match.opponent, shinIndex[targetSide], 0.12));
+    const offset = ankle.clone().sub(match.player.root).setY(0);
+    if (match.gripped && age < 0.4 && offset.length() > 0.35) {
+        offset.addScaledVector(outside, 0.4);
+        result.step = offset.setLength(MathUtils.clamp((offset.length() - 0.35) * 7, 0, 1.6));
+    }
+    if (age < 0) return result;
+    // Clear the near side before rotating the toes inward. A quick drag
+    // already in progress blends in as the foot curls around the ankle.
+    const close = MathUtils.smoothstep(age, 0.17, 0.34);
+    const sweep = MathUtils.smoothstep(age, 0.21, 0.36);
+    const toe = forward
+        .clone()
+        .addScaledVector(outside, -2 * close)
+        .normalize();
+    result.entry = { side, weight: 1, toe };
+    result.aim[side] = ankle
+        .clone()
+        .addScaledVector(forward, 0.22 - 0.1 * close)
+        .addScaledVector(outside, 0.19 - 0.2 * close)
+        .addScaledVector(drag, sweep)
+        .setY(0.17 - 0.07 * close + Math.min(0.22, drag.y) * sweep);
+    if (drag.y >= 0.3 && age >= 0.21) {
+        hook.fired = true;
+        result.kick = side;
+        result.aim = {};
+        result.entry = liftEntry(match, result.entry);
+    }
+    return result;
+}

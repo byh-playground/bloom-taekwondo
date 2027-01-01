@@ -122,6 +122,7 @@ export class JudoAthlete {
     #neckPose = new NeckPoseProjection();
     #root;
     #velocity = new Vector3();
+    #pull = new Vector3();
     #yaw;
     #turn = 0;
     #turnSide = 1;
@@ -249,7 +250,7 @@ export class JudoAthlete {
     }
 
     // Launch from the physical foot even if contact blocked the aimed position.
-    motionCommand({ move, turn, aim, kick, entry }) {
+    motionCommand({ move, turn, aim, kick, entry, pull, hook }) {
         const targets = {};
         const lift = { left: false, right: false };
         if (this.recovering || this.down) {
@@ -271,7 +272,8 @@ export class JudoAthlete {
                 .clone()
                 .sub(this.#root)
                 .setY(0)
-                .clampLength(0, footReach(point.y))
+                // Let the knee solver limit a low reach around an ankle.
+                .clampLength(0, Math.max(hook ? 0.79 : 0, footReach(point.y)))
                 .add(this.#root)
                 .setY(clamp(point.y, 0.065, TUNING.aimHeight));
         }
@@ -328,7 +330,7 @@ export class JudoAthlete {
                 this.#kick = null;
             }
         }
-        return { move, turn, lift, aim: targets, entry };
+        return { move, turn, lift, aim: targets, entry, pull };
     }
 
     // Movement and foot targets are world-space for both athletes.
@@ -343,6 +345,7 @@ export class JudoAthlete {
         const assist = this.#recovery.update(standing);
         if (this.#recovery.passive()) {
             this.#recovery.coast();
+            this.#pull.set(0, 0, 0);
             this.#control.left = this.#control.right = 0;
             this.#lift.left = Math.max(0, this.#lift.left - DT * 3);
             this.#lift.right = Math.max(0, this.#lift.right - DT * 3);
@@ -425,8 +428,15 @@ export class JudoAthlete {
 
         // Move the torso into the step; the stance catches up underneath.
         const shift = moveLocal.clone().multiplyScalar(0.105);
+        // Treat a drag as a reach from our own shoulders. Only the hands
+        // that still have cloth can transfer it through their spring.
+        const pulling = command.pull && (this.holds.left || this.holds.right);
+        const reach = pulling ? command.pull.clone().setY(0).clampLength(0, 1) : new Vector3();
+        this.#pull.lerp(reach, 16 * DT);
+        const drag = this.#pull.clone().applyQuaternion(local);
+        shift.addScaledVector(drag, 0.22);
         channels[3] -= shift.x + turn * 0.46 + sweep * 0.83;
-        channels[4] += swing * this.#turnSide * (0.82 - 0.6 * sweep);
+        channels[4] += swing * this.#turnSide * (0.82 - 0.6 * sweep) - drag.z * 0.3;
         const steps = [1, -1].map((sign) =>
             STRIDE([
                 sign * Math.sin(this.#gait),
@@ -544,6 +554,7 @@ export class JudoAthlete {
                 const deep = sleeve ? new Vector3(0.23, 1.28, -0.32) : new Vector3(0.51, 1.49, 0.21);
                 target.lerp(deep.applyQuaternion(rot).add(origin), depth);
             }
+            if (this.holds[side]) target.addScaledVector(this.#pull, 0.42);
             const w = this.holds[side] ? 1 : this.reachWeight;
             parts[base + 2].center.lerp(target, w);
             parts[base + 1].center.lerp(parts[base].center.clone().lerp(target, 0.55), w * 0.8);
