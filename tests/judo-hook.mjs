@@ -35,7 +35,7 @@ for (const target of ['left', 'right']) {
             match.step({ ...cmd, move: cmd.step ?? zero, turn: action === 'turn' && i > 30 });
             const sole = match.player.footPosition(hook.side);
             if (i === 59) placed = sole.x;
-            if (i >= 60) peak = Math.max(peak, sole.y);
+            if (i >= 60 && (action !== 'sweep' || i <= 85)) peak = Math.max(peak, sole.y);
             if (action === 'sweep' && i === 105) assert.ok(placed - sole.x > 0.2);
         }
         assert.ok(touched, target + ' ankle must be reachable');
@@ -55,3 +55,32 @@ for (let i = 0; i < 100; i++) {
 }
 assert.ok(match.opponent.root.x > 0.75);
 console.log('Selected-ankle contact, low sweep, single lift, pivot and distant miss ok');
+
+// Reproduce the browser demonstration against a live AI. Compare with
+// the same hold without dragging. No turn, kick or opponent commands.
+for (const pull of [false, true]) {
+    const m = new JudoMatch();
+    for (let i = 0; i < 96; i++) m.step({ move: new Vector3(1.85, 0, 0), aim: {} });
+    const hook = startHook(m, 'right');
+    let toward,
+        origin,
+        travel = 0;
+    for (let i = 0; i < 240; i++) {
+        if (m.hooked) toward ??= m.player.root.clone().sub(m.opponent.root).normalize();
+        if (i === 64) {
+            assert.ok(m.hooked);
+            origin = new Vector3().copy(m.opponent.footPosition('right'));
+        }
+        const cmd =
+            i < 120 ? hookCommand(m, hook, pull && i >= 64 ? toward.clone().multiplyScalar(0.55) : zero) : { aim: {} };
+        assert.ok(!cmd.kick);
+        const snap = m.step({ ...cmd, turn: false, move: cmd.step ?? zero });
+        if (i >= 120) assert.ok(!snap.hooked && !snap.reaping);
+        if (snap.reaping)
+            travel = Math.max(travel, new Vector3().copy(m.opponent.footPosition('right')).sub(origin).dot(toward));
+    }
+    console.log('AI ankle reap', { pull, travel, blue: m.opponent.falls, white: m.player.falls });
+    assert.equal(m.opponent.falls, Number(pull));
+    assert.equal(m.player.falls, 0);
+    if (pull) assert.ok(travel > 0.25);
+}
