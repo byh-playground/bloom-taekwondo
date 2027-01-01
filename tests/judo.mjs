@@ -2,6 +2,7 @@
 // springs, stepping, pivoting and foot aim. No scripted falls anywhere below;
 // every outcome is read back from the physics state.
 import assert from 'node:assert/strict';
+import { placementAt, updateEntry, liftEntry } from '../src/judo/foot-aim.js';
 import { RigPose } from '../src/rig.js';
 import { Vector3, Quaternion } from 'three';
 import { JudoMatch, READY, HZ, TUNING } from '../src/judo/sim.js';
@@ -297,31 +298,33 @@ for (const turn of [false, true]) {
 // Compare equal defender input, then repeat the scoring attempt with
 // the AI in control throughout. The latter lands with a smaller impact.
 for (const [kickAt, ai] of [
-    [179, false],
-    [180, false],
-    [182, false],
-    [185, false],
-    [180, true],
+    [135, false],
+    [140, false],
+    [143, false],
+    [150, false],
+    [140, true],
 ]) {
     const m = new JudoMatch();
-    let point,
+    let placement,
         maxImpact = 0,
         air = 0,
         scoreTick = null;
     let previous = [false, false, false, false];
     const releaseTicks = new Set();
     for (let i = 0; i < 386; i++) {
-        if (i === 145) {
-            const dir = m.opponent.root.clone().sub(m.player.root).normalize();
-            point = m.player.root.clone().addScaledVector(dir, 0.44);
-        }
+        // Mat coordinate sampled by the 1280x800 browser test at (688, 531).
+        if (i === 110) placement = placementAt(m, new Vector3(0.30969039114470276, 0, -0.08966909251280608), 'left');
+        const aiming = i >= 110 && i < kickAt;
+        if (aiming) updateEntry(m, placement);
         const white = {
-            move: new Vector3(i < 200 ? 1.85 : 0, 0, 0),
-            turn: i >= 160 && i < 220,
-            aim: { left: i >= 145 && i < kickAt ? point : null },
+            move: new Vector3(i < 136 ? 1.85 : 0, 0, 0),
+            turn: i >= 110 && i < 165,
+            aim: { left: aiming ? placement.point : null },
+            entry: aiming ? placement.entry : i === kickAt ? liftEntry(m, placement.entry) : null,
             kick: i === kickAt ? 'left' : null,
         };
-        const blue = !ai && i >= 275 ? { move: new Vector3(1.85, 0, 0), aim: {} } : undefined;
+        const blue =
+            !ai && i >= 190 ? { move: new Vector3(-1, 0, -1).normalize().multiplyScalar(1.85), aim: {} } : undefined;
         const snap = m.step(white, blue);
         assert.ok(snap.tensions.every(Number.isFinite));
         assert.equal(snap.gripCount, snap.grips.filter(Boolean).length);
@@ -342,15 +345,15 @@ for (const [kickAt, ai] of [
     }
     assert.ok(releaseTicks.size >= 3, 'hands let go individually under load');
     assert.equal(m.player.falls, 0);
-    if (kickAt === 179) {
+    if (kickAt === 135) {
         assert.ok(air > 0.35 && maxImpact === 0);
         assert.equal(m.opponent.falls, 1);
         assert.equal(m.snapshot().ippons, 0);
-    } else if (ai || kickAt === 182) {
+    } else if (ai || kickAt === 143) {
         assert.ok(air > 0.35 && maxImpact > 0 && maxImpact < TUNING.ipponImpulse);
         assert.equal(m.opponent.falls, 1);
         assert.equal(m.snapshot().ippons, 0);
-    } else if (kickAt === 180) {
+    } else if (kickAt === 140) {
         assert.ok(air > 0.16 && maxImpact > TUNING.ipponImpulse);
         assert.equal(m.opponent.falls, 1);
         assert.equal(m.snapshot().ippons, 1);
@@ -360,7 +363,7 @@ for (const [kickAt, ai] of [
     }
     console.log('timing, max torso impulse, score tick', kickAt, ai ? 'AI' : 'step', maxImpact.toFixed(2), scoreTick);
 }
-// Same white entry and release at tick 160. Blue can brace, draw the
+// Same white entry and release at tick 180. Blue can brace, draw the
 // jacket backwards, or catch the support foot and answer 35 ticks later.
 for (const response of ['brace', 'pull', 'hook', 'push']) {
     const m = new JudoMatch();
@@ -379,27 +382,19 @@ for (const response of ['brace', 'pull', 'hook', 'push']) {
                       ? new Vector3()
                       : new Vector3(0, 0, 1.85),
             turn: i >= 125 && i < 286,
-            aim: { right: i >= 145 && i < 160 ? point : null },
-            kick: i === 160 ? 'right' : null,
+            aim: { right: i >= 145 && i < 180 ? point : null },
+            kick: i === 180 ? 'right' : null,
         };
         const blue =
-            i < 125
+            i < (response === 'push' ? 120 : 125)
                 ? undefined
                 : {
-                      move: new Vector3(
-                          response === 'pull'
-                              ? 1.85
-                              : response === 'push' || (response === 'hook' && i >= 185)
-                                ? -1.85
-                                : 0,
-                          0,
-                          0,
-                      ),
-                      aim: { left: response === 'hook' && i < 195 ? plant : null },
-                      kick: response === 'hook' && i === 195 ? 'left' : null,
+                      move: new Vector3(response === 'pull' ? 1.85 : response === 'push' ? -1.85 : 0, 0, 0),
+                      aim: { left: response === 'hook' && i < 215 ? plant : null },
+                      kick: response === 'hook' && i === 215 ? 'left' : null,
                   };
         m.step(white, blue);
-        if (i >= 160) {
+        if (i >= 180) {
             const clearance = (f) => Math.min(f.footPosition('left').y, f.footPosition('right').y);
             whiteAir = Math.max(whiteAir, clearance(m.player));
             blueAir = Math.max(blueAir, clearance(m.opponent));
