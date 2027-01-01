@@ -3,10 +3,11 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 // Game tuning in metres and seconds. A deeper pass through a thicker
 // capsule needs more edge speed. None of the three gates can be skipped.
+export const MIN_EDGE_SPEED = 5.5;
 export function canSever({ speed, alignment, incidence, depth, radius, runup }) {
     return (
         (runup === undefined || runup >= 0.94) &&
-        speed >= 5.5 &&
+        speed >= MIN_EDGE_SPEED &&
         alignment >= 0.68 &&
         incidence >= 0.42 &&
         depth >= radius * 0.64 &&

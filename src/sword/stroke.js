@@ -1,16 +1,28 @@
+import { MIN_EDGE_SPEED } from './contact.js';
 import { Vector3 as V } from 'three';
 
 // Seconds, radians. Both attacks commit to the plane of the held pose.
 // A compact central guard gives the light cut less room to accelerate.
 export class Stroke {
+    // Outer edge of the direction marks in the player's guard plane (metres).
+    static reach = 0.78;
+    static guardSpan = 0.68;
+    static guardDepth = 0.36;
+    static outside(pose) {
+        return pose.lengthSq() > Stroke.reach ** 2;
+    }
+    static mark({ x, y }) {
+        return Math.abs(x) > Math.abs(y) ? (x < 0 ? 0 : 2) : y > 0 ? 1 : 3;
+    }
     phase = 'draw';
     ticks = 0;
     active = false;
     constructor(kind, pose, hz) {
         this.kind = kind;
+        this.outside = Stroke.outside(pose);
         this.hz = hz;
         const heavy = kind === 'heavy';
-        const extension = Math.min(1, pose.length() / 0.78);
+        const extension = Math.min(1, pose.length() / Stroke.reach);
         this.extension = extension;
         this.angle = heavy ? 1.85 : 0.56 + 0.93 * extension;
         this.draw = Math.round(hz * (heavy ? 0.31 : 0.16));
@@ -53,7 +65,11 @@ export class Stroke {
             blade.offset.copy(grip(reach, 0.38 * Math.cos(Math.PI * u)));
             // Count only travel after the actual reversal, relative to the wrist.
             this.active =
-                this.start.dot(blade.direction()) < 0.965 && this.start.dot(axis) > blade.direction().dot(axis);
+                this.outside &&
+                new V().copy(blade.body.angvel()).dot(center.clone().cross(axis).normalize()) * -a.sweep.length >=
+                    MIN_EDGE_SPEED &&
+                this.start.dot(blade.direction()) < 0.965 &&
+                this.start.dot(axis) > blade.direction().dot(axis);
             if (this.ticks >= this.swing) this.recovery(blade);
         } else {
             blade.command = this.finish;

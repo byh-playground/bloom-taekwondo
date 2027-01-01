@@ -1,3 +1,4 @@
+import { Stroke } from './stroke.js';
 import { CutView } from './cut-view.js';
 import * as T from 'three';
 import { athleteView } from '../dojang/athlete-view.js';
@@ -75,6 +76,8 @@ box(0.044, 0.28, 0.07, 0xeab96a, 0.1, 0, 0, sword);
 box(0.96, 0.047, 0.04, 0x526a83, 0.58, 0, 0, sword);
 box(0.96, 0.024, 0.045, 0xf7ffff, 0.58, 0.009, 0, sword, true);
 const rivalSword = sword.clone();
+const glow = box(0.96, 0.085, 0.08, 0x55ffed, 0.58, 0, 0, sword, true);
+Object.assign(glow.material, { transparent: true, opacity: 0.48, blending: T.AdditiveBlending, depthWrite: false });
 rivalSword.children[3].material = new T.MeshBasicMaterial({ color: 0xff954a });
 scene.add(rivalSword);
 const spar = document.querySelector('#spar');
@@ -104,7 +107,7 @@ const control = ring(0x42ffdd, 0.056),
     impact = ring(0xffec98, 0.08);
 const facing = new V(1, 0, 0);
 const vertical = new V(0, 1, 0);
-const directionNames = ['왼쪽', '상단', '오른쪽'];
+const directionNames = ['왼쪽', '상단', '오른쪽', '하단'];
 class CutTrail {
     constructor(color) {
         const geo = new T.BufferGeometry();
@@ -119,7 +122,7 @@ class CutTrail {
         scene.add(this.mesh);
     }
     update(blade, now) {
-        if (blade?.target)
+        if (blade?.target && (!blade.kind || blade.cutting))
             this.samples.push({ root: new V().copy(blade.hand).lerp(blade.tip, 0.43), tip: blade.tip, time: now });
         while (this.samples.length && (this.samples.length > 13 || now - this.samples[0].time > 108))
             this.samples.shift();
@@ -136,7 +139,7 @@ class CutTrail {
 const trails = [new CutTrail(0x66ffef), new CutTrail(0xff833b)];
 const marks = directionNames.map((_, i) => {
     const arc = new T.Mesh(
-        new T.RingGeometry(0.5, 0.535, 20, 1, Math.PI - (i * Math.PI) / 2 - 0.42, 0.84),
+        new T.RingGeometry(Stroke.reach - 0.035, Stroke.reach, 20, 1, Math.PI - (i * Math.PI) / 2 - 0.42, 0.84),
         new T.MeshBasicMaterial({ transparent: true, depthTest: false }),
     );
     arc.renderOrder = 6;
@@ -238,7 +241,7 @@ window.onkeydown = window.onkeyup = (e) => {
 };
 function project(e) {
     ray.setFromCamera({ x: (2 * e.clientX) / innerWidth - 1, y: 1 - (2 * e.clientY) / innerHeight }, camera);
-    const chest = new V().copy(state.players[1][1][0]);
+    const chest = new V().copy(state.players[0][1][0]).addScaledVector(facing, Stroke.guardDepth);
     plane.setFromNormalAndCoplanarPoint(facing, chest);
     const goal = ray.ray.intersectPlane(plane, new V());
     if (!goal) return;
@@ -337,7 +340,7 @@ function resize() {
 window.onresize = resize;
 resize();
 function stance({ x, y }) {
-    if (Math.hypot(x, y) < 0.4) return '중앙 · 짧은 베기';
+    if (!state.outside) return '방어 자세 · 표시 밖에서 베기';
     const side = x < 0 ? '왼쪽' : '오른쪽';
     if (Math.abs(y) < Math.abs(x) * 0.42) return side + ' 횡베기';
     const verticalCut = y > 0 ? '내려베기' : '올려베기';
@@ -382,18 +385,18 @@ function frame() {
     const now = performance.now();
     trails[0].update(state, now);
     trails[1].update(rival, now);
+    glow.visible = state.cutting && !state.cut;
     marks.forEach((mark, i) => {
         mark.visible = !state.cut;
         const warning = state.warning === directionNames[i] || (rival?.target && rival.lane === i - 1);
-        const selected =
-            state.lane === i - 1 &&
-            (state.warning ||
-                rival?.target ||
-                (Math.hypot(state.pose.x, state.pose.y) >= 0.4 && state.pose.y >= -Math.abs(state.pose.x) * 0.42));
-        mark.position.copy(poses[1][1][0]);
-        mark.quaternion.copy(camera.quaternion);
-        mark.material.color.set(selected ? 0x3effd5 : 0xffffff);
-        mark.material.opacity = selected ? 0.96 : 0.28;
+        const selected = state.mark === i;
+        const lit = selected && state.cutting;
+        mark.position.copy(poses[0][1][0]).addScaledVector(facing, Stroke.guardDepth);
+        // Match project() even at an oblique camera angle.
+        mark.quaternion.setFromUnitVectors(new V(0, 0, 1), facing.clone().negate());
+        mark.material.color.set(lit ? 0xeaffff : selected ? (state.outside ? 0x3effd5 : 0x9fcfff) : 0xffffff);
+        mark.material.opacity = lit ? 1 : selected ? (state.outside ? 0.88 : 0.49) : 0.28;
+        mark.material.blending = lit ? T.AdditiveBlending : T.NormalBlending;
         mark.children[0].visible = Boolean(warning);
         mark.children[0].scale.setScalar(1.16 + 0.04 * Math.sin(now * 0.021));
     });
@@ -409,6 +412,7 @@ function frame() {
     });
     guide.visible = !state.cut && !!pointer && !p;
     control.visible = !state.cut;
+    control.material.color.set(state.outside ? 0x42ffdd : 0x9fcfff);
     control.quaternion.copy(camera.quaternion);
     guide.quaternion.copy(camera.quaternion);
     impact.quaternion.copy(camera.quaternion);
@@ -466,9 +470,15 @@ function frame() {
           : rival?.target
             ? '상대 공격'
             : state.phase === 'draw'
-              ? action + ' 준비'
+              ? state.outside
+                  ? action + ' 준비'
+                  : '거리 부족 · 표시 밖에서 시작'
               : state.phase === 'swing'
-                ? action
+                ? !state.outside
+                    ? '거리 부족 · 표시 밖에서 시작'
+                    : state.cutting
+                      ? action + ' · 절단 가능'
+                      : action
                 : state.phase === 'recover' && !(remain > 0 && result)
                   ? '자세 회복'
                   : remain > 0 && result
