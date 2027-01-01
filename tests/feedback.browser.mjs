@@ -44,18 +44,20 @@ try {
     });
     await page.mouse.click(561, 291, { button: 'right' });
     await page.waitForFunction(() => window.ink > 0 && window.peak > 0, null, { polling: 25, timeout: 7500 });
-    await page.waitForTimeout(650);
+    // The initial splash clears quickly, but the last fragments can bounce
+    // for almost a second. Wait for the actual overlay to settle.
+    await page.waitForFunction(
+        () => {
+            const c = document.querySelector('#strike-fx');
+            return !c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(Boolean);
+        },
+        null,
+        { timeout: 3000, polling: 80 },
+    );
     const { bySound, lastError } = await state();
     assert.equal(bySound.bagHeavy, 1, 'One confirmed contact through both delivery paths');
     assert.equal(lastError, null);
     assert.equal(await page.innerText('#hits'), '01');
-    assert.equal(
-        await page.evaluate(() => {
-            const c = document.querySelector('#strike-fx');
-            return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(Boolean);
-        }),
-        false,
-    );
     await page.click('#game-menu');
     await page.click('#pause-home');
     await page.click('#practice-start');
@@ -114,24 +116,28 @@ try {
     await fxPage.addScriptTag({ content: bundle.outputFiles[0].text });
     const samples = await fxPage.evaluate(() => {
         const canvas = document.createElement('canvas');
+        let lowest;
         const scene = {
             width: 512,
             height: 288,
             worldToScreenInto(x, y, z, out) {
+                lowest = Math.min(lowest, y);
                 out.x = 256 + x * 90;
-                out.y = 144 - y * 90;
+                out.y = 144 - (y - 1.2) * 90;
                 return out;
             },
         };
         const fx = new window.TestFX.StrikeEffects(canvas, scene);
         const frame = { clock: 0, root: [0, 0, 0] };
-        const measure = (flags, age, reduced = false) => {
+        const measure = (flags, age, reduced = false, ring = false) => {
             fx.reset();
+            lowest = 0;
+            frame.match = ring ? { ring: { radius: 2.55 } } : undefined;
+            frame.opponent = ring ? { root: [0, 0, 0] } : undefined;
             fx.hit({
-                point: { x: 0, y: 0, z: 0 },
+                point: { x: 0, y: 1.2, z: 0 },
                 clock: 0,
                 speed: 7,
-                holdMs: 58,
                 kind: 'heavy',
                 incoming: { x: 1, y: 0, z: 0 },
                 ...flags,
@@ -147,7 +153,7 @@ try {
                     const n = i >> 2;
                     if (Math.hypot((n % 512) - 256, (n >> 9) - 144) < 12) core++;
                 }
-            return { ink, core };
+            return { ink, core, lowest };
         };
         return {
             main: measure({}, 0.016),
@@ -157,21 +163,30 @@ try {
             break: measure({ broken: true }, 0.016),
             late: measure({ broken: true }, 0.15),
             counter: measure({ counter: true }, 0.016),
-            finish: measure({ ko: true, holdMs: 92 }, 0.05),
+            finish: measure({ ko: true }, 0.05),
             ko: measure({ ko: true }, 0.2),
             reduced: measure({ ko: true }, 0.016, true),
-            clear: measure({ ko: true }, 0.6),
+            embers: measure({}, 0.56),
+            edge: measure({ point: { x: 2.5, y: 1.2, z: 0 } }, 0.56, false, true),
+            clear: measure({ ko: true }, 1),
         };
     });
     assert.ok(samples.main.ink > samples.reduced.ink && samples.reduced.ink > 0);
     assert.ok(samples.break.ink > samples.main.ink && samples.counter.ink > samples.main.ink);
     for (const [name, sample] of Object.entries(samples)) {
-        if (['late', 'ko', 'reduced', 'clear'].includes(name))
+        if (['reduced', 'clear'].includes(name))
             assert.equal(sample.core, 0, name + ' must keep the contact point clear');
-        else assert.ok(sample.core > 0, name + ' must have a brief contact flash');
-        if (name !== 'clear') assert.ok(sample.ink > 0, name + ' must show contact');
+        else if (['main', 'head', 'push', 'break', 'counter'].includes(name))
+            assert.ok(sample.core > 0, name + ' must have a brief contact flash');
+        if (name !== 'clear' && name !== 'edge') assert.ok(sample.ink > 0, name + ' must show contact');
     }
+    assert.equal(samples.embers.lowest, 0, 'fallen fragments stay on the mat');
+    assert.ok(samples.edge.lowest < -0.1, 'fragments fly past the cliff edge and below the mat');
     assert.ok(samples.secondary.ink < samples.counter.ink, 'no second focus on simultaneous hits');
+    assert.ok(
+        samples.late.core < samples.main.core && samples.embers.ink < samples.main.ink,
+        'particles disperse and cool',
+    );
     assert.ok(samples.ko.ink > 0 && samples.clear.ink === 0);
     console.log('Impact coverage and clear centre', samples);
 } finally {

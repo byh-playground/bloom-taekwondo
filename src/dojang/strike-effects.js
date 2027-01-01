@@ -2,6 +2,7 @@ import { CliffTrace } from './cliff-trace.js';
 import { BoardEffects } from './board-effects.js';
 import { KickTrace } from './kick-trace.js';
 import { ImpactArt } from './impact-art.js';
+import { ImpactParticles } from './impact-particles.js';
 
 const SPLASH_MS = { ko: 410, break: 340, counter: 300, heavy: 270, light: 215, reduced: 135 };
 
@@ -18,7 +19,7 @@ export class StrikeEffects {
     #cursor = 0;
     #dirty = false;
     #point = {};
-    #tip = {};
+    #particles = new ImpactParticles();
 
     constructor(canvas, scene) {
         this.#canvas = canvas;
@@ -26,6 +27,7 @@ export class StrikeEffects {
         this.#scene = scene;
     }
     reset() {
+        this.#particles.reset();
         this.#launchedBlue.reset();
         this.#launchedRed.reset();
         this.#blue.reset();
@@ -34,22 +36,12 @@ export class StrikeEffects {
         this.#cursor = 0;
         this.#clear();
     }
-    hit({
-        point,
-        kind,
-        speed,
-        broken,
-        ko,
-        red,
-        clock,
-        incoming,
-        counter,
-        technique,
-        head,
-        air,
-        holdMs = 0,
-        secondary = false,
-    }) {
+    hit(
+        { point, kind, speed, broken, ko, red, clock, incoming, counter, technique, id, air, secondary = false },
+        motionClock = clock,
+        away = false,
+        reduced = false,
+    ) {
         const hit = this.#hits[this.#cursor];
         this.#cursor = (this.#cursor + 1) % this.#hits.length;
         hit.x = point.x;
@@ -60,7 +52,7 @@ export class StrikeEffects {
         hit.ko = ko;
         hit.break = broken || ko;
         hit.counter = !!counter;
-        hit.head = head;
+        hit.id = id;
         hit.air = air;
         hit.push = technique === 'short' || technique === 'double' || technique === 'back';
         const lifeMs = ko
@@ -73,14 +65,13 @@ export class StrikeEffects {
                   ? SPLASH_MS.heavy
                   : SPLASH_MS.light;
         hit.life = lifeMs / 1000;
-        hit.hold = Math.min(0.9, holdMs / lifeMs);
         hit.secondary = secondary;
         hit.red = red;
         hit.dx = incoming?.x ?? (red ? -1 : 1);
         hit.dy = incoming?.y ?? 0;
         hit.dz = incoming?.z ?? 0;
         hit.power = Math.max(0, Math.min(1, (speed ?? 4) / 8));
-        hit.seed = Math.floor(clock * 120) + (red ? 13 : 0);
+        if (!reduced) this.#particles.emit(hit, motionClock, away);
     }
     #clear() {
         if (!this.#dirty) return;
@@ -103,12 +94,14 @@ export class StrikeEffects {
         let active = false;
         const ring = frame.match?.ring;
         if (reducedMotion) {
+            this.#particles.reset();
             this.#launchedBlue.reset();
             this.#launchedRed.reset();
             this.#blue.reset();
             this.#red.reset();
         } else {
             active = this.sampleKicks(frame);
+            active = this.#particles.advance(clock, ring?.radius) || active;
             if (ring) {
                 const flyingBlue = this.#launchedBlue.sample(frame, frame.opponent, clock, ring.playerFalling);
                 const flyingRed = this.#launchedRed.sample(frame.opponent, frame, clock, ring.opponentFalling);
@@ -154,7 +147,7 @@ export class StrikeEffects {
             const t = (effectClock - hit.clock) / (reducedMotion ? SPLASH_MS.reduced / 1000 : hit.life);
             if (t < 0 || t >= 1) continue;
             const p = scene.worldToScreenInto(hit.x, hit.y, hit.z, this.#point);
-            const tip = scene.worldToScreenInto(hit.x + hit.dx, hit.y + hit.dy, hit.z + hit.dz, this.#tip);
+            if (!reducedMotion && (hit.secondary || !(hit.break || hit.counter))) continue;
             const reach = Math.min(
                 scene.height * 0.27,
                 unit *
@@ -163,13 +156,13 @@ export class StrikeEffects {
             );
             ctx.save();
             ctx.translate(p.x, p.y);
-            if (!reducedMotion && !hit.secondary && (hit.break || hit.counter))
-                ImpactArt.focus(ctx, hit, t, p, scene.width, scene.height);
-            ctx.scale(reach, reach);
-            const angle = Math.atan2(tip.y - p.y, tip.x - p.x);
-            ImpactArt.paint(ctx, hit, t, angle, reducedMotion);
+            if (reducedMotion) {
+                ctx.scale(reach, reach);
+                ImpactArt.marker(ctx, hit, t);
+            } else ImpactArt.focus(ctx, hit, t, p, scene.width, scene.height);
             ctx.restore();
         }
+        if (!reducedMotion) this.#particles.paint(ctx, scene, unit);
         ctx.restore();
         this.#dirty = true;
     }

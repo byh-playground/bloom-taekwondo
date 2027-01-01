@@ -7,7 +7,11 @@ import { isDeepStrictEqual } from 'node:util';
 const suites = {
     smoke: [],
     pwa: [/^sdk\/(browser-build|pwa|loader)/, /^assets\/(icon|share)\./, /^build\.mjs$/, /\/installation\.js$/],
-    feedback: [/^assets\/.*\.mp3$/, /\/(foley|sound|impact-art|match-feel|strike-effects|kick-trace)\.js$/],
+    feedback: [
+        /^sdk\/particles\.js$/,
+        /^assets\/.*\.mp3$/,
+        /\/(foley|sound|impact-art|impact-particles|match-feel|strike-effects|kick-trace)\.js$/,
+    ],
     health: [/\/(dojang-hud|spatial-hud|match-feel|combat|recovery|simulation)\.js$/],
     expansion: [/\/(board[^/]*|cliff-[^/]+|ring-[^/]+|rack-travel|sliding-rack|chase-view)\.js$/],
     tour: [/^(assets\/tour|src\/opening)\//, /\/(tour|rivals)\.(js|css)$/],

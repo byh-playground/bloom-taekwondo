@@ -29,8 +29,17 @@
         "body_motion.py": "1301f3b63634b7645954e3ede77a9db05e7a2fd7e806dcf23c36677c62777f73",
         "motion_video.py": "581a7d3a6f7e6a465e1e3a561f193442e92b19a0abf759da9b503b755466b309",
         "motion_retarget.py": "513805771edf58abd9fc5c28ae258d688251e418aae63dd88cacef8cf9f17b56",
-        "motion_compare.py": "c4f7b796eb2a5eaa873104aa369bd404f419cfa087898d07f583f1025b5f196f"
+        "motion_compare.py": "c4f7b796eb2a5eaa873104aa369bd404f419cfa087898d07f583f1025b5f196f",
+        "particles.js": "0755706bc0fb578d16e7708ed2bae677d8aef5f7cc8001a20beb96d89445a7a3"
     },
     "trainerSource": "428d5f89ed53f5939ce249522be252027c01edb9",
-    "tag": "v0.86.1"
+    "tag": "v0.86.1",
+    "overrides": {
+        "particles.js": {
+            "version": "0.87.6",
+            "tag": "v0.87.6",
+            "source": "fd7b6f99da3c45017589530a9b21b27d687785b7",
+            "dist": "e2c168887a1ade35c26a9c6be487b1352d68646f"
+        }
+    }
 }
