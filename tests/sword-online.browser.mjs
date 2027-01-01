@@ -20,7 +20,8 @@ function signal(ws) {
             return;
         }
         assert.equal(msg.type, 'join');
-        assert.equal(msg.gameCode, 'sword');
+        assert.equal(msg.gameCode, 'taekwondo');
+        assert.equal(msg.mode, 'sword');
         joins.push(msg.mode);
         send(ws, { type: 'queued' });
         const key = JSON.stringify([msg.gameCode, msg.version, msg.mode]);
