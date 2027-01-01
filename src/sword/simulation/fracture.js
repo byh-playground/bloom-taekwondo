@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 as V, Quaternion } from 'three';
 import { SliceMesh } from './slice.js';
-import { HZ } from '../judo/sim.js';
+import { HZ } from '../../shared/physics/athlete.js';
 
 // Pelvis, spine, head, then both legs and both arms in RigPose order.
 const parents = [-1, 0, 1, 0, 3, 4, 0, 6, 7, 1, 9, 10, 1, 12, 13];
@@ -120,6 +120,13 @@ export class Fracture {
 
         let mesh = new SliceMesh(parts, part, point, normal, previous);
         if (mesh.halves.some((h) => !h.surfaces.has(-1))) mesh = new SliceMesh(parts, part, center, normal, previous);
+        this.recipe = {
+            parts,
+            part,
+            point: mesh.point,
+            normal: mesh.normal,
+            previous: previous?.snapshot().transforms[0],
+        };
         this.normal = mesh.normal;
         this.point = mesh.point;
         const pieces = mesh.pieces();

@@ -164,12 +164,15 @@ async function bundleSword(file, define = {}) {
         minify: true,
         write: false,
         target: 'es2022',
-        format: file === 'worker' ? 'iife' : 'esm',
+        format: file.endsWith('worker') ? 'iife' : 'esm',
         define,
     });
     return output.outputFiles[0].text;
 }
-const swordMain = await bundleSword('main', { WORKER_CODE: JSON.stringify(await bundleSword('worker')) });
+const swordMain = await bundleSword('main', {
+    GAME_VERSION: JSON.stringify(pkg.version),
+    WORKER_CODE: JSON.stringify(await bundleSword('session/worker')),
+});
 const swordPage = (await readFile('src/sword/index.html', 'utf8')).replace(
     '<script type="module"></script>',
     () => '<script type="module">' + swordMain.replace(/<\/script/gi, '<\\/script') + '</script>',

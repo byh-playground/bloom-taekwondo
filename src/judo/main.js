@@ -6,7 +6,7 @@ import { AudioPlayer } from '../../sdk/audio.js';
 import { JudoMatch, READY, HZ, TUNING } from './sim.js';
 import { Gestures } from './gestures.js';
 import { Lesson } from './lesson.js';
-import { athleteView } from '../dojang/athlete-view.js';
+import { athleteView } from '../shared/character/athlete-view.js';
 
 await READY;
 

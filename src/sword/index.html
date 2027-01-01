@@ -3,7 +3,7 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>BLOOM 검술 연습장</title>
+        <title>BLOOM 검술</title>
         <style>
             * {
                 box-sizing: border-box;
@@ -272,15 +272,281 @@
                     top: 17px;
                 }
             }
+            #main-menu {
+                position: fixed;
+                inset: 0;
+                display: flex;
+                flex-direction: column;
+                justify-content: space-between;
+                pointer-events: none;
+                background: linear-gradient(180deg, #0b1b35de 0%, #111f3700 30%, #111f3700 63%, #0b192fe8 100%);
+            }
+            .title-art {
+                text-align: center;
+                padding: max(22px, env(safe-area-inset-top)) 12px 0;
+                text-shadow:
+                    0 3px 12px #11213b,
+                    0 2px 3px #11213b;
+            }
+            .title-wordmark {
+                font-size: clamp(14px, 2vw, 22px);
+                letter-spacing: 0.32em;
+                color: #ffca58;
+                font-weight: 900;
+                margin-left: 0.32em;
+            }
+            .title-art h1 {
+                font-size: clamp(42px, 7vw, 86px);
+                font-weight: 950;
+                line-height: 1.09;
+                letter-spacing: -0.08em;
+                margin: 1px 0;
+            }
+            .title-english {
+                margin: 5px 0;
+                font-size: clamp(11px, 1.2vw, 16px);
+                letter-spacing: 0.25em;
+                font-weight: 800;
+            }
+            .menu-bottom {
+                display: grid;
+                gap: 10px;
+                justify-items: center;
+                padding: 0 max(18px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom))
+                    max(18px, env(safe-area-inset-left));
+            }
+
+            [hidden],
+            body:not([data-screen='play']) :is(header, footer, #status, #score, #attacks, #stick) {
+                display: none !important;
+            }
+            #main-menu {
+                color: #fff8df;
+                background: linear-gradient(#08152dce, transparent 34%, transparent 60%, #07162eef);
+            }
+            #main-menu button,
+            dialog button {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 10px;
+                background: #172d48ee;
+                color: #fff8df;
+                min-height: 45px;
+                border-radius: 13px;
+            }
+            #main-menu svg,
+            #sound svg {
+                width: 22px;
+                height: 22px;
+                stroke: currentColor;
+                stroke-width: 1.8;
+                fill: none;
+            }
+            #main-menu .primary,
+            dialog .primary {
+                background: linear-gradient(155deg, #ffe99b, #ffb532);
+                color: #331f18;
+                box-shadow: 0 3px #78411b;
+                border-color: #ffe8a2;
+                font-weight: 900;
+            }
+            #match-start {
+                min-width: min(300px, 75vw);
+                font-size: clamp(17px, 2vw, 22px);
+                min-height: 52px;
+            }
+            .menu-bottom small {
+                font-weight: bold;
+                font-size: 11px;
+            }
+            #other {
+                position: absolute;
+                right: 3%;
+                top: 49%;
+                transform: translateY(-50%);
+                background: #0c1e36ee;
+                border: 1px solid #ffffff30;
+                padding: 0 14px;
+                border-radius: 16px;
+            }
+            #main-menu #other button {
+                background: none;
+                border: none;
+                justify-content: flex-start;
+                border-radius: 0;
+                padding: 8px;
+                width: 100%;
+                font-size: 16px;
+            }
+            #main-menu #other button + button {
+                border-top: 1px solid #fff3;
+            }
+            #other svg {
+                color: #abcee8;
+            }
+            #sound {
+                position: absolute;
+                top: 12px;
+                left: 12px;
+                display: flex;
+                align-items: center;
+                border-radius: 14px;
+                background: #102138de;
+                border: 1px solid #fff3;
+                padding-right: 14px;
+                pointer-events: auto;
+            }
+            #sound input {
+                width: 94px;
+                accent-color: #ffcb58;
+            }
+            #main-menu #mute {
+                background: none;
+                border: 0;
+                color: #ffcc60;
+                padding: 9px 13px;
+            }
+            button:focus-visible {
+                outline: 3px solid ivory;
+                outline-offset: 3px;
+            }
+            dialog {
+                background: linear-gradient(155deg, #1f3954, #0b192e);
+                color: ivory;
+                border: 1px solid #fff4;
+                border-radius: 21px;
+                box-shadow: 0 20px 80px #020b20a8;
+                width: min(385px, 94vw);
+                max-height: 94dvh;
+                padding: 24px;
+                touch-action: pan-y;
+                overscroll-behavior: contain;
+            }
+            dialog::backdrop {
+                background: #030c18a8;
+            }
+            dialog h2 {
+                margin: 0 0 16px;
+                text-align: center;
+            }
+            dialog p {
+                line-height: 1.65;
+                word-break: keep-all;
+            }
+            dialog button,
+            dialog input {
+                width: 100%;
+                margin-top: 9px;
+            }
+            dialog input {
+                accent-color: #ffca58;
+                user-select: text;
+                padding: 10px;
+            }
+            #watching {
+                position: fixed;
+                bottom: 6%;
+                left: 50%;
+                transform: translateX(-50%);
+                white-space: nowrap;
+            }
+            #watching button {
+                margin: 4px;
+            }
+            #tip {
+                position: absolute;
+                top: 18%;
+                left: 50%;
+                transform: translateX(-50%);
+                background: #12263dea;
+                text-align: center;
+                line-height: 1.7;
+                border-radius: 12px;
+                padding: 8px 15px;
+                white-space: nowrap;
+                pointer-events: none;
+            }
+            @media (max-width: 690px) and (orientation: portrait) {
+                #other {
+                    top: auto;
+                    bottom: 110px;
+                    transform: translateX(50%);
+                    right: 50%;
+                    display: flex;
+                    width: min(94vw, 370px);
+                    padding: 0;
+                }
+                #main-menu #other button {
+                    font-size: 14px;
+                    flex-direction: column;
+                    gap: 4px;
+                    padding: 10px 0;
+                }
+                #main-menu #other button + button {
+                    border-top: none;
+                    border-left: 1px solid #fff2;
+                }
+                #sound input {
+                    display: none;
+                }
+                #sound {
+                    padding: 0;
+                }
+                .title-art {
+                    padding-top: 9vh;
+                }
+            }
+            @media (max-height: 490px) {
+                .title-art {
+                    padding-top: 6px;
+                }
+                .title-art h1 {
+                    font-size: 36px;
+                }
+                .title-english {
+                    display: none;
+                }
+                .menu-bottom {
+                    gap: 6px;
+                    padding-bottom: 4px;
+                }
+                #match-start {
+                    min-height: 42px;
+                    padding: 9px;
+                }
+                #main-menu #other button {
+                    font-size: 13px;
+                    gap: 6px;
+                    padding: 6px;
+                }
+                #other {
+                    right: 1%;
+                    padding: 0 7px;
+                }
+                dialog {
+                    padding: 14px 20px;
+                }
+                dialog h2 {
+                    margin-bottom: 6px;
+                }
+                dialog p {
+                    margin: 7px 0;
+                }
+                #tip {
+                    font-size: 12px;
+                    top: 14%;
+                    padding: 3px 9px;
+                }
+            }
         </style>
     </head>
-    <body>
+    <body data-screen="home">
         <canvas id="view"></canvas>
         <header>
-            <strong>BLOOM<span>검술 연습장</span></strong>
+            <strong>BLOOM<span>검술</span></strong>
             <div id="tools">
-                <button id="spar" aria-pressed="true">대련</button
-                ><button id="reset" aria-label="다시 배치" title="다시 배치 (R)">↺</button>
+                <button id="menu" aria-label="메뉴">☰</button>
             </div>
         </header>
         <div id="score"><b>나　0</b>　·　<span>0　상대</span></div>
@@ -292,6 +558,54 @@
             ><span>안쪽 막기　<b>바깥 베기</b>　<b style="color: #ffab77">주황</b>상대 공격</span
             ><span><b>좌클릭</b>베기　<b>우클릭</b>강베기</span><span><b>WASD</b>이동</span>
         </footer>
+
+        <div id="tip" hidden>표시 안에서 <b>막기</b> · 밖에서 <b>베기</b></div>
+        <main id="main-menu">
+            <div id="sound">
+                <button id="mute" aria-label="음소거">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M3 9h4l5-5v16l-5-5H3Z" fill="currentColor" />
+                        <path d="M16 8q4 4 0 8m3-11q7 7 0 14" />
+                    </svg></button
+                ><input id="volume" type="range" aria-label="효과음 크기" value="75" />
+            </div>
+            <div class="title-art">
+                <div class="title-wordmark">BLOOM</div>
+                <h1>검술</h1>
+                <p class="title-english">SWORD</p>
+            </div>
+            <div id="other">
+                <button id="online">
+                    <svg viewBox="0 0 28 28">
+                        <circle cx="14" cy="14" r="11" />
+                        <ellipse cx="14" cy="14" rx="5" ry="11" />
+                        <path d="M3 14h22" /></svg
+                    >온라인 1대1
+                </button>
+                <button id="practice">
+                    <svg viewBox="0 0 28 28">
+                        <circle cx="14" cy="14" r="10" />
+                        <circle cx="14" cy="14" r="5" />
+                        <path d="M14 1v6m0 14v6M1 14h6m14 0h6" /></svg
+                    >자유 연습
+                </button>
+                <button id="guide-open">
+                    <svg viewBox="0 0 28 28"><path d="M14 7Q8 3 2 6v16q6-3 12 1 6-4 12-1V6q-6-3-12 1v16" /></svg>조작법
+                </button>
+            </div>
+            <div class="menu-bottom">
+                <button id="match-start" class="primary" disabled>
+                    <svg viewBox="0 0 40 40">
+                        <path fill="currentColor" d="M2 10h12l-3 6H1zm2 10h7l-3 6H3zM19 5l19 15-28 15z" /></svg
+                    >빠른 대련</button
+                ><small id="version">도장 준비 중</small>
+            </div>
+        </main>
+        <dialog id="panel" aria-labelledby="heading">
+            <h2 id="heading"></h2>
+            <div id="content"></div>
+        </dialog>
+        <div id="watching" hidden><button id="angle">시점 변경</button><button id="finish">결과 보기</button></div>
         <script type="module"></script>
     </body>
 </html>

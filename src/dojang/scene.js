@@ -3,7 +3,7 @@ import { ReplayCamera } from './replay-camera.js';
 import { RingScene } from './ring-scene.js';
 import { BoardScene } from './board-scene.js';
 import { FighterEyes } from './eyes.js';
-import { DobokGeometry } from './dobok.js';
+import { DobokGeometry } from '../shared/character/dobok.js';
 import { CanvasMeshRenderer } from './software.js';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';

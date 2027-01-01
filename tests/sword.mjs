@@ -1,9 +1,9 @@
-import { Rival } from '../src/sword/rival.js';
-import { Stroke } from '../src/sword/stroke.js';
+import { Rival } from '../src/sword/ai/rival.js';
+import { Stroke } from '../src/sword/simulation/stroke.js';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
-import { SwordLab, READY, HZ, GUARD, LENGTH } from '../src/sword/sim.js';
-import { EdgeSweep } from '../src/sword/contact.js';
+import { SwordLab, READY, HZ, GUARD, LENGTH } from '../src/sword/simulation/world.js';
+import { EdgeSweep } from '../src/sword/simulation/contact.js';
 await READY;
 function pass(speed, depth, flat = false, follow = false) {
     const center = new Vector3(0.5, 0, 0);

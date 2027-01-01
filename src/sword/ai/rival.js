@@ -1,4 +1,4 @@
-import { Stroke } from './stroke.js';
+import { Stroke } from '../simulation/stroke.js';
 
 export class Rival {
     plan = null;

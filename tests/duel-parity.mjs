@@ -14,19 +14,29 @@ try {
         'rig',
         'taekwondo',
         'dojang/combat',
-        'dojang/recovery',
+        execFileSync('git', ['show', sha + ':src/dojang/simulation.js'], { encoding: 'utf8' }).includes(
+            '../shared/physics/recovery',
+        )
+            ? 'shared/physics/recovery'
+            : 'dojang/recovery',
         'dojang/advanced-motion',
         'dojang/simulation',
     ]) {
         const source = execFileSync('git', ['show', sha + ':src/' + name + '.js'], { encoding: 'utf8' });
         const segments = name.split('/');
-        const path = 'src/' + (segments.length > 1 ? segments[0] + '/' : '') + '.comparison-' + segments.at(-1) + '.js';
+        const path =
+            'src/' +
+            (segments.length > 1 ? segments.slice(0, -1).join('/') + '/' : '') +
+            '.comparison-' +
+            segments.at(-1) +
+            '.js';
         files.push(path);
         await writeFile(
             path,
             source
                 .replaceAll("'./combat.js'", "'./.comparison-combat.js'")
                 .replaceAll("'./advanced-motion.js'", "'./.comparison-advanced-motion.js'")
+                .replaceAll("'../shared/physics/recovery.js'", "'../shared/physics/.comparison-recovery.js'")
                 .replaceAll("'./recovery.js'", "'./.comparison-recovery.js'")
                 .replaceAll("'../rig.js'", "'../.comparison-rig.js'")
                 .replaceAll("'../taekwondo.js'", "'../.comparison-taekwondo.js'")
