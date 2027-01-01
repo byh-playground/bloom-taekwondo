@@ -312,7 +312,14 @@ export class JudoAthlete {
         this.#root.z = hip.z;
         this.#root.y = 0;
 
-        const assist = this.#recovery.update();
+        // A judoka can stand with flexed knees below the dojang's upright
+        // height. Use the same support contacts that authorize locomotion.
+        const standing =
+            this.recovering &&
+            command.support.count > 0 &&
+            hip.y > 0.75 &&
+            this.#bodies[1].translation().y - hip.y > 0.15;
+        const assist = this.#recovery.update(standing);
         if (this.#recovery.passive()) {
             this.#recovery.coast();
             this.#control.left = this.#control.right = 0;
@@ -737,7 +744,7 @@ export class JudoAthlete {
             this.falls++;
             if (!this.#recovery.mode) this.#recovery.impact(false);
         }
-        if (!down && hip.y > 0.8) this.#wasDown = false;
+        if (!this.recovering && !down) this.#wasDown = false;
     }
 
     snapshot() {
@@ -1069,7 +1076,12 @@ export class JudoMatch {
         this.#gripCooldown = Math.max(0, this.#gripCooldown - DT);
         const dist = this.#player.root.distanceTo(this.#opponent.root);
         const throwing = this.#player.throwing || this.#opponent.throwing;
-        const bothUp = this.#player.upright() && this.#opponent.upright();
+        // Reaching and grabbing during rise can pin a half-standing athlete.
+        const bothUp =
+            !this.#player.recovering &&
+            !this.#opponent.recovering &&
+            this.#player.upright() &&
+            this.#opponent.upright();
 
         // Hands reach as the athletes close in; the grip engages by itself.
         const reach = this.gripped && throwing ? 1 : bothUp ? clamp((1.45 - dist) / 0.45, 0, 1) : 0;

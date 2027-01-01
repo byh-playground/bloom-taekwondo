@@ -62,7 +62,9 @@ export class Recovery {
             Math.min(this.#bodies[5].translation().y, this.#bodies[8].translation().y),
         ];
     }
-    update() {
+    // A sport with a lower stance can report support and posture directly.
+    // The rise animation and settle interval still have to complete.
+    update(standing) {
         this.#age++;
         if (!this.#mode) {
             return null;
@@ -118,13 +120,17 @@ export class Recovery {
                 Recovery.#clip(HIP.y),
                 Recovery.#clip(Math.hypot(CHEST.x - HIP.x, CHEST.z - HIP.z) / 0.24),
             ]);
-            if (P >= 1 && HIP.y > 0.87) {
+            if (P >= 1 && (standing ?? HIP.y > 0.87)) {
                 this.#enter('settle');
             }
         } else if (this.#mode === 'settle') {
             const HIP = this.#bodies[0].translation(),
                 CHEST = this.#bodies[1].translation();
-            if (this.#age >= 6 && HIP.y > 0.86 && CHEST.y > 1.05 && this.#motion.distance(HIP.x, HIP.z) < 0.1) {
+            if (
+                this.#age >= 6 &&
+                (standing ?? (HIP.y > 0.86 && CHEST.y > 1.05)) &&
+                this.#motion.distance(HIP.x, HIP.z) < 0.1
+            ) {
                 this.#enter('');
             }
         }
