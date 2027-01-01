@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { DobokGeometry } from '../dojang/dobok.js';
+import { DobokGeometry } from '../shared/character/dobok.js';
 import { FilmActor } from './actor.js';
 
 const VICTORY = 0.98;

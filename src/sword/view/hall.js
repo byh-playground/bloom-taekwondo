@@ -30,6 +30,16 @@ export class PracticeHall extends T.Group {
         floor.rotation.x = -Math.PI / 2;
         floor.receiveShadow = true;
         this.add(floor);
+        const perimeter = new T.Mesh(new T.PlaneGeometry(64, 64), new T.MeshBasicMaterial({ color: 0x161726 }));
+        perimeter.rotation.x = -Math.PI / 2;
+        perimeter.position.y = -0.012;
+        this.add(perimeter);
+        const backdrop = new T.Mesh(
+            new T.CylinderGeometry(13, 13, 14, 32, 1, true),
+            new T.MeshBasicMaterial({ color: 0x1a243e, side: T.BackSide }),
+        );
+        this.add(backdrop);
+
         const radius = 4.4;
         const screen = new T.Mesh(
             new T.PlaneGeometry(2 * radius * Math.tan(Math.PI / 8) + 0.005, 5),
@@ -130,6 +140,24 @@ export class PracticeHall extends T.Group {
                 );
             c.lineTo(768, 1024);
             c.fill();
+        }
+        const haze = c.createLinearGradient(0, 620, 0, 935);
+        haze.addColorStop(0, '#fe996800');
+        haze.addColorStop(1, '#ffb67359');
+        c.fillStyle = haze;
+        c.fillRect(0, 620, 768, 315);
+        c.fillStyle = '#253148';
+        for (const x of [35, 92, 132, 595, 685, 742]) {
+            const y = 650 + this.random() * 165;
+            c.fillRect(x - 4, y, 8, 935 - y);
+            for (let i = 0; i < 6; i++) {
+                const r = 14 + i * 7;
+                c.beginPath();
+                c.moveTo(x, y + i * 22 - 22);
+                c.lineTo(x + r, y + i * 22 + 18);
+                c.lineTo(x - r, y + i * 22 + 18);
+                c.fill();
+            }
         }
         c.fillStyle = '#27202b';
         c.fillRect(0, 0, 768, 382);

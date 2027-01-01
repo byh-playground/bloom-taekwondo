@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
-import { DobokGeometry } from '../src/dojang/dobok.js';
+import { DobokGeometry } from '../src/shared/character/dobok.js';
 import data from '../src/controller.json' with { type: 'json' };
 
 const cloth = new DobokGeometry();

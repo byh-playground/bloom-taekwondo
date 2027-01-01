@@ -1,5 +1,5 @@
 import { Group, Vector2, Vector3 as V, ShapeUtils, Box3 } from 'three';
-import { athleteView } from '../dojang/athlete-view.js';
+import { fighter as athleteView } from '../view/fighter.js';
 
 // Reuse the very same posed surfaces as the live athlete. This CPU-only
 // template is shared across rounds, never mounted in the rendered scene.

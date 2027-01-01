@@ -1,8 +1,10 @@
-import { PracticeHall } from './hall.js';
-import { Stroke } from './stroke.js';
-import { CutView } from './cut-view.js';
+import { Arena } from './ui/arena.js';
+import { changeVolume, impactSound, swing } from './audio/steel.js';
+import { PracticeHall } from './view/hall.js';
+import { Stroke } from './simulation/stroke.js';
+import { CutView } from './view/cut-view.js';
 import * as T from 'three';
-import { athleteView } from '../dojang/athlete-view.js';
+import { fighter as athleteView } from './view/fighter.js';
 /* global WORKER_CODE */
 const canvas = document.querySelector('canvas'),
     status = document.querySelector('#status');
@@ -12,9 +14,9 @@ const renderer = new T.WebGLRenderer({ canvas, antialias: true });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 const V = T.Vector3;
-scene.background = new T.Color(0x273858);
-scene.add(new T.HemisphereLight(0xfff6ea, 0xffdbc9, 1.7));
-const sun = new T.DirectionalLight(0xffedcf, 2.25);
+scene.background = new T.Color(0x121b30);
+scene.add(new T.HemisphereLight(0xfff6ea, 0xd6b2a2, 1.53));
+const sun = new T.DirectionalLight(0xffedcf, 2.48);
 sun.position.set(-3, 6, 3);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
@@ -47,7 +49,7 @@ const glow = box(0.96, 0.085, 0.08, 0x55ffed, 0.58, 0, 0, sword, true);
 Object.assign(glow.material, { transparent: true, opacity: 0.48, blending: T.AdditiveBlending, depthWrite: false });
 rivalSword.children[3].material = new T.MeshBasicMaterial({ color: 0xff954a });
 scene.add(rivalSword);
-const spar = document.querySelector('#spar');
+
 const score = document.querySelector('#score');
 const stick = document.querySelector('#stick');
 let movementId = null,
@@ -134,36 +136,11 @@ const sparks = Array.from({ length: 14 }, (_, i) => {
     mesh.renderOrder = 12;
     return mesh;
 });
-let audio;
-window.addEventListener('pointerdown', () => {
-    if (!window.AudioContext) return;
-    audio ??= new AudioContext();
-    if (audio.state === 'suspended') audio.resume();
-});
-function clang() {
-    if (!audio || audio.state !== 'running') return;
-    for (const [frequency, gain, life] of [
-        [310, 0.11, 0.07],
-        [1130, 0.055, 0.18],
-        [2410, 0.038, 0.28],
-        [3960, 0.03, 0.22],
-        [5280, 0.016, 0.11],
-    ]) {
-        const oscillator = audio.createOscillator(),
-            level = audio.createGain(),
-            t = audio.currentTime;
-        oscillator.type = 'triangle';
-        oscillator.frequency.value = frequency;
-        level.gain.setValueAtTime(gain, t);
-        level.gain.exponentialRampToValueAtTime(0.0001, t + life);
-        oscillator.connect(level).connect(audio.destination);
-        oscillator.start(t);
-        oscillator.stop(t + life);
-    }
-}
 const worker = new Worker(URL.createObjectURL(new Blob([WORKER_CODE], { type: 'text/javascript' })));
-worker.onerror = () => (status.textContent = '연습장을 불러오지 못했어요. 새로고침해 주세요.');
-const send = (type, value) => worker.postMessage({ type, value });
+worker.onerror = () =>
+    (document.querySelector('#version').textContent = status.textContent =
+        '도장을 불러오지 못했어요. 새로고침해 주세요.');
+const send = (type, value) => arena.input(type, value);
 const keys = new Set(),
     ray = new T.Raycaster(),
     plane = new T.Plane(new V(0, 0, 1), 0);
@@ -179,21 +156,7 @@ function stop() {
     pointer = null;
     clearStick();
 }
-function reset() {
-    stop();
-    send('reset');
-    lastId = 0;
-    flash = 0;
-}
-document.querySelector('#reset').onclick = reset;
-spar.onclick = () => {
-    const enabled = spar.getAttribute('aria-pressed') !== 'true';
-    spar.setAttribute('aria-pressed', enabled);
-    spar.textContent = enabled ? '대련' : '연습';
-    stop();
-    lastId = flash = 0;
-    send('spar', enabled);
-};
+const arena = new Arena(worker, present, stop, changeVolume);
 window.onblur = stop;
 document.onvisibilitychange = () => {
     if (document.hidden) stop();
@@ -202,7 +165,13 @@ document.onvisibilitychange = () => {
 window.onkeydown = window.onkeyup = (e) => {
     if (e.repeat) return;
     const down = e.type === 'keydown';
-    if (down && e.code === 'KeyR') reset();
+    if (down && e.code === 'Escape' && arena.playing) {
+        e.preventDefault();
+        arena.menu();
+        return;
+    }
+    if (!arena.playing) return;
+    if (down && e.code === 'KeyR' && !arena.online) return arena.start(arena.mode);
     if (down) keys.add(e.code);
     else keys.delete(e.code);
     send('move', new V(keys.has('KeyD') - keys.has('KeyA'), 0, keys.has('KeyS') - keys.has('KeyW')));
@@ -226,6 +195,7 @@ function hover(e) {
     pointer = { clientX: e.clientX, clientY: e.clientY };
     const p = project(e);
     if (p) input('hover', p);
+    return p;
 }
 canvas.oncontextmenu = (e) => e.preventDefault();
 
@@ -256,8 +226,10 @@ stick.onpointerup =
             if (e.pointerId === movementId) clearStick();
         };
 canvas.onpointerdown = (e) => {
-    if (!state || state.cut || gesture !== null) return;
+    if (!arena.playing || !state || state.cut || gesture !== null) return;
     if (e.pointerType === 'mouse') {
+        const sample = hover(e);
+        if (!sample || !Stroke.outside(sample)) return;
         if (e.button === 0 || e.button === 2) input(e.button === 2 ? 'heavy' : 'light');
         return;
     }
@@ -266,7 +238,7 @@ canvas.onpointerdown = (e) => {
     hover(e);
 };
 canvas.onpointermove = (e) => {
-    if (!state || state.cut) return;
+    if (!arena.playing || !state || state.cut) return;
     if (e.pointerType === 'mouse' || gesture === e.pointerId) hover(e);
 };
 canvas.onpointerleave = () => {
@@ -290,19 +262,31 @@ for (const kind of ['light', 'heavy']) {
     };
     button.oncontextmenu = (e) => e.preventDefault();
 }
-worker.onmessage = ({ data }) => {
-    data.injuries = data.wounds.map((w, i) => (data.cut?.victim === i ? data.cut : w));
+function present(data) {
+    if (data === state) return;
+    if (data.tick < (state?.tick || 0)) {
+        lastId = flash = 0;
+    }
+    if (arena.mode !== 'demo' && data.phase === 'swing' && state?.phase !== 'swing') swing(data.kind === 'heavy');
+
     data.injuries.forEach((injury, i) => {
-        if (injury?.surfaces || (!injury && state?.injuries[i])) fragments[i].begin(injury);
+        if (injury?.surfaces !== state?.injuries[i]?.surfaces) fragments[i].begin(injury);
     });
     state = data;
     if (!ready) {
         ready = true;
         frame();
     }
-};
+}
 function resize() {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia('(pointer:coarse)').matches ? 1.5 : 2));
+    const mobile = matchMedia('(pointer:coarse)').matches;
+    renderer.setPixelRatio(
+        Math.min(
+            devicePixelRatio,
+            mobile ? 1.5 : 2,
+            Math.sqrt((mobile ? 1400000 : 3500000) / (innerWidth * innerHeight)),
+        ),
+    );
     renderer.setSize(innerWidth, innerHeight, false);
 }
 window.onresize = resize;
@@ -315,6 +299,15 @@ function stance({ x, y }) {
     return Math.abs(x) < Math.abs(y) * 0.42 ? verticalCut : side + ' 대각선 ' + verticalCut;
 }
 function frame() {
+    if (arena.panel.element.open && arena.mode === 'demo') {
+        requestAnimationFrame(frame);
+        return;
+    }
+    arena.review(performance.now());
+    const demo = arena.mode === 'demo',
+        angle = arena.replay.angle;
+    const controls = !demo && !angle;
+
     const { players: poses, hand, tip, target: p, result, ratio } = state;
     players.forEach((v, i) => v.update(poses[i]));
     state.injuries.forEach((injury, i) => {
@@ -325,7 +318,7 @@ function frame() {
         b = new V().copy(poses[1][0][0]),
         mid = a.clone().lerp(b, 0.5);
     const aspect = innerWidth / innerHeight,
-        h = Math.max(3.45, (a.distanceTo(b) * 0.57 + 2.55) / aspect, 2.4 + a.distanceTo(b) * 0.58);
+        h = Math.max(demo ? 4.8 : 3.45, (a.distanceTo(b) * 0.57 + 2.55) / aspect, 2.4 + a.distanceTo(b) * 0.58);
     if (state.cut) {
         const t = state.cut.seconds;
         const focus = Math.min(1, t * 6) * Math.max(0, 1 - t / 1.55);
@@ -335,11 +328,27 @@ function frame() {
     Object.assign(camera, { top: h / 2, bottom: -h / 2, left: (-h * aspect) / 2, right: (h * aspect) / 2 });
     facing.subVectors(b, a).setY(0).normalize();
     const right = facing.clone().cross(vertical);
-    camera.position.copy(mid).addScaledVector(facing, -8.7).addScaledVector(right, 5.3).setY(5.5);
+    const orbit = demo
+        ? 1.1 + Math.sin(performance.now() / 4400) * 0.24
+        : angle
+          ? [0, 1.48, -0.87, 2.88][angle]
+          : 0.547;
+    camera.position
+        .copy(mid)
+        .addScaledVector(facing, -10.19 * Math.cos(orbit))
+        .addScaledVector(right, 10.19 * Math.sin(orbit))
+        .setY(demo ? 3.4 : angle === 2 ? 7 : 5.5);
+    if (demo) camera.position.y += 0.1;
+    if (state.cut && !angle)
+        camera.position.addScaledVector(
+            right,
+            Math.sin(state.cut.seconds * 67) * Math.max(0, 0.12 - state.cut.seconds) * 0.48,
+        );
+
     camera.lookAt(mid.x, 1.16, mid.z);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    if (pointer && !state.cut) hover(pointer);
+    if (arena.playing && pointer && !state.cut) hover(pointer);
     sword.position.copy(hand);
     sword.quaternion.setFromUnitVectors(new V(1, 0, 0), new V().subVectors(tip, hand).normalize());
     const rival = state.opponent;
@@ -353,7 +362,7 @@ function frame() {
     trails[1].update(rival, now);
     glow.visible = state.cutting && !state.cut;
     marks.forEach((mark, i) => {
-        mark.visible = !state.cut;
+        mark.visible = controls && !state.cut;
         const warning = state.warning === directionNames[i];
         const selected = state.mark === i;
         const lit = selected && state.cutting;
@@ -377,31 +386,18 @@ function frame() {
     values.forEach((value, i) => {
         if (score.children[i].textContent !== value) score.children[i].textContent = value;
     });
-    guide.visible = !state.cut && !!pointer && !p;
-    control.visible = !state.cut;
+    guide.visible = controls && !state.cut && !!pointer && !p;
+    control.visible = controls && !state.cut;
     control.material.color.set(state.outside ? 0x42ffdd : 0x9fcfff);
     control.quaternion.copy(camera.quaternion);
     guide.quaternion.copy(camera.quaternion);
     impact.quaternion.copy(camera.quaternion);
     target.quaternion.copy(camera.quaternion);
     control.position.copy(hand).lerp(tip, ratio);
-    target.visible = !state.cut && !!p;
+    target.visible = controls && !state.cut && !!p;
     if (p) target.position.copy(p);
     if (result && result.id !== lastId) {
-        if (result.impulse) clang();
-        if (result.metrics && audio?.state === 'running') {
-            const t = audio.currentTime,
-                tone = audio.createOscillator(),
-                gain = audio.createGain();
-            tone.type = 'triangle';
-            tone.frequency.setValueAtTime(196, t);
-            tone.frequency.exponentialRampToValueAtTime(40, t + 0.12);
-            gain.gain.setValueAtTime(0.36, t);
-            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
-            tone.connect(gain).connect(audio.destination);
-            tone.start(t);
-            tone.stop(t + 0.2);
-        }
+        if (arena.mode !== 'demo') impactSound(result);
         lastId = result.id;
         flash = performance.now() + 850;
     }
@@ -441,15 +437,11 @@ function frame() {
           : rival?.target
             ? '상대 공격'
             : state.phase === 'draw'
-              ? state.outside
-                  ? action + ' 준비'
-                  : '거리 부족 · 표시 밖에서 시작'
+              ? action + ' 준비'
               : state.phase === 'swing'
-                ? !state.outside
-                    ? '거리 부족 · 표시 밖에서 시작'
-                    : state.cutting
-                      ? action + ' · 절단 가능'
-                      : action
+                ? state.cutting
+                    ? action + ' · 절단 가능'
+                    : action
                 : state.phase === 'recover' && !(remain > 0 && result)
                   ? '자세 회복'
                   : remain > 0 && result
@@ -463,7 +455,7 @@ function frame() {
               : '';
     for (const kind of ['light', 'heavy']) {
         const button = document.getElementById(kind);
-        const busy = !!(state.phase || state.stun || state.cut);
+        const busy = !state.outside || !!(state.phase || state.stun || state.cut);
         if (button.disabled !== busy) button.disabled = busy;
     }
     if (status.dataset.tone !== tone) status.dataset.tone = tone;

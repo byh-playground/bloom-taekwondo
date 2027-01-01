@@ -11,7 +11,7 @@ export class Stroke {
     static markWidth = 0.1;
     static guardDepth = 0.36;
     static outside(pose) {
-        return pose.lengthSq() > Stroke.reach ** 2;
+        return pose.x * pose.x + pose.y * pose.y > Stroke.reach ** 2;
     }
     static mark({ x, y }) {
         return Math.abs(x) > Math.abs(y) ? (x < 0 ? 0 : 2) : y > 0 ? 1 : 3;

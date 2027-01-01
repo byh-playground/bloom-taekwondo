@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 // exercise more than one boundary (e.g. a replay on both online seats).
 const suites = {
     smoke: [],
+    'sword-online': [new RegExp('^src/(sword|shared)/')],
     pwa: [/^sdk\/(browser-build|pwa|loader)/, /^assets\/(icon|share)\./, /^build\.mjs$/, /\/installation\.js$/],
     feedback: [
         /^sdk\/particles\.js$/,

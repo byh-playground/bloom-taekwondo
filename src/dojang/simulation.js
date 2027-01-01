@@ -8,7 +8,7 @@ import { RechargingPool } from '../../sdk/behavior.js';
 import { Tactics } from './tactics.js';
 import { Footwork } from './footwork.js';
 import { TECHNIQUES, STAMINA, ATTACKS, MOVE_SPEED, COMBO_WINDOW, AttackBuffer, Poise, CombatRules } from './combat.js';
-import { Recovery } from './recovery.js';
+import { Recovery } from '../shared/physics/recovery.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
 import { createLatentMatcher, createMotionNetwork, createMotionController } from '../../sdk/motion-matching.js';

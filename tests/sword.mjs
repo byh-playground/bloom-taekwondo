@@ -1,9 +1,9 @@
-import { Rival } from '../src/sword/rival.js';
-import { Stroke } from '../src/sword/stroke.js';
+import { Rival } from '../src/sword/ai/rival.js';
+import { Stroke } from '../src/sword/simulation/stroke.js';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
-import { SwordLab, READY, HZ, GUARD, LENGTH } from '../src/sword/sim.js';
-import { EdgeSweep } from '../src/sword/contact.js';
+import { SwordLab, READY, HZ, GUARD, LENGTH } from '../src/sword/simulation/world.js';
+import { EdgeSweep } from '../src/sword/simulation/contact.js';
 await READY;
 function pass(speed, depth, flat = false, follow = false) {
     const center = new Vector3(0.5, 0, 0);
@@ -336,7 +336,7 @@ console.log('Shallow contact, hand switching, counter, guard and subsequent cut 
         duel.input('light');
         for (let t = 0; t < 100; t++) duel.step();
         assert.ok(!duel.cut && !duel.wounds[1]);
-        assert.match(duel.result.label, /거리 부족/);
+        assert.equal(duel.result, null);
         duel.world.free();
     }
     for (const [cycle, side] of [-1, 1, 0].entries()) {
@@ -380,17 +380,17 @@ for (const [mark, [x, y]] of [
         assert.equal(blade.snapshot().outside, false);
         lab.input(kind);
         lab.input('hover', v);
-        let swung = false;
-        for (let t = 0; t < 160 && blade.attack; t++) {
-            lab.step();
-            const snap = blade.snapshot();
-            swung ||= snap.phase === 'swing';
-            assert.equal(snap.cutting, false);
-            assert.equal(snap.target, undefined);
-        }
-        assert.ok(swung && !lab.cut && !lab.wounds[1]);
+        assert.equal(blade.attack, null);
+        for (let t = 0; t < 10; t++) lab.step();
+        assert.equal(blade.attack, null, 'moving outside cannot release a rejected click');
+        assert.equal(lab.result, null);
         assert.deepEqual(lab.score, [0, 0]);
-        assert.match(lab.result.label, /거리 부족/);
+        lab.input('hover', v.clone().multiplyScalar(Stroke.reach));
+        lab.input(kind);
+        assert.equal(blade.attack, null, 'instant return to the guard boundary');
+        lab.input('hover', v.clone().multiplyScalar(Stroke.reach + 0.001));
+        lab.input(kind);
+        assert.equal(blade.attack.stroke.phase, 'draw');
         lab.world.free();
     }
 }
@@ -417,14 +417,18 @@ for (const kind of ['light', 'heavy'])
         for (let t = 0; t < 375; t++) {
             if (t === 42) duel.input('hover', { x: -0.68, y: 0 });
             if (extend && t === block + 2) duel.input('hover', { x: -1.24, y: 0 });
-            if (t === block + 24) duel.input(kind);
+            if (t === block + 24) {
+                duel.input(kind);
+                assert.equal(!!duel.blades[0].attack, extend);
+                if (!extend) break;
+            }
             duel.step();
             if (duel.result?.label === '막기') block ??= t;
             if (duel.result?.id === 2) break;
         }
         assert.ok(block);
         assert.deepEqual(duel.score, [Number(extend), 0]);
-        if (!extend) assert.match(duel.result.label, /거리 부족/);
+        if (!extend) assert.equal(duel.result.label, '막기');
         duel.world.free();
     }
 

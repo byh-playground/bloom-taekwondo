@@ -1,6 +1,6 @@
-import brain from '../controller.json' with { type: 'json' };
+import brain from '../../controller.json' with { type: 'json' };
 import { Vector3, Quaternion } from 'three';
-import { createMotionNetwork } from '../../sdk/motion-matching.js';
+import { createMotionNetwork } from '../../../sdk/motion-matching.js';
 const { pace: PACING, recover: DATA } = brain;
 const PACE = PACING ? createMotionNetwork(PACING, 6, 2) : undefined;
 const RISE = createMotionNetwork(DATA.stand, 3, 4);
