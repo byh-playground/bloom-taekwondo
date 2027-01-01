@@ -84,7 +84,7 @@ function normalImpulse(world, a, b) {
 function sweepLeg(parts, kick, origin, local, amount) {
     const index = LEG[kick.side];
     const hip = parts[index].anchor;
-    const aim = kick.entry?.weight ? kick.entry.through : kick.origin;
+    const aim = kick.entry?.weight && kick.entry.through ? kick.entry.through : kick.origin;
     const lateral = aim.clone().sub(origin).applyQuaternion(local).z;
     const spread = clamp(lateral - (kick.side === 'right' ? 0.1 : -0.1), -0.32, 0.32);
     const direction = (angle) => new Vector3(-Math.sin(angle), -Math.cos(angle), spread).normalize();
