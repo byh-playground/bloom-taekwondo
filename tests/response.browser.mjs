@@ -13,7 +13,8 @@ const browser = await chromium.launch({
 });
 // The application sends real input. Observe both local prediction and the first
 // subsequent animation callback. Do not substitute a local pointer highlight.
-function observe() {
+const measure = process.argv.includes('--measure');
+function observe(measure) {
     window.results = [];
     window.route = [];
     const create = RTCPeerConnection.prototype.createDataChannel;
@@ -29,7 +30,7 @@ function observe() {
                 (data.type === 'blade' && data.value.kind === 'light') ||
                 (data.command?.type === 'online-input' && data.command.command?.attack)
             ) {
-                window.pending = { start: performance.now(), prior: window.attackId };
+                window.pending = { start: measure ? performance.now() : null, prior: window.attackId };
                 window.results.push(window.pending);
             }
             if (data.channel || data.command?.channel) window.route.push('transfer');
@@ -57,15 +58,17 @@ function observe() {
                 window.attackId = self.predictedId;
                 if (
                     window.pending &&
-                    frame.net.posted >= performance.timeOrigin + window.pending.start &&
+                    (!measure || frame.net.posted >= performance.timeOrigin + window.pending.start) &&
                     self.phase &&
                     (data.local || self.predictedId !== window.pending.prior)
                 ) {
                     const row = window.pending;
+                    window.pending = null;
+                    row.received = true;
+                    if (!measure) return;
                     row.ms = performance.now() - row.start;
                     row.toWorkerPose = frame.net.posted - performance.timeOrigin - row.start;
                     row.delivery = row.ms - row.toWorkerPose;
-                    window.pending = null;
                     requestAnimationFrame(() => {
                         row.raf = performance.now() - row.start;
                     });
@@ -86,7 +89,7 @@ async function match(game, rtt) {
             page.setDefaultTimeout(60000);
             await page.setViewportSize({ width: 600, height: 340 });
             await page.addInitScript(delayNetwork, rtt);
-            await page.addInitScript(observe);
+            await page.addInitScript(observe, measure);
             if (sword)
                 await page.route(site + 'sword/', (route) =>
                     route.fulfill({ path: 'site/sword/index.html', contentType: 'text/html; charset=utf-8' }),
@@ -121,7 +124,7 @@ async function match(game, rtt) {
                 };
             });
         const initial = await both(graphics);
-        for (let i = 0; i < 20; i++) {
+        for (let i = 0; i < (measure ? 20 : 3); i++) {
             await both((p) => p.mouse.click(sword ? 560 : 423, 165));
             await pages[0].waitForTimeout(820 + (i % 4) * 17);
         }
@@ -136,6 +139,15 @@ async function match(game, rtt) {
                 route: window.route,
                 fallback: !!document.querySelector('[data-fallback=online]'),
             }));
+            assert.ok(
+                result.rows.some((row) => row.received),
+                'Each seat must start an attack',
+            );
+            routes.push(result.net.direct && result.net.simulationPackets > 0);
+            if (!measure) {
+                console.log('RENDER', game, rtt, result.role, JSON.stringify(display));
+                continue;
+            }
             const stats = (key) => {
                 const v = result.rows
                     .map((r) => r[key])
@@ -161,7 +173,6 @@ async function match(game, rtt) {
                 }),
             );
             assert.ok(stats('ms')[0] > 0);
-            routes.push(result.net.direct && result.net.simulationPackets > 0);
         }
         if (!sword) {
             const attacker = pages[rtt === 50 || rtt === 200 ? 1 : 0];

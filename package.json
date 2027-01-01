@@ -17,6 +17,7 @@
         "check:changed": "node tools/check-changed.mjs",
         "test:browser:changed": "node tests/site.mjs changed",
         "test:browser:full": "node tests/site.mjs full",
+        "bench:response": "node tests/response.browser.mjs --measure",
         "bench:footwork": "node tests/footwork.bench.mjs --measure"
     },
     "dependencies": {
