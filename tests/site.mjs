@@ -2,6 +2,11 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { VerificationPlan } from './verification-plan.mjs';
+
+const mode = process.argv[2] ?? 'smoke';
+const suites = VerificationPlan.browser(mode, mode === 'changed' ? VerificationPlan.changed() : []);
+console.log('Browser checks (' + mode + '):', suites.map(({ file, args }) => [file, ...args].join(' ')).join(', '));
 const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const file = url.pathname.replace(/^\/(?:bloom-taekwondo\/)?/, '') || 'index.html';
@@ -29,25 +34,13 @@ const server = createServer(async (req, res) => {
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 try {
-    for (const suite of [
-        'pwa.browser',
-        'feedback.browser',
-        'health.browser',
-        'expansion.browser',
-        'tour.browser',
-        'controls.browser',
-        'online-rematch.browser',
-        'online-invite.browser',
-        'canvas',
-        'host.browser',
-        'dojang.browser',
-    ]) {
-        const child = spawn(process.execPath, ['tests/' + suite + '.mjs'], {
+    for (const { file, args } of suites) {
+        const child = spawn(process.execPath, ['tests/' + file, ...args], {
             stdio: 'inherit',
             env: { ...process.env, SITE: 'http://127.0.0.1:' + server.address().port + '/' },
         });
         const [code] = await once(child, 'exit');
-        if (code !== 0) throw Error(suite + ' failed');
+        if (code !== 0) throw Error(file + ' failed');
     }
 } finally {
     server.close();

@@ -195,6 +195,13 @@ function walkOff() {
         assert.equal(red.at(-1).match.ring.loss, 'player');
         assert.equal(blue.at(-1).match.ring.loss, 'opponent');
         assert.equal(red.at(-1).match.playerHealth, 200);
+        for (const rows of critical) {
+            assert.equal(rows.at(-1).match.reason, 'ring');
+            assert.ok(
+                rows.every(({ match }) => !match.replay),
+                'walking off must not trigger a kick replay',
+            );
+        }
     } finally {
         peers.forEach((p) => p.close());
         bridges.forEach((b) => b.close());
