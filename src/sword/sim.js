@@ -18,6 +18,7 @@ class Blade {
     offset = new V(0.39, -0.08, 0);
 
     attack = null;
+    pose = new V();
     stun = 0;
     constructor(world, owner, foe, sign) {
         this.owner = owner;
@@ -25,6 +26,7 @@ class Blade {
         this.sign = sign;
         this.side = sign === 1 ? 'right' : 'left';
         this.lane = sign;
+        this.pose.x = sign;
         this.reach = 0.9;
         this.height = 0;
         this.command = this.vector(0.1, 0.95, 0.32 * sign);
@@ -93,14 +95,21 @@ class Blade {
             return;
         }
         const q = new Quaternion().setFromUnitVectors(this.direction(), this.desired());
+        const stroke = this.attack?.stroke;
+        const limit = stroke?.phase === 'swing' ? stroke.speed : this.attack ? 16 : 14;
         const speed = new V(q.x, q.y, q.z)
             .normalize()
-            .multiplyScalar(Math.min(this.attack ? 16 : 14, 2 * Math.acos(clip(q.w, -1, 1)) * 48));
+            .multiplyScalar(Math.min(limit, 2 * Math.acos(clip(q.w, -1, 1)) * 48));
         const omega = new V().copy(this.body.angvel());
         this.guardSpeed = omega.length();
         this.body.setAngvel(
             omega.add(
-                speed.sub(omega).clampLength(0, this.attack?.stroke ? 28 : this.attack ? 6 : this.cursor ? 12 : 3),
+                speed
+                    .sub(omega)
+                    .clampLength(
+                        0,
+                        stroke ? (stroke.phase === 'draw' ? 22 : 8) : this.attack ? 6 : this.cursor ? 12 : 3,
+                    ),
             ),
             true,
         );
@@ -117,7 +126,10 @@ class Blade {
             hand,
             tip: hand.clone().addScaledVector(this.direction(), LENGTH),
             ratio: this.control / LENGTH,
-            target: this.attack?.target,
+            target: this.attack?.stroke && !this.attack.stroke.active ? undefined : this.attack?.target,
+            pose: this.pose,
+            phase: this.attack?.stroke?.phase,
+            kind: this.attack?.stroke?.kind,
             lane: this.lane,
             side: this.side,
             stun: this.stun,
@@ -141,20 +153,26 @@ class Blade {
         this.reach = clip(Math.abs(side), 0.35, 1.25);
         this.height = clip(delta.y, -0.42, 0.95);
     }
-    strike(p) {
+    strike(p, kind) {
         if (this.stun || this.attack || !this.owner.upright()) return;
         const target = new V().copy(p);
         const d = target.clone().sub(this.pivot);
         const forward = this.forward,
             lateral = this.lateral;
-        const axis = this.lane ? lateral.clone().multiplyScalar(this.lane) : up.clone();
+        let axis = this.lane ? lateral.clone().multiplyScalar(this.lane) : up.clone();
         const center = forward
             .clone()
             .multiplyScalar(Math.max(0.48, d.dot(forward)))
             .addScaledVector(lateral, d.dot(lateral))
             .setY(d.y)
             .normalize();
+        const stroke = kind ? new Stroke(kind, this.pose, HZ) : null;
+        if (stroke) {
+            axis = this.vector(0, stroke.pose.y, stroke.pose.x);
+            axis.addScaledVector(center, -axis.dot(center)).normalize();
+        }
         this.attack = {
+            stroke,
             sweep: new EdgeSweep(GUARD, LENGTH, HZ),
             axis,
             center,
@@ -166,42 +184,25 @@ class Blade {
         };
     }
     input(kind, value) {
-        const a = this.attack;
         if (kind === 'cancel') {
-            if (a?.stroke) this.attack = null;
             this.cursor = null;
             return;
         }
-        if (kind === 'end') {
-            if (a?.stroke) a.stroke.released = true;
+        if (kind === 'light' || kind === 'heavy') {
+            this.strike(point(this.foe.bodies[1]), kind);
             return;
         }
-        const p = new V(value.x, value.y, 0).clampLength(0, 1.65);
-        this.cursor = p;
+        if (kind !== 'hover') return;
+        this.cursor = new V(value.x, value.y, 0).clampLength(0, 1.65);
         this.rayX = value.rayX;
         this.rayY = value.rayY;
-        if (kind === 'begin' && !a && !this.stun && this.owner.upright()) {
-            this.attack = {
-                stroke: new Stroke(p),
-                sweep: new EdgeSweep(GUARD, LENGTH, HZ),
-                center: this.forward,
-                axis: this.lateral,
-                age: 0,
-                hit: false,
-            };
-        }
-        if (kind === 'trace') a?.stroke?.append(p);
     }
     follow() {
-        const a = this.attack,
-            stroke = a?.stroke;
-        if (stroke) {
-            a.age++;
-            if (stroke.ready) stroke.advance(HZ);
-        }
-        const { x, y } = stroke?.cursor ?? this.cursor;
+        const { x, y } = this.cursor;
+        this.pose.lerp(this.cursor, 0.24);
+        if (this.pose.lengthSq() < 0.0001) this.pose.set(0.01 * this.lane || 0.01, 0, 0);
         this.lane = y > Math.abs(x) * 1.15 ? 0 : x < 0 ? -1 : 1;
-        if (!stroke && this.defending) {
+        if (this.defending) {
             // Keep the hand behind the blade. Blend into a hanging
             // high guard or an upright side guard near the marked arcs.
             const side = clip(x / 0.68, -1, 1),
@@ -230,21 +231,14 @@ class Blade {
         this.offset.lerp(wrist, 0.39);
         const depth = clip(local.dot(this.forward) - wrist.x, 0.46, this.control);
         this.command = this.vector(depth, local.y - wrist.y, span - wrist.z).normalize();
-        if (!stroke) {
-            // Project the cursor onto the blade's reachable sphere. These
-            // slopes come from the camera ray in the fighter's local basis.
-            const ray = this.vector(-1, this.rayY ?? 0, this.rayX ?? 0).normalize();
-            const d = goal.sub(this.hand);
-            const t = -d.dot(ray);
-            const sq = this.control ** 2 - d.lengthSq() + t * t;
-            if (sq >= 0) this.command = d.addScaledVector(ray, t - Math.sqrt(sq)).normalize();
-        }
-        if (!stroke) return;
-        // Don't score the repositioning motion to the start of a swipe.
-        if (!stroke.ready && (this.direction().dot(this.command) > 0.965 || a.age >= 0.2 * HZ)) stroke.ready = true;
-        a.target = goal;
-        a.center = this.command;
-        if (stroke.tangent.lengthSq()) a.axis = this.vector(0, stroke.tangent.y, stroke.tangent.x);
+
+        // Project the cursor onto the blade's reachable sphere. These
+        // slopes come from the camera ray in the fighter's local basis.
+        const ray = this.vector(-1, this.rayY ?? 0, this.rayX ?? 0).normalize();
+        const d = goal.sub(this.hand);
+        const t = -d.dot(ray);
+        const sq = this.control ** 2 - d.lengthSq() + t * t;
+        if (sq >= 0) this.command = d.addScaledVector(ray, t - Math.sqrt(sq)).normalize();
     }
     guard() {
         // The wrist compensates for the selected point along the blade.
@@ -288,7 +282,8 @@ class Blade {
     }
     drive() {
         if (!this.stun) {
-            if (this.attack?.stroke || (!this.attack && this.cursor)) this.follow();
+            if (this.attack?.stroke) this.attack.stroke.step(this, this.attack);
+            else if (!this.attack && this.cursor) this.follow();
             else if (this.attack) this.swing(this.attack);
             else this.guard();
         }
@@ -382,7 +377,7 @@ export class SwordLab {
             if (impulse < 0.018 || !m.numSolverContacts()) return;
             const pos = m.solverContactPoint(0);
             const attacks = this.blades.filter(
-                (x) => x.attack && !x.attack.hit && (!x.attack.stroke || x.attack.stroke.moving(HZ)),
+                (x) => x.attack && !x.attack.hit && (!x.attack.stroke || x.attack.stroke.active),
             );
             if (!attacks.length || attacks.every((x) => !x.attack.stroke && x.attack.age < duration * 0.32)) return;
             this.pause = Math.round(0.086 * HZ);
@@ -406,14 +401,14 @@ export class SwordLab {
     contact(blade, i) {
         const a = blade.attack;
         if (!a) return;
-        const finished = a.stroke ? a.stroke.done(HZ) : a.age >= duration;
+        const finished = a.stroke ? a.stroke.done() : a.age >= duration;
         if (!a.hit) {
             const sever = a.sweep.sample(
                 blade,
-                a.stroke ? a.stroke.moving(HZ) : a.age >= duration * 0.35,
+                a.stroke ? a.stroke.active : a.age >= duration * 0.35,
                 this.wounds[1 - i],
             );
-            const hit = sever ?? (finished ? a.sweep.best : null);
+            const hit = sever ?? (finished || a.stroke?.phase === 'recover' ? a.sweep.best : null);
             if (hit) {
                 const { part, pos } = hit;
                 const area = part === 2 ? '머리' : part < 2 ? '몸통' : part < 9 ? '다리' : '팔';
@@ -493,9 +488,7 @@ export class SwordLab {
                 blade = this.blades[index];
             blade.drive();
             blade.motor();
-            if (blade.attack?.stroke) blade.attack.stroke.released = true;
-            if (blade.attack?.stroke ? blade.attack.stroke.done(HZ) : blade.attack?.age >= duration)
-                blade.attack = null;
+            if (blade.attack?.stroke ? blade.attack.stroke.done() : blade.attack?.age >= duration) blade.attack = null;
             const cmd = attacker.motionCommand({ move: new V() });
             const state = attacker.prepare({ ...cmd, face: blade.foe.root });
             this.world.step();

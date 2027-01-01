@@ -241,33 +241,57 @@ for (const lane of [-1, 0, 1]) {
 }
 console.log('Shallow contact, hand switching, counter, guard and subsequent cut passed.');
 
-// Drag input exercises the same physical blade as the opponent's swing.
+// Player attacks use only the held pose. A press locks one attack
+// through draw, reversal, forward travel and recovery.
 for (const mode of ['tip', 'center']) {
-    for (const [x, y, steps] of [
-        [-1, 0, 1],
-        [1, 0, 14],
-        [0, -1, 14],
-        [0, 1, 14],
-        [-0.9, 0.8, 17],
-        [-1, 0, 90],
+    for (const [x, y] of [
+        [-1, 0],
+        [1, 0],
+        [0, 1],
+        [0, -1],
+        [-0.8, 0.8],
     ]) {
+        const timings = [];
+        for (const kind of ['light', 'heavy']) {
+            const duel = new SwordLab({ sparring: false });
+            duel.mode = mode;
+            duel.input('hover', { x, y });
+            for (let t = 0; t < 90; t++) duel.step();
+            assert.equal(duel.result, null);
+            duel.input(kind);
+            const blade = duel.blades[0],
+                attack = blade.attack;
+            duel.input('hover', { x: -x, y: -y });
+            let ticks = 0,
+                firstActive = 0;
+            while (blade.attack && ticks < 160) {
+                duel.input('light');
+                assert.equal(blade.attack, attack);
+                duel.step();
+                ticks++;
+                if (attack.stroke.active) firstActive ||= ticks;
+                if (!firstActive) assert.equal(duel.result, null);
+            }
+            assert.ok(firstActive > attack.stroke.draw && ticks < 160);
+            assert.equal(blade.attack, null);
+            timings.push([firstActive, ticks]);
+            assert.deepEqual(duel.score, [1, 0]);
+            const { drive, runup } = duel.result.metrics;
+            assert.ok(-x * drive.z - y * drive.y > 0.65);
+            assert.ok(runup > 0);
+            duel.world.free();
+        }
+        assert.ok(timings[1][0] > timings[0][0] && timings[1][1] > timings[0][1]);
+    }
+    for (const x of [0, 0.08, 0.15, 0.25, 0.35]) {
         const duel = new SwordLab({ sparring: false });
         duel.mode = mode;
-        duel.input('hover', { x, y });
+        duel.input('hover', { x, y: 0 });
         for (let t = 0; t < 90; t++) duel.step();
-        assert.equal(duel.result, null);
-        duel.input('begin', { x, y });
-        for (let i = 1; i <= steps; i++) {
-            duel.input('trace', { x: x * (1 - (2 * i) / steps), y: y * (1 - (2 * i) / steps) });
-            duel.step();
-        }
-        duel.input('end');
-        for (let t = 0; t < 62; t++) duel.step();
-        assert.deepEqual(duel.score, [1, 0]);
-        const { drive } = duel.result.metrics;
-        assert.ok(-x * drive.z - y * drive.y > 0.75);
-        if (steps === 90) assert.match(duel.result.label, /스침/);
-        if (steps === 1) assert.ok(duel.cut || duel.wounds[1]);
+        duel.input('light');
+        for (let t = 0; t < 100; t++) duel.step();
+        assert.ok(!duel.cut && !duel.wounds[1]);
+        assert.match(duel.result.label, /스침|빗나감/);
         duel.world.free();
     }
     for (const [cycle, side] of [-1, 1, 0].entries()) {
@@ -282,21 +306,14 @@ for (const mode of ['tip', 'center']) {
         duel.world.free();
     }
 }
-{
-    const duel = new SwordLab({ sparring: false });
-    for (let i = 0; i < 60; i++) duel.step();
-    duel.input('begin', { x: -1, y: 0 });
-    duel.input('trace', { x: 0, y: 1 });
-    duel.input('trace', { x: 1, y: 0 });
-    const a = duel.blades[0].attack;
-    let peak = 0;
-    for (let i = 0; i < 60; i++) {
-        duel.step();
-        peak = Math.max(peak, a.stroke.cursor.y);
-    }
-    assert.ok(peak > 0.9 && a.stroke.cursor.x === 1);
-    duel.input('cancel');
-    assert.equal(duel.blades[0].attack, null);
+for (const kind of ['light', 'heavy']) {
+    const duel = new SwordLab();
+    duel.input('hover', { x: -1, y: 0 });
+    for (let t = 0; t < 90; t++) duel.step();
+    duel.input(kind);
+    for (let t = 0; t < 118; t++) duel.step();
+    assert.equal(duel.result.label, '상대 방어');
+    assert.deepEqual(duel.score, [0, 0]);
     duel.world.free();
 }
-console.log('Continuous pointer, directional drag, slow strokes, guards, curved input and cancellation passed.');
+console.log('Pose-locked clicks, windup, recovery, compact guard, blocks and heavy cuts passed.');
