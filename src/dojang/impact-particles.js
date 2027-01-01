@@ -6,9 +6,9 @@ const STEP_MS = 1000 / HZ;
 const CAPACITY = 96;
 // [cloth puffs, short pressure marks, sweat, grains]. Only the grains
 // have enough mass and lifetime to stay visible when they hit the mat.
-const BODY = [4, 3, 0, 6];
-const HEAD = [2, 2, 6, 3];
-const DRIVE = [6, 2, 0, 5];
+const BODY = [4, 5, 0, 6];
+const HEAD = [2, 4, 6, 3];
+const DRIVE = [6, 4, 0, 5];
 const DUST = 0,
     STROKE = 1,
     DROP = 2,
@@ -83,30 +83,30 @@ export class ImpactParticles {
                 p.restitution = 0;
                 p.friction = 0.42;
                 if (kind === DUST) {
-                    velocity = speed * 4;
+                    velocity = speed * 5.1;
                     p.drag = 7;
                     p.gravity = 0.6;
-                    p.life = 21 + this.#random() * 13;
-                    p.size = 0.09 + this.#random() * 0.09;
+                    p.life = 27 + this.#random() * 13;
+                    p.size = 0.12 + this.#random() * 0.09;
                 } else if (kind === STROKE) {
-                    velocity = speed * 12;
+                    velocity = speed * 14;
                     p.drag = 10;
                     p.gravity = 3;
-                    p.life = 14 + this.#random() * 6;
-                    p.size = 0.038 + this.#random() * 0.029;
+                    p.life = 20 + this.#random() * 6;
+                    p.size = 0.052 + this.#random() * 0.033;
                 } else if (kind === DROP) {
                     velocity = speed * 4.2;
                     p.drag = 2.2;
                     p.gravity = 15;
                     p.life = 31 + this.#random() * 21;
-                    p.size = 0.025 + this.#random() * 0.021;
+                    p.size = 0.034 + this.#random() * 0.023;
                 } else {
                     velocity = speed * 3.6;
                     p.drag = 1.8 + this.#random();
                     p.gravity = 19 + this.#random() * 6;
                     p.restitution = 0.29 + this.#random() * 0.2;
                     p.life = 78 + this.#random() * 24;
-                    p.size = 0.018 + this.#random() * 0.023;
+                    p.size = 0.024 + this.#random() * 0.023;
                 }
                 p.life = Math.round(p.life);
                 p.vx = velocity * (along * dx + spreadX - fan * dy * side);
@@ -159,11 +159,11 @@ export class ImpactParticles {
                 // without surrounding the silhouette with a glowing outline.
                 const r = Math.max(2, Math.round(p.size * scale * (1.35 - left * 0.85)));
                 const half = Math.round(r * 0.58);
-                ctx.globalAlpha = 0.38 * left * left;
+                ctx.globalAlpha = 0.48 * left * left;
                 ctx.fillStyle = '#906a4e';
                 ctx.fillRect(x - half, y + half, half * 2, r - half + 1);
                 ctx.fillRect(x - r, y + half - 1, r * 2, 2);
-                ctx.globalAlpha = 0.68 * left * left;
+                ctx.globalAlpha = 0.76 * left * left;
                 ctx.fillStyle = p.tint < 0.45 ? '#e6cda2' : '#fff1d9';
                 ctx.fillRect(x - r, y - half, r * 2, half * 2);
                 ctx.fillRect(x - half, y - r, half * 2, r - half);
@@ -180,7 +180,7 @@ export class ImpactParticles {
                 ctx.fillRect(x, y, width, width);
             } else {
                 const drop = p.kind === DROP;
-                const trail = Math.min(p.tick / HZ, drop ? 0.018 : 0.055);
+                const trail = Math.min(p.tick / HZ, drop ? 0.023 : 0.072);
                 const tail = scene.worldToScreenInto(
                     p.x - p.vx * trail,
                     p.y - p.vy * trail,
@@ -189,11 +189,11 @@ export class ImpactParticles {
                 );
                 const dx = tail.x / cell - x,
                     dy = tail.y / cell - y;
-                const steps = Math.max(1, Math.min(26, Math.ceil(Math.hypot(dx, dy))));
-                const size = Math.max(1, Math.round(scale * p.size * (0.58 + left)));
+                const steps = Math.max(1, Math.min(34, Math.ceil(Math.hypot(dx, dy))));
+                const size = Math.max(1, Math.round(scale * p.size * (0.67 + left)));
                 ctx.globalAlpha = Math.min(1, left * 2.1);
                 const edge = drop ? '#548899' : p.accent ? '#a0572c' : p.trim;
-                const fill = drop ? '#d1edf0' : p.accent ? '#ffdb8c' : '#fff1c9';
+                const fill = drop ? '#c0ebed' : p.accent ? '#ffdb8c' : '#ffdf98';
                 for (let layer = 0; layer < 2; layer++) {
                     ctx.fillStyle = layer ? fill : edge;
                     for (let i = steps; i >= 0; i--) {

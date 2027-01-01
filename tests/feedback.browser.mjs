@@ -160,6 +160,7 @@ try {
         };
         return {
             main: measure({}, 0.016),
+            follow: measure({}, 0.1),
             head: measure({ head: true }, 0),
             sweat: measure({ head: true }, 0.18),
             body: measure({}, 0.18),
@@ -179,6 +180,7 @@ try {
     });
     assert.ok(samples.main.ink > samples.reduced.ink && samples.reduced.ink > 0);
     assert.ok(samples.main.ink < 2000, 'ordinary strike stays close to the point of contact');
+    assert.ok(samples.follow.ink > 1400 && samples.follow.ink < 4500, 'visible follow-through without a full burst');
     assert.ok(samples.sweat.drops > 0 && samples.body.drops === 0, 'only a head strike scatters droplets');
     assert.ok(samples.break.ink > samples.main.ink && samples.counter.ink > samples.main.ink);
     for (const [name, sample] of Object.entries(samples)) {
