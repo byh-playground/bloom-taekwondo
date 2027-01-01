@@ -107,7 +107,7 @@ class DojangApplication {
                 this.#invites.update(status);
                 if (status === 'pair') {
                     this.#local.close();
-                } else if (status === 'failed' || status === 'disconnected' || status === 'idle') {
+                } else if (['failed', 'disconnected', 'idle', 'retry-invite', 'cancelled-invite'].includes(status)) {
                     if (this.#screen() === 'main') {
                         this.#startPreview();
                     }
@@ -118,7 +118,7 @@ class DojangApplication {
                     this.#navigation.navigate({ screen: 'main' });
             },
             () => {
-                this.#invites.close();
+                this.#invites.entered();
                 this.#onlinePose = new PeerPoseView();
                 this.#pacer.rebase();
                 // Rematches reuse the current route, but need a fresh HUD and input cycle.
@@ -173,15 +173,15 @@ class DojangApplication {
         this.#invites = new FriendInvites(
             this.#element,
             this.#version ?? 'dev',
-            (invite) => {
+            (invite, match, signal) => {
                 if (invite.mode === 'ring') this.#scene.prepareCliff();
-                this.#online.join(invite.version, invite.mode, invite);
+                this.#online.join(invite.version, invite.mode, { match, signal, expiresAt: invite.expiresAt });
             },
             () => this.#online.leave(),
         );
         this.#bindControls();
         this.#run();
-        this.#invites.accept(entryUrl);
+        this.#invites.accept(entryUrl, true);
         // A popstate listener can already have normalized location.hash.
         // The hashchange event still carries the original invitation.
         window.addEventListener('hashchange', ({ newURL }) => {
@@ -372,7 +372,7 @@ class DojangApplication {
         };
         window.addEventListener('pagehide', (event) => {
             if (!event.persisted) {
-                this.#online.leave();
+                this.#online.leave('idle', !this.#invites.open);
                 this.#local.close();
                 this.#input.dispose();
                 this.#sound.dispose();

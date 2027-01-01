@@ -79,9 +79,13 @@ for (const mode of ['tip', 'center']) {
             const label = [mode, incoming, guard].join('/');
             if (incoming === guard) {
                 assert.equal(duel.result?.label, '막기', label);
+                assert.ok(!duel.cut);
                 assert.ok(duel.result.impulse > 0 && deflection > 0.01, label);
                 assert.deepEqual(duel.score, [0, 0]);
-            } else assert.deepEqual(duel.score, [0, 1], label);
+            } else {
+                assert.deepEqual(duel.score, [0, 1], label);
+                assert.equal(duel.cut.victim, 0);
+            }
             duel.world.free();
         }
     }
@@ -114,3 +118,47 @@ for (const mode of ['tip', 'center']) {
     }
     console.log(mode, 'directional guards, lateral cuts, parry and riposte passed');
 }
+
+// Exercise real blade contacts. The fragment planes and transforms must
+// come from that contact, including when only a sleeve is intersected.
+for (const [lane, height, area] of [
+    [-1, 0.5, '다리'],
+    [1, 1.14, '팔'],
+    [0, 1.14, '몸통'],
+    [0, 1.5, '머리'],
+]) {
+    const duel = new SwordLab({ sparring: false });
+    duel.place(pose(lane));
+    for (let i = 0; i < 220 && !duel.cut; i++) {
+        if (i === 120) duel.strike(new Vector3(0.67, height, 0));
+        duel.step();
+    }
+    const cut = duel.cut;
+    assert.equal(duel.result.label, area + ' 적중');
+    assert.equal(cut.victim, 1);
+    assert.ok(Math.abs(cut.normal.dot(cut.drive)) < 1e-5);
+    assert.ok(cut.point.distanceTo(duel.result.pos) < 0.1);
+    for (const [side, surfaces] of cut.surfaces.entries()) {
+        const cap = surfaces.find((s) => s.material === -1);
+        assert.ok(cap?.data.length >= 18);
+        for (const surface of surfaces) {
+            assert.ok(surface.data.every(Number.isFinite));
+            for (let i = 0; i < surface.ids.length; i += 3)
+                assert.ok(surface.ids[i] < cut.fragments[side].bones.length);
+        }
+    }
+    if (cut.part >= 3)
+        assert.ok(cut.fragments[1].bones.every((b) => Math.floor(b.part / 3) === Math.floor(cut.part / 3)));
+    const initial = cut.fragments.map((f) => f.bones[0].center);
+    while (!cut.finished) duel.step();
+    assert.deepEqual(duel.score, [1, 0]);
+    for (const [i, f] of cut.fragments.entries()) {
+        assert.ok(initial[i].distanceTo(f.bones[0].body.translation()) > 0.035);
+        for (const { body } of f.bones) {
+            const pos = body.translation();
+            assert.ok(new Vector3().copy(pos).length() < 8 && pos.y > -0.2);
+        }
+    }
+    duel.world.free();
+}
+console.log('Contact plane, capped surfaces, retained joints, free fall and score passed.');

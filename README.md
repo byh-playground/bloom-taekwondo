@@ -125,7 +125,7 @@ PC 자원을 쓰지 않으려면 Colab의 호스팅 런타임에서 **런타임 
 
 로컬에서 실행하려면 Python 3.12에 python -m pip install numpy==2.3.5로 의존성을 설치한다. npm run train을 실행한 후 npm run build로 새 모델을 반영한다. PYTHON 환경변수로 인터프리터를 지정할 수 있다.
 
-- [공통 학습기](https://github.com/byh-playground/bloom-gamekit/pull/429)와 [GameKit 배포본](https://github.com/byh-playground/bloom-gamekit/tree/v0.86.1)을 sdk에 고정했다. 친구 초대는 이 버전의 transport 모듈에서 제공한다. 타격 파편의 바닥 충돌은 [GameKit particles 0.87.6](https://github.com/byh-playground/bloom-gamekit/blob/v0.87.6/particles.js)의 ParticleFloor를 사용한다. sdk/lock.json의 overrides에 이 모듈의 배포 버전과 출처를 따로 기록한다. 브라우저와 Node 파일은 배포 태그에서, Python 5개 파일은 그 태그가 가리키는 소스 커밋에서 가져온다. 두 종류 모두 sdk/lock.json에 있는 SHA-256과 대조한다.
+- [공통 학습기](https://github.com/byh-playground/bloom-gamekit/pull/429)와 [GameKit 배포본](https://github.com/byh-playground/bloom-gamekit/tree/v0.86.1)을 sdk에 고정했다. 친구 초대는 [GameKit transport 0.87.7](https://github.com/byh-playground/bloom-gamekit/blob/v0.87.7/transport.js)의 InviteSession을 사용한다. 타격 파편의 바닥 충돌은 [GameKit particles 0.87.6](https://github.com/byh-playground/bloom-gamekit/blob/v0.87.6/particles.js)의 ParticleFloor를 사용한다. sdk/lock.json의 overrides에 두 모듈의 배포 버전과 출처를 따로 기록한다. 브라우저와 Node 파일은 배포 태그에서, Python 5개 파일은 그 태그가 가리키는 소스 커밋에서 가져온다. 두 종류 모두 sdk/lock.json에 있는 SHA-256과 대조한다.
 - [학습 진입점](training/all.mjs)이 기존 가중치 없이 시범·연습용 src/controller.json을 생성한다. 몸 전체의 자세 모델, 연속 목표 매칭, 보행·점프·착지, 발 고정과 전환, 피격·기상·재접근, 타격 오차 보정을 학습한다. 별도 후보 디렉터리에서 물리 검사를 통과한 모델만 교체한다.
 - [발차기 방향 학습](training/chamber.mjs)은 기본 옆차기와 연속기 8종을 연습 모드에서 120Hz로 실행한다. 몸통 표적 높이 1.18m와 1.40m에서 시험하고 기본 옆차기는 1.29m도 검사한다. 발을 뻗는 구간의 이동을 정면·45도·측면으로 투영해 목표 궤적과 비교하고 타격 높이와 정강이 기울기를 함께 평가한다. 이 세 시점은 게임 물리에서 계산한 합성 관측이다. 돌려차기·연속 돌려차기·돌개차기·뒤후리기·옆후리기는 발이 나가는 구간과 회수 구간의 타원 궤적 오차를 따로 계산한다. 돌려차기 뒤의 나래차기가 낮은 표적이나 높은 표적을 놓치는 후보는 제외한다. 선택한 무릎 방향과 발목 보정값은 같은 모델의 `chamber`에 저장한다. `node tests/kick-aim.mjs`로 실제 타격과 궤적을 확인한다.
 - [회전차기 전신 비교](docs/motion.md#실전-회전차기-전신-비교)는 원본 학습 자료 변환 절차, 세 시점 검증과 남은 차이를 설명한다.
@@ -136,7 +136,7 @@ WebGL 2를 사용할 수 없는 환경에서는 같은 3D 장면과 카메라를
 
 ## 온라인 1대1
 
-**친구와 바로 겨루려면** 온라인 1대1에서 친구 초대를 누른 뒤 기본 겨루기나 장외전을 고른다. PC에서는 복사된 링크를 친구에게 보내고 모바일에서는 공유 창을 이용한다. 친구는 링크를 열면 방 코드 입력 없이 바로 입장한다. 링크를 보낸 사람은 게임 화면으로 돌아와 기다린다. 링크는 5분간 유효하며 먼저 연결된 한 명이 참가하므로 친구에게만 공유한다.
+**친구와 바로 겨루려면** 온라인 1대1에서 친구 초대를 누른 뒤 기본 겨루기나 장외전을 고른다. PC에서는 복사된 링크를 친구에게 보내고 모바일에서는 공유 창을 이용한다. 친구는 링크를 열고, 보낸 사람은 메신저에서 게임으로 돌아오면 된다. 양쪽 게임 화면이 준비되면 방 코드 없이 시작한다. 시작 전에 다른 앱을 다녀오거나 같은 탭을 새로고침해도 남은 시간 동안 같은 방에서 기다린다. 링크는 5분간 유효하며 먼저 연결된 한 명이 참가하므로 친구에게만 공유한다.
 
 **공개 매칭**으로도 상대를 찾을 수 있다.
 
@@ -157,3 +157,5 @@ WebGL 2를 사용할 수 없는 환경에서는 같은 3D 장면과 카메라를
 - 대련 버튼을 누르면 상대가 검을 내려놓는 연습 모드로 바뀐다. 다시 누르면 대련으로 돌아간다. ↺는 현재 모드에서 다시 배치한다.
 
 `src/sword/`를 수정한 뒤 `npm run build`로 생성한 `site/sword/index.html`을 직접 열 수 있다. 양쪽 검은 손과 구면 관절로 연결한 강체다. 검끼리의 충돌은 Rapier가 풀고 공격 중 신체 타격은 실제 검날 선분과 상대 콜라이더로 검사한다.
+
+검이 신체에 적중하면 접촉점에서 검날 방향과 검의 속도로 절단면을 정한다. 팔과 다리는 맞은 팔다리에서만 자르고 몸통과 머리는 칼이 지나간 평면으로 나눈다. 잘린 조각은 남은 관절과 속도를 이어받아 떨어진다. 피격 순간에는 짧게 느려지고, 낙하 후 두 선수를 다시 배치한다. 점수와 검 제어 방식은 유지된다.

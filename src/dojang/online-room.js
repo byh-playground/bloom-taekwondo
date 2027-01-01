@@ -1,7 +1,7 @@
 import { DuelPerspective } from './duel-perspective.js';
 import { DojangFrameCodec } from './frame-codec.js';
 import { DojangInputMailbox } from './input-mailbox.js';
-import { connectInvite, connectOneToOneMatch } from '../../sdk/transport.js';
+import { connectOneToOneMatch } from '../../sdk/transport.js';
 import { bindSimulationPacketTransport } from '../../sdk/simulation-host.js';
 
 // The ordered app channel carries votes. READY echoes the other player's
@@ -43,7 +43,10 @@ const emptySeries = () => ({ player: 0, opponent: 0, draw: 0 });
 // peer arrives. Exchange readiness only once the game is in the foreground.
 function waitForFriend(room, signal) {
     return new Promise((resolve, reject) => {
-        const message = Uint8Array.of(4);
+        const ready = Uint8Array.of(4),
+            ack = Uint8Array.of(5);
+        let peerReady = false,
+            acknowledged = false;
         let timer, unsubscribe;
         function finish(error) {
             clearInterval(timer);
@@ -54,8 +57,8 @@ function waitForFriend(room, signal) {
             else resolve();
         }
         const abort = () => finish(new Error('Invitation closed'));
-        function announce() {
-            if (document.hidden) return false;
+        function send(message) {
+            if (document.hidden || signal.aborted) return false;
             try {
                 return room.app.send(message) !== false;
             } catch (error) {
@@ -63,8 +66,14 @@ function waitForFriend(room, signal) {
                 return false;
             }
         }
+        function announce() {
+            send(ready);
+        }
         unsubscribe = room.app.subscribe((bytes) => {
-            if (bytes.length === 1 && bytes[0] === 4 && announce()) finish();
+            if (bytes.length !== 1 || signal.aborted || document.hidden) return;
+            if (bytes[0] === 4) peerReady = send(ack);
+            else if (bytes[0] === 5) acknowledged = true;
+            if (peerReady && acknowledged) finish();
         });
         signal.addEventListener('abort', abort, { once: true });
         document.addEventListener('visibilitychange', announce);
@@ -100,6 +109,7 @@ export class OnlineDuel {
     #serial = 0;
     #mailbox;
     #request;
+    #joiningFriend = false;
     #timer;
     #phase = 'idle';
     constructor(status, start, receive, host, connect = connectOneToOneMatch, confirm = () => {}) {
@@ -148,14 +158,22 @@ export class OnlineDuel {
         if (!MODES.includes(mode)) throw new RangeError('Unknown online duel mode');
         this.leave();
         this.#mode = mode;
+        this.#joiningFriend = !!invite;
         const request = (this.#request = new AbortController());
+        if (invite) {
+            const suspended = () => {
+                if (this.#request === request && this.#joiningFriend) this.leave('idle', false);
+            };
+            if (invite.signal.aborted) return suspended();
+            invite.signal.addEventListener('abort', suspended, { once: true });
+        }
         this.#phase = 'search';
         this.#status('search');
         try {
             await this.#host.start();
             if (this.#request !== request) return;
             const { room, matchId } = invite
-                ? await connectInvite({ invite, signal: request.signal })
+                ? invite.match
                 : await this.#connect({
                       url: OnlineDuel.url,
                       gameCode: 'taekwondo',
@@ -187,22 +205,25 @@ export class OnlineDuel {
             await room.opened;
             if (invite && this.#room === room) {
                 this.#status('connected');
-                this.#timer = setTimeout(() => {
-                    if (this.#room === room) this.leave('failed');
-                }, 60000);
+                this.#timer = setTimeout(this.#lost, 10000);
                 await waitForFriend(room, request.signal);
+                if (this.#room !== room) return;
+                if (document.hidden || invite.signal.aborted || Date.now() >= invite.expiresAt)
+                    return this.leave('retry-invite', false);
             }
             if (this.#room === room) this.#begin(this.#prepare(0));
         } catch (error) {
             if (this.#request === request) {
+                if (this.#joiningFriend && this.#host.mode) return this.leave('retry-invite', false);
                 console.error(error);
                 this.leave('failed');
             }
         }
     }
     #lost = (error) => {
-        if (error instanceof Error) console.error(error);
         if (!this.#room) return;
+        if (this.#joiningFriend) return this.leave('retry-invite', false);
+        if (error instanceof Error) console.error(error);
         if (!['ended', 'restarting'].includes(this.#phase)) return this.leave('disconnected');
         this.#phase = 'left';
         this.#disconnect();
@@ -241,7 +262,8 @@ export class OnlineDuel {
         return true;
     }
     #message(bytes) {
-        if (bytes.length === 1 && bytes[0] === 0) return this.#lost();
+        if (bytes.length === 1 && bytes[0] === 0)
+            return this.#joiningFriend ? this.leave('cancelled-invite', false) : this.#lost();
         if (bytes.length !== 8) return;
         const mode = MODES[bytes[7]];
         if (!mode) return;
@@ -352,6 +374,7 @@ export class OnlineDuel {
     frame(frame, generation) {
         if (!this.#generation || generation !== this.#generation) return;
         if (this.#phase === 'pair' || this.#phase === 'restarting') {
+            this.#joiningFriend = false;
             this.#phase = 'active';
             clearTimeout(this.#timer);
             this.#start();
@@ -397,7 +420,7 @@ export class OnlineDuel {
         if (generation) this.#host.send({ type: 'online-close', generation });
         this.#mailbox = null;
     }
-    #disconnect() {
+    #disconnect(notify = true) {
         this.#requested = this.#offered = null;
         const room = this.#room;
         this.#room = null;
@@ -406,22 +429,23 @@ export class OnlineDuel {
         this.#closeRound();
         if (room) {
             try {
-                room.app.send(Uint8Array.of(0));
+                if (notify) room.app.send(Uint8Array.of(0));
             } catch {
                 /* channel already closed */
             }
             room.close();
         }
     }
-    leave(status = 'idle') {
+    leave(status = 'idle', notify = true) {
         const request = this.#request;
         this.#request = null;
+        this.#joiningFriend = false;
         this.#phase = 'idle';
         this.#series = emptySeries();
         this.#round = this.#vote = this.#peerVote = 0;
         this.#peerReady = false;
         this.#guest = false;
-        this.#disconnect();
+        this.#disconnect(notify);
         request?.abort();
         this.#status(status);
     }
