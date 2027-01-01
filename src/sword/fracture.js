@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Vector3 as V } from 'three';
+import { Vector3 as V, Quaternion } from 'three';
 import { SliceMesh } from './slice.js';
 import { HZ } from '../judo/sim.js';
 
@@ -75,32 +75,63 @@ class Fragment {
         return this.bones.map(({ center, body }) => [body.translation(), body.rotation(), center]);
     }
 }
+
+// Keep the retained surface attached to the live motor-driven rig.
+// Its vertices were baked in world space at contact, so apply only
+// the change in each bone's transform since that frame.
+class LivingFragment {
+    constructor(piece, actor, parts, part) {
+        this.actor = actor;
+        this.bones = piece.bones;
+        const base = part < 12 ? 9 : 12;
+        for (const bone of this.bones) {
+            const index = bone.part >= part && bone.part < base + 3 ? (part === base ? 1 : part - 1) : bone.part;
+            bone.driver = index;
+            bone.origin = new V().copy(parts[index][0]);
+            bone.inverse = new Quaternion().copy(parts[index][1]).invert();
+            bone.body = actor.bodies[index];
+        }
+    }
+    transforms() {
+        const pose = this.actor.snapshot().parts;
+        return this.bones.map(({ driver, origin, inverse }) => [
+            pose[driver][0],
+            new Quaternion().copy(pose[driver][1]).multiply(inverse),
+            origin,
+        ]);
+    }
+}
 export class Fracture {
     age = 0;
-    constructor(world, blade, part, hit, victim, parts) {
+    constructor(world, blade, hit, victim, parts, previous) {
         this.victim = victim;
         this.parts = parts;
+        const part = hit.part;
         this.part = part;
-        const point = new V().copy(hit);
-        const motion = new V().copy(blade.body.velocityAtPoint(hit));
-        this.speed = motion.length();
-        this.drive = motion.normalize();
-        const normal = blade.direction().cross(this.drive);
+        this.live = part >= 9 && !previous;
+        this.arm = part < 12 ? 'right' : 'left';
+        const point = new V().copy(hit.pos);
+        this.speed = hit.speed;
+        this.drive = hit.drive;
+        const normal = hit.normal.clone();
         if (normal.lengthSq() < 1e-6) normal.copy(blade.attack.center).cross(blade.attack.axis);
         normal.normalize();
         const center = new V().copy(parts[part][0]);
-        // Offset the surface hit slightly into the rendered garment.
-        point.lerp(center, 0.24);
-        let mesh = new SliceMesh(parts, part, point, normal);
-        if (mesh.halves.some((h) => !h.surfaces.has(-1))) mesh = new SliceMesh(parts, part, center, normal);
+
+        let mesh = new SliceMesh(parts, part, point, normal, previous);
+        if (mesh.halves.some((h) => !h.surfaces.has(-1))) mesh = new SliceMesh(parts, part, center, normal, previous);
         this.normal = mesh.normal;
         this.point = mesh.point;
         const pieces = mesh.pieces();
         this.surfaces = pieces.map((piece) => piece.surfaces);
-        this.fragments = pieces.map((piece, side) => new Fragment(world, piece, side, this, blade));
+        this.fragments = pieces.map((piece, side) =>
+            this.live && side === 0
+                ? new LivingFragment(piece, blade.foe, parts, part)
+                : new Fragment(world, piece, side, this, blade),
+        );
     }
     get finished() {
-        return this.age >= Math.round(HZ * 1.6);
+        return !this.live && this.age >= Math.round(HZ * 1.6);
     }
     snapshot() {
         return {

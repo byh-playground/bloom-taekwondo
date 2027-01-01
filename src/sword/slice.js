@@ -10,11 +10,14 @@ const branch = (i) => (i < 3 ? -1 : 3 * Math.floor(i / 3));
 
 class Half {
     surfaces = new Map();
+    tags = new Map();
     hulls = new Map();
 
     triangle(material, a, b, c, part) {
         if (!this.surfaces.has(material)) this.surfaces.set(material, []);
         const dst = this.surfaces.get(material);
+        if (!this.tags.has(material)) this.tags.set(material, []);
+        this.tags.get(material).push(part ?? 255);
         if (part !== undefined && !this.hulls.has(part)) this.hulls.set(part, new Set());
         for (const vertex of [a, b, c]) {
             const { p, n } = vertex;
@@ -44,11 +47,28 @@ class Half {
             const ids = new Uint8Array(values.length / 2).fill(255),
                 p = new V();
             for (let i = 0; i < values.length; i += 6) {
-                const set = weights.get(key(p.fromArray(values, i))).indices;
+                const set = weights.get(key(p.fromArray(values, i)))?.indices;
+                if (!set) {
+                    // New cap vertices inside an earlier cap have no exterior triangle.
+                    let min = Infinity;
+                    for (const bone of bones) {
+                        const d = bone.center.distanceToSquared(p);
+                        if (d < min) {
+                            min = d;
+                            ids[i / 2] = bone.index;
+                        }
+                    }
+                    continue;
+                }
                 let j = 0;
                 for (const index of set) if (j < 3) ids[i / 2 + j++] = index;
             }
-            surfaces.push({ material, data: new Float32Array(values), ids });
+            surfaces.push({
+                material,
+                data: new Float32Array(values),
+                ids,
+                tags: new Uint8Array(this.tags.get(material)),
+            });
         }
         return { bones, surfaces, weights };
     }
@@ -104,21 +124,78 @@ class Contours {
 }
 
 export class SliceMesh {
-    constructor(parts, part, point, normal) {
+    constructor(parts, part, point, normal, previous) {
         this.halves = [new Half(), new Half()];
         this.normal = normal.clone().normalize();
         this.point = point;
         this.limb = branch(part);
+        this.part = part;
         template.update(parts);
         templateRoot.updateMatrixWorld(true);
         if (this.limb >= 0) {
             const anchor = new V().copy(parts[this.limb === 3 || this.limb === 6 ? 0 : 1][0]);
             if (anchor.sub(point).dot(this.normal) > 0) this.normal.negate();
         }
+        if (previous) {
+            this.recut(previous);
+            return;
+        }
         let index = 0;
         for (const [bone, group] of templateRoot.children.entries()) {
             if (group.isMesh) this.clip(group, index++, 0);
             else for (const mesh of group.children) this.clip(mesh, index++, bone);
+        }
+    }
+    // A bent elbow may put the hand back across the plane. Keep all
+    // segments beyond the severed one with the falling piece. Shared
+    // rings take the same sign on both sides of each joint.
+    armSide(tag) {
+        if (branch(tag) !== this.limb) return -1;
+        return Math.sign(tag - this.part);
+    }
+    // Bake the surviving skin at its current pose before the next cut.
+    // Rebuilding from the initial athlete would restore a missing limb.
+    recut(previous) {
+        const fragment = previous.fragments[0],
+            transforms = fragment.transforms();
+        const v = new V();
+        for (const { material, data, ids, tags } of previous.surfaces[0]) {
+            const vertices = [];
+            const rings = new Map();
+            for (let i = 0; i < data.length; i += 6) {
+                const p = new V(),
+                    n = new V();
+                let count = 0;
+                for (let j = 0; j < 3; j++) {
+                    const id = ids[i / 2 + j];
+                    if (id === 255) break;
+                    const [position, q, origin] = transforms[id];
+                    p.add(v.fromArray(data, i).sub(origin).applyQuaternion(q).add(position));
+                    n.add(v.fromArray(data, i + 3).applyQuaternion(q));
+                    count++;
+                }
+                p.divideScalar(count);
+                n.normalize();
+                const tag = tags[Math.floor(i / 18)];
+                const distance = p.clone().sub(this.point).dot(this.normal);
+                if (this.limb >= 9) {
+                    const k = key(p),
+                        side = this.armSide(tag);
+                    if (!rings.has(k) || side !== 0) rings.set(k, side);
+                }
+                vertices.push({
+                    p,
+                    n,
+                    d: this.limb < 0 || branch(tag) === this.limb ? distance : -Math.max(0.001, Math.abs(distance)),
+                });
+            }
+            if (this.limb >= 9)
+                for (const vertex of vertices) {
+                    const sign = rings.get(key(vertex.p));
+                    if (sign) vertex.d = sign * Math.max(0.001, Math.abs(vertex.d));
+                }
+            const indices = Uint32Array.from(vertices, (_, i) => i);
+            this.partition(material, vertices, indices, tags);
         }
     }
     clip(mesh, index, bone) {
@@ -134,18 +211,28 @@ export class SliceMesh {
                 for (let i = 0; i < indices.length; i++)
                     if (branch(tags[Math.floor(i / 3)]) !== this.limb) active[indices[i]] = 0;
         } else active.fill(this.limb < 0 || branch(bone) === this.limb ? 1 : 0);
+        if (this.limb >= 9) {
+            active.fill(1);
+            for (let i = 0; i < indices.length; i++) {
+                const side = this.armSide(tags[Math.floor(i / 3)]);
+                if (side) active[indices[i]] = 1 + side;
+            }
+        }
         const vertices = Array.from(active, (enabled, i) => {
             const p = new V().fromBufferAttribute(g.attributes.position, i).applyMatrix4(mesh.matrixWorld);
             const n = new V().fromBufferAttribute(g.attributes.normal, i).transformDirection(mesh.matrixWorld);
             const distance = p.clone().sub(this.point).dot(this.normal);
-            return { p, n, d: enabled ? distance : -Math.max(0.001, Math.abs(distance)) };
+            return { p, n, d: enabled === 1 ? distance : (enabled - 1) * Math.max(0.001, Math.abs(distance)) };
         });
+        this.partition(index, vertices, indices, tags);
+    }
+    partition(index, vertices, indices, tags) {
         const contours = new Contours();
         for (let i = 0; i < indices.length; i += 3) {
             const a = vertices[indices[i]],
                 b = vertices[indices[i + 1]],
                 c = vertices[indices[i + 2]],
-                tag = tags[i / 3];
+                tag = tags[i / 3] === 255 ? undefined : tags[i / 3];
             const side = Number(a.d > 0);
             if (b.d > 0 === a.d > 0 && c.d > 0 === a.d > 0) {
                 this.halves[side].triangle(index, a, b, c, tag);
