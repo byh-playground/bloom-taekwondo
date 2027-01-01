@@ -1,6 +1,6 @@
 import { connectOneToOneMatch, InviteSession, createInviteLink, readInviteLink } from '../../../sdk/transport.js';
 /* global GAME_VERSION */
-const queue = { gameCode: 'sword', mode: 'duel', version: GAME_VERSION };
+const queue = { gameCode: 'taekwondo', mode: 'sword', version: GAME_VERSION };
 const endpoint = 'wss://bloom-matchmaking.byh-playground.workers.dev/matchmaking';
 const encode = new TextEncoder(),
     decode = new TextDecoder();
