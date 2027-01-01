@@ -1,3 +1,4 @@
+import { PracticeHall } from './hall.js';
 import { Stroke } from './stroke.js';
 import { CutView } from './cut-view.js';
 import * as T from 'three';
@@ -11,7 +12,7 @@ const renderer = new T.WebGLRenderer({ canvas, antialias: true });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 const V = T.Vector3;
-scene.background = new T.Color(0xffe3b6);
+scene.background = new T.Color(0x273858);
 scene.add(new T.HemisphereLight(0xfff6ea, 0xffdbc9, 1.7));
 const sun = new T.DirectionalLight(0xffedcf, 2.25);
 sun.position.set(-3, 6, 3);
@@ -30,41 +31,7 @@ function box(w, h, d, color, x, y, z, parent = scene, flat = false) {
     parent.add(mesh);
     return mesh;
 }
-const wood = 0x35222a;
-box(32, 0.1, 44, wood, 0, -0.055, 0);
-for (let i = -15; i < 16; i++)
-    box(16, 0.04, 0.447, [0xa66949, 0x995f43, 0x985d42, 0xab7051][(i + 16) % 4], 0, -0.02, i * 0.45);
-box(7, 0.01, 4.2, 0x25464d, 0, 0.005, 0);
-for (let i = -3; i <= 3; i++) box(0.994, 0.012, 4.16, i % 2 ? 0x497174 : 0x51787a, i, 0.008, 0);
-for (const s of [-1, 1]) {
-    box(6.7, 0.004, 0.024, 0xe4ca99, 0, 0.016, s * 1.94);
-    box(0.03, 0.004, 0.78, 0xfff3dd, s * 0.88, 0.016, 0);
-}
-const backdrop = new T.Group();
-const startWall = scene.children.length;
-for (let i = 0; i < 2; i++) {
-    const shape = new T.Shape();
-    shape.moveTo(-13, -2);
-    for (let x = -13; x <= 13; x += 0.12)
-        shape.lineTo(
-            x,
-            1.65 - i * 0.44 + 0.39 * Math.sin(x * 1.34 + i * 2) + 0.07 * Math.cos(4 * x) + 0.03 * Math.sin(13 * x),
-        );
-    shape.lineTo(13, -2);
-    const ridge = new T.Mesh(new T.ShapeGeometry(shape), new T.MeshBasicMaterial({ color: i ? 0x839696 : 0xc1b7a2 }));
-    ridge.position.z = -6 + i;
-    scene.add(ridge);
-}
-for (let i = -7; i <= 7; i++) {
-    box(0.14, 6, 0.2, wood, i * 1.8, 2, -4);
-    for (let j = 1; j < 5; j++) box(0.019, 4, 0.045, 0x704332, i * 1.8 + j * 0.36, 2, -4);
-}
-for (let i = 1; i < 8; i++) box(25, 0.022, 0.05, 0x704332, 0, i * 0.46, -4);
-box(25, 0.76, 0.25, 0x4b3030, 0, 0.36, -3.96);
-for (const y of [0.72, 2.76, 3.15]) box(25, 0.13, 0.25, wood, 0, y, -3.95);
-box(25, 4, 0.25, wood, 0, 5.16, -4);
-backdrop.add(...scene.children.slice(startWall));
-scene.add(backdrop);
+scene.add(new PracticeHall());
 const roots = [new T.Group(), new T.Group()];
 scene.add(...roots);
 const players = [athleteView(roots[0], 0xfff8eb, 0x086661), athleteView(roots[1], 0x24304b, 0xd66943)];
@@ -369,8 +336,6 @@ function frame() {
     facing.subVectors(b, a).setY(0).normalize();
     const right = facing.clone().cross(vertical);
     camera.position.copy(mid).addScaledVector(facing, -8.7).addScaledVector(right, 5.3).setY(5.5);
-    backdrop.rotation.y = Math.atan2(-facing.x, -facing.z);
-    backdrop.position.copy(mid).setY(0);
     camera.lookAt(mid.x, 1.16, mid.z);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
@@ -399,6 +364,7 @@ function frame() {
         mark.material.opacity = lit ? 1 : selected ? (state.outside ? 0.88 : 0.49) : 0.28;
         mark.material.blending = lit ? T.AdditiveBlending : T.NormalBlending;
         mark.children[0].visible = Boolean(warning);
+        if (warning) mark.children[0].rotation.z = state.warningAngle - (Math.PI - (i * Math.PI) / 2);
         mark.children[0].material.opacity = 0.75 + 0.25 * Math.sin(now * 0.021);
     });
     score.hidden = !rival;
@@ -467,7 +433,11 @@ function frame() {
     const label = state.cut
         ? result.label
         : state.warning
-          ? state.warning + '에서 공격'
+          ? Math.min(Math.abs(Math.cos(state.warningAngle)), Math.abs(Math.sin(state.warningAngle))) > 0.38
+              ? (Math.cos(state.warningAngle) < 0 ? '왼쪽' : '오른쪽') +
+                (Math.sin(state.warningAngle) > 0 ? ' 위' : ' 아래') +
+                '에서 공격'
+              : state.warning + '에서 공격'
           : rival?.target
             ? '상대 공격'
             : state.phase === 'draw'
