@@ -1,11 +1,11 @@
-// BLOOM Judo mockup verification: real taekwondo active ragdoll, grip
+// BLOOM Judo verification: real taekwondo active ragdoll, grip
 // springs, stepping, pivoting and foot aim. No scripted falls anywhere below;
 // every outcome is read back from the physics state.
 import assert from 'node:assert/strict';
-import { placementAt, updateEntry, liftEntry } from '../src/judo/foot-aim.js';
+import { placementAt, updateEntry, liftEntry } from '../src/judo/simulation/foot-aim.js';
 import { RigPose } from '../src/rig.js';
 import { Vector3, Quaternion } from 'three';
-import { JudoMatch, READY, HZ, TUNING } from '../src/judo/sim.js';
+import { JudoMatch, READY, HZ, TUNING } from '../src/judo/simulation/world.js';
 
 await READY;
 const idle = {
@@ -541,7 +541,7 @@ console.log('shake spam ok');
     console.log('reset ok');
 }
 await import('./grip-depth.mjs');
-console.log('judo mockup tests passed');
+console.log('judo tests passed');
 await import('./foot-entry.mjs');
 await import('./solo-sweep.mjs');
 await import('./judo-hook.mjs');

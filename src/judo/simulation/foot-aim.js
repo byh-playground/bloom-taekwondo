@@ -70,7 +70,7 @@ const shinIndex = { left: 7, right: 4 };
 
 // Choose once, before the feet start crossing. Use the grounded leg as
 // support when both paths are about as long.
-export function startHook(match, targetSide) {
+export function startHook(match, targetSide, inside = false) {
     const { player, opponent } = match;
     const ankle = shin(opponent, shinIndex[targetSide], 0.12);
     const forward = opponent.root.clone().sub(player.root).normalize();
@@ -81,13 +81,14 @@ export function startHook(match, targetSide) {
         return (
             Math.hypot(foot.x - ankle.x, foot.z - ankle.z) -
             Math.min(foot.y, 0.2) -
-            0.4 * outside.dot(new Vector3().copy(foot).sub(player.root))
+            (inside ? -0.15 : 0.4) * outside.dot(new Vector3().copy(foot).sub(player.root))
         );
     };
     const side = cost('left') < cost('right') ? 'left' : 'right';
     return {
         side,
         targetSide,
+        inside,
         forward,
         outside,
         ankle,
@@ -104,17 +105,17 @@ function touchesLeg(match, side, targetSide) {
 }
 
 export function hookCommand(match, hook, drag) {
-    const { side, targetSide, forward, outside, ankle } = hook;
+    const { side, targetSide, forward, outside, ankle, inside } = hook;
     const contact = touchesLeg(match, side, targetSide);
     const result = { aim: {}, entry: null, kick: null, hook: true, contact };
     if (hook.fired) return result;
     // Take a short diagonal step around the selected leg, never through it.
     // Stop tracking after entry so a retreat or sidestep can escape the sweep.
     const age = match.time - hook.start - hook.approach;
-    if (age < 0.4) ankle.copy(shin(match.opponent, shinIndex[targetSide], 0.12));
+    if (age < (inside || hook.pivot ? 0.4 : 0.65)) ankle.copy(shin(match.opponent, shinIndex[targetSide], 0.12));
     const offset = ankle.clone().sub(match.player.root).setY(0);
     if (match.gripped && age < 0.4 && offset.length() > 0.35) {
-        offset.addScaledVector(outside, 0.4);
+        if (!inside) offset.addScaledVector(outside, 0.4);
         result.step = offset.setLength(MathUtils.clamp((offset.length() - 0.35) * 7, 0, 1.6));
     }
     if (age < 0) return result;
@@ -124,16 +125,34 @@ export function hookCommand(match, hook, drag) {
     const sweep = MathUtils.smoothstep(age, 0.21, 0.36);
     const toe = forward
         .clone()
-        .addScaledVector(outside, -2 * close)
+        .addScaledVector(outside, (inside ? 2 : -2) * close)
         .normalize();
     result.entry = { side, weight: 1, toe };
-    result.aim[side] = ankle
-        .clone()
-        .addScaledVector(forward, 0.22 - 0.1 * close)
-        .addScaledVector(outside, 0.19 - 0.2 * close)
-        .addScaledVector(drag, sweep)
-        .setY(0.17 - 0.07 * close + Math.min(0.22, drag.y) * sweep);
-    result.reap = { side, targetSide, drag, age, start: hook.start, contact };
+    // Both feet can still turn into a high thigh sweep. On a low
+    // entry the path must clear the correct side of the defender's shin.
+    const aim = ankle.clone();
+    if (hook.pivot) {
+        aim.addScaledVector(forward, 0.22 - 0.1 * close)
+            .addScaledVector(outside, 0.19 - 0.2 * close)
+            .addScaledVector(drag, sweep)
+            .setY(0.17 - 0.07 * close + Math.min(0.22, drag.y) * sweep);
+    } else if (inside) {
+        aim.copy(opening(match.opponent, 0.13))
+            .lerp(ankle, close)
+            .addScaledVector(forward, 0.12)
+            .addScaledVector(outside, 0.06 * close)
+            .addScaledVector(drag, sweep)
+            .setY(0.18 - 0.08 * close + Math.min(0.22, drag.y) * sweep);
+    } else {
+        const arc = MathUtils.smoothstep(age, 0.13, 0.31),
+            wrap = MathUtils.smoothstep(age, 0.26, 0.47);
+        aim.addScaledVector(forward, -0.23 + 0.4 * arc)
+            .addScaledVector(outside, 0.37 - 0.39 * wrap)
+            .addScaledVector(drag, wrap)
+            .setY(0.19 - 0.1 * wrap + Math.min(0.22, drag.y) * wrap);
+    }
+    result.aim[side] = aim;
+    result.reap = { side, targetSide, inside, forward, outside, drag, age, start: hook.start, contact };
     if (drag.y >= 0.3 && age >= 0.21) {
         hook.fired = true;
         result.kick = side;
