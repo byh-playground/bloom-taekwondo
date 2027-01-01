@@ -19,15 +19,13 @@ export class Arena {
         this.render = render;
         this.stop = stop;
         this.duel = new Duel({
-            start: (mode) => this.start(mode),
+            start: (mode, id) => this.start(mode, id),
             wait: (message, url) => {
                 this.post('paused', true);
                 this.panel.show('온라인 1대1', [['취소', () => this.home()]], message);
                 if (url) this.panel.link(url);
             },
-            resync: () => this.post('resync'),
-            frame: (value) => this.post('frame', value),
-            input: (cmd) => this.post(cmd.type, cmd.value, 1),
+            packet: (message) => this.post('packet', message),
             lost: () => {
                 this.home();
                 this.panel.show(
@@ -42,11 +40,6 @@ export class Arena {
             suspend: (paused) => {
                 if (paused) this.stop();
                 this.paused = paused;
-                if (this.mode === 'host') {
-                    this.post('move', { x: 0, z: 0 }, 1);
-                    this.post('blade', { kind: 'cancel' }, 1);
-                    this.post('paused', paused);
-                }
                 if (paused) this.panel.show('다시 연결하는 중', [['처음으로', () => this.home()]]);
                 else if (this.latest?.ended) this.result();
                 else this.panel.close();
@@ -84,23 +77,30 @@ export class Arena {
                 return;
             }
             if (data.epoch !== this.epoch) return;
-            if (data.remote) this.duel.publish(data.remote);
+            if (data.packet) return this.duel.link?.receive(data.packet);
+            if (data.failed) return this.duel.fail();
             const local = data.local;
             if (!local) return;
             if (local.ended && this.mode === 'demo') return this.restartDemo();
             this.latest = local;
-            local.injuries = local.wounds.map((w, i) => (local.cut?.victim === i ? local.cut : w));
-            local.injuries.forEach((w, i) => {
-                if (!w) return;
-                if (!w.surfaces) w.surfaces = this.previous?.[i]?.surfaces;
-            });
-            this.previous = local.injuries;
+            for (const frame of data.confirmed ?? []) {
+                this.bindInjuries(frame);
+                this.replay.record(frame);
+            }
+            this.bindInjuries(local);
             this.render(local);
-            if (this.mode !== 'demo') this.replay.record(local);
+            if (!local.net && this.mode !== 'demo') this.replay.record(local);
             if (!local.ended) return;
 
             this.result();
         };
+    }
+    bindInjuries(frame) {
+        frame.injuries = frame.wounds.map((w, i) => (frame.cut?.victim === i ? frame.cut : w));
+        frame.injuries.forEach((w, i) => {
+            if (w && !w.surfaces) w.surfaces = this.previous?.[i]?.surfaces;
+        });
+        this.previous = frame.injuries;
     }
     restartDemo() {
         this.previous = null;
@@ -111,10 +111,9 @@ export class Arena {
     }
     input(type, value) {
         if (!this.playing || !this.latest || this.latest.cut) return;
-        if (this.mode === 'guest') this.duel.send('input', { type, value });
-        else this.post(type, value);
+        this.post(type, value);
     }
-    start(mode) {
+    start(mode, roundId) {
         this.stop();
         this.epoch++;
         this.latest = this.previous = null;
@@ -126,7 +125,7 @@ export class Arena {
         id('watching').hidden = true;
         document.body.dataset.screen = mode === 'demo' ? 'home' : 'play';
         document.body.dataset.mode = mode;
-        this.post('start', mode);
+        this.worker.postMessage({ type: 'start', value: mode, epoch: this.epoch, id: roundId });
         clearTimeout(this.hint);
         id('tip').hidden = true;
         if (!this.taught && ['ai', 'practice'].includes(mode)) {

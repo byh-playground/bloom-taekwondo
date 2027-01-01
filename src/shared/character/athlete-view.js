@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { DobokGeometry } from './dobok.js';
 const SKIN = new THREE.MeshStandardMaterial({ color: 0xe8b48c, roughness: 0.65 });
 const HAIR = new THREE.MeshStandardMaterial({ color: 0x22242e, roughness: 0.8 });
-export function athleteView(scene, giColor, beltColor) {
+export function athleteView(scene, giColor, beltColor, simpleEyes = true) {
     const groups = Array.from({ length: 15 }, () => {
         const g = new THREE.Group();
         scene.add(g);
@@ -28,7 +28,7 @@ export function athleteView(scene, giColor, beltColor) {
     for (const side of [1, -1]) {
         const eye = new THREE.Mesh(
             new THREE.SphereGeometry(0.016, 8, 8),
-            new THREE.MeshBasicMaterial({ color: 0x1c1c22 }),
+            new THREE.MeshBasicMaterial({ color: 0x1c1c22, visible: simpleEyes }),
         );
         eye.position.set(0.135, 0.07, side * 0.055);
         groups[2].add(eye);

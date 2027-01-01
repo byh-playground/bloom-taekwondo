@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { HitExpression } from '../src/dojang/eyes.js';
+import { HitExpression } from '../src/shared/character/eyes.js';
 
 const face = new HitExpression();
 for (const [kind, duration] of [

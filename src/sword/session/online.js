@@ -1,3 +1,5 @@
+import { bindSimulationPacketTransport } from '../../../sdk/simulation-host.js';
+import { roundTransport } from '../../shared/round-transport.js';
 import { connectOneToOneMatch, InviteSession, createInviteLink, readInviteLink } from '../../../sdk/transport.js';
 /* global GAME_VERSION */
 const queue = { gameCode: 'taekwondo', mode: 'sword', version: GAME_VERSION };
@@ -22,6 +24,8 @@ export class Duel {
     }
     close() {
         clearInterval(this.timer);
+        this.link?.close();
+        this.link = null;
         this.invite.cancel();
         const room = this.room;
         this.room = null;
@@ -93,22 +97,30 @@ export class Duel {
         this.timer = setInterval(hello, 400);
         hello();
     }
-    send(type, value) {
+    send(type) {
         if (this.room?.state !== 'open') return;
-        const bytes = encode.encode(JSON.stringify([this.round, type, value]));
+        const bytes = encode.encode(JSON.stringify([this.round, type]));
         if (!this.room.app.send(bytes)) this.fail();
     }
     start(round) {
         this.round = round;
         this.mine = this.theirs = this.finished = false;
-        this.view.start(this.guest ? 'guest' : 'host');
+        this.link?.close();
+        const id = 'sword:' + round;
+        this.view.start(this.guest ? 'guest' : 'host', id);
+        this.link = bindSimulationPacketTransport({
+            id,
+            transport: roundTransport(this.room.transport, round),
+            post: (message) => this.view.packet(message),
+            onError: () => this.fail(),
+        });
     }
-    receive([round, type, value]) {
+    receive([round, type]) {
         if (type === 'ready') {
             // A disconnect may have lost the host's first begin packet.
             if (!this.guest && this.round > 1 && round === this.round - 1) this.send('begin');
             this.send('ack');
-            if (this.round && !this.guest && !this.interrupted) this.view.resync();
+
             if (this.mine) this.send('again');
         }
         if (type === 'ack' || type === 'ready') {
@@ -116,7 +128,7 @@ export class Duel {
             if (!this.round) this.start(1);
             else if (this.interrupted) {
                 this.interrupted = false;
-                if (!this.guest) this.view.resync();
+
                 this.view.suspend(false);
                 if (this.mine) this.send('again');
             }
@@ -124,9 +136,6 @@ export class Duel {
         }
         if (type === 'begin' && this.guest && this.mine && round === this.round + 1) return this.start(round);
         if (!this.round || round !== this.round) return;
-        if (type === 'input' && !this.guest && !this.finished && ['move', 'blade'].includes(value?.type))
-            this.view.input(value);
-        if (type === 'frame' && this.guest && !this.finished) this.view.frame(value);
         if (type === 'again') {
             this.theirs = true;
             this.agree();
@@ -142,15 +151,5 @@ export class Duel {
         this.mine = true;
         this.send('again');
         this.agree();
-    }
-    publish(frame) {
-        if (this.interrupted || !this.round || this.guest) return;
-        if (
-            !frame.ended &&
-            this.room.app.bufferedAmount > 65536 &&
-            ![frame.cut, ...frame.wounds].some((w) => w?.recipe)
-        )
-            return;
-        this.send('frame', frame);
     }
 }

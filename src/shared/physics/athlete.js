@@ -197,6 +197,9 @@ export class PhysicalAthlete {
     get lift() {
         return this.#lift;
     }
+    get recoveryMode() {
+        return this.#recovery.mode;
+    }
     get recovering() {
         return Boolean(this.#recovery.mode);
     }
@@ -711,6 +714,70 @@ export class PhysicalAthlete {
         if (!this.recovering && !down) this.#wasDown = false;
     }
 
+    capture() {
+        return {
+            root: this.#root,
+            velocity: this.#velocity,
+            pull: this.#pull,
+            yaw: this.#yaw,
+            turn: this.#turn,
+            turnSide: this.#turnSide,
+            gait: this.#gait,
+            clock: this.#clock,
+            plants: this.#plants,
+            base: this.#base,
+            lift: this.#lift,
+            control: this.#control,
+            kick: this.#kick,
+            aim: this.#aim,
+            paths: this.#paths,
+            downTime: this.#downTime,
+            wasDown: this.#wasDown,
+            stumble: this.#stumble,
+            gripDepth: this.gripDepth,
+            holds: this.holds,
+            onMat: this.onMat,
+            falls: this.falls,
+            gripTargets: this.gripTargets,
+            reachWeight: this.reachWeight,
+            supportImpulse: this.supportImpulse,
+            recovery: this.#recovery.capture(),
+        };
+    }
+    restore(world, state) {
+        this.#world = world;
+        this.#floor = world.getCollider(this.#floor.handle);
+        this.#rig.rebind(world);
+        this.#recovery.rebind(this.#floor);
+        this.#recovery.load(state.recovery);
+        ({
+            root: this.#root,
+            velocity: this.#velocity,
+            pull: this.#pull,
+            yaw: this.#yaw,
+            turn: this.#turn,
+            turnSide: this.#turnSide,
+            gait: this.#gait,
+            clock: this.#clock,
+            plants: this.#plants,
+            base: this.#base,
+            lift: this.#lift,
+            control: this.#control,
+            kick: this.#kick,
+            aim: this.#aim,
+            paths: this.#paths,
+            downTime: this.#downTime,
+            wasDown: this.#wasDown,
+            stumble: this.#stumble,
+            gripDepth: this.gripDepth,
+            holds: this.holds,
+            onMat: this.onMat,
+            falls: this.falls,
+            gripTargets: this.gripTargets,
+            reachWeight: this.reachWeight,
+            supportImpulse: this.supportImpulse,
+        } = state);
+    }
     snapshot() {
         return {
             parts: this.#neckPose.project(this.#bodies.map((b) => [b.translation(), b.rotation()])),

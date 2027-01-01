@@ -120,13 +120,6 @@ export class Fracture {
 
         let mesh = new SliceMesh(parts, part, point, normal, previous);
         if (mesh.halves.some((h) => !h.surfaces.has(-1))) mesh = new SliceMesh(parts, part, center, normal, previous);
-        this.recipe = {
-            parts,
-            part,
-            point: mesh.point,
-            normal: mesh.normal,
-            previous: previous?.snapshot().transforms[0],
-        };
         this.normal = mesh.normal;
         this.point = mesh.point;
         const pieces = mesh.pieces();
@@ -136,12 +129,27 @@ export class Fracture {
                 ? new LivingFragment(piece, blade.foe, parts, part)
                 : new Fragment(world, piece, side, this, blade),
         );
+        let largest = 0;
+        this.fragments.forEach((fragment, side) =>
+            fragment.bones.forEach((bone, index) => {
+                if (bone.part === 2 && bone.points.length > largest) {
+                    this.head = [side, index];
+                    largest = bone.points.length;
+                }
+            }),
+        );
+    }
+    rebind(world, age) {
+        this.age = age;
+        for (const fragment of this.fragments)
+            for (const bone of fragment.bones) bone.body = world.getRigidBody(bone.body.handle);
     }
     get finished() {
         return !this.live && this.age >= Math.round(HZ * 1.6);
     }
     snapshot() {
         return {
+            head: this.head,
             victim: this.victim,
             part: this.part,
             point: this.point,
