@@ -8,10 +8,11 @@ READY.then(() => {
         if (type === 'pose') lab.place(value);
         if (type === 'attack') lab.strike(value);
         if (type === 'move') move.copy(value);
-        if (type === 'reset') {
+        if (type === 'reset' || type === 'spar') {
             const mode = lab.mode;
+            const sparring = type === 'spar' ? value : lab.blades.length === 2;
             lab.world.free();
-            lab = new SwordLab();
+            lab = new SwordLab({ sparring });
             lab.mode = mode;
             move.setScalar(0);
         }

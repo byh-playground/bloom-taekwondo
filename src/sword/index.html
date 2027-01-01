@@ -134,6 +134,145 @@
                     justify-content: center;
                 }
             }
+
+            body {
+                overscroll-behavior: none;
+                user-select: none;
+                -webkit-user-select: none;
+                -webkit-touch-callout: none;
+                touch-action: none;
+            }
+            button {
+                touch-action: manipulation;
+            }
+            footer {
+                pointer-events: none;
+            }
+            #stick,
+            #touchHelp {
+                display: none;
+            }
+            #score {
+                position: absolute;
+                top: 92px;
+                left: 50%;
+                transform: translateX(-50%);
+                background: #10212be8;
+                border-radius: 24px;
+                padding: 8px 18px;
+                white-space: nowrap;
+                pointer-events: none;
+                font-weight: 700;
+                font-variant-numeric: tabular-nums;
+            }
+            #score span {
+                color: #ffb37d;
+            }
+            #score b {
+                margin: 0;
+            }
+            #status[data-tone='warning'] {
+                color: #ffd19d;
+                background: #602e1df0;
+            }
+            #status[data-tone='good'] {
+                color: #82f5d7;
+            }
+            #tools {
+                display: flex;
+                gap: 6px;
+            }
+            @media (max-width: 760px), (max-height: 540px) {
+                #score {
+                    top: 61px;
+                    font-size: 12px;
+                    padding: 5px 12px;
+                }
+                header {
+                    padding-top: max(8px, env(safe-area-inset-top));
+                }
+                strong {
+                    display: none;
+                }
+                nav {
+                    margin: auto;
+                }
+                #tools {
+                    margin: auto;
+                }
+                button {
+                    min-height: 42px;
+                }
+            }
+            @media (pointer: coarse), (any-pointer: coarse) {
+                footer {
+                    display: none;
+                }
+                #stick {
+                    position: absolute;
+                    display: grid;
+                    place-items: center;
+                    bottom: max(18px, env(safe-area-inset-bottom));
+                    left: max(18px, env(safe-area-inset-left));
+                    width: clamp(88px, 24vmin, 126px);
+                    aspect-ratio: 1;
+                    border-radius: 50%;
+                    border: 1px solid #afffe2a8;
+                    background: #0e252f99;
+                    touch-action: none;
+                }
+                #stick i {
+                    display: block;
+                    width: 42%;
+                    aspect-ratio: 1;
+                    background: #9cf6dccc;
+                    box-shadow: 0 3px 12px #17222c70;
+                    border-radius: 50%;
+                    pointer-events: none;
+                }
+                #touchHelp {
+                    display: block;
+                    position: absolute;
+                    bottom: max(18px, env(safe-area-inset-bottom));
+                    right: 4vw;
+                    background: #101e28d9;
+                    padding: 10px 14px;
+                    border-radius: 10px;
+                    pointer-events: none;
+                    font-size: 13px;
+                }
+                #status {
+                    bottom: calc(max(18px, env(safe-area-inset-bottom)) + 50px);
+                    left: auto;
+                    right: 4vw;
+                    transform: none;
+                    font-size: 13px;
+                }
+                @media (orientation: portrait) {
+                    #status {
+                        bottom: 23%;
+                        left: 50%;
+                        right: auto;
+                        transform: translateX(-50%);
+                    }
+                    #touchHelp {
+                        bottom: 6%;
+                    }
+                }
+            }
+            @media (max-height: 540px) and (min-width: 560px) {
+                header {
+                    justify-content: space-between;
+                    padding: 8px 3vw;
+                }
+                nav,
+                #tools {
+                    margin: 0;
+                }
+                #score {
+                    top: 17px;
+                }
+            }
         </style>
     </head>
     <body>
@@ -141,11 +280,17 @@
         <header>
             <strong>BLOOM<span>검술 연습장</span></strong>
             <nav>
-                <button id="tip" aria-pressed="true">1　검끝</button
-                ><button id="center" aria-pressed="false">2　검날 중심</button>
+                <button id="tip" aria-pressed="true">1 검끝</button
+                ><button id="center" aria-pressed="false">2 검날 중심</button>
             </nav>
-            <button id="reset">↺　다시 배치　R</button>
+            <div id="tools">
+                <button id="spar" aria-pressed="true">대련</button
+                ><button id="reset" aria-label="다시 배치" title="다시 배치 (R)">↺</button>
+            </div>
         </header>
+        <div id="score"><b>나　0</b>　·　<span>0　상대</span></div>
+        <div id="stick" aria-label="이동"><i></i></div>
+        <div id="touchHelp"><b>드래그</b> 자세　<b>탭</b> 공격</div>
         <div id="status" role="status">선수 불러오는 중…</div>
         <footer>
             <span><b>좌클릭 드래그</b>검 이동</span><span><b>놓기</b>자세 유지</span><span><b>우클릭</b>목표 공격</span
