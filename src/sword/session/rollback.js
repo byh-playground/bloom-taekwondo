@@ -134,7 +134,6 @@ export class SwordAdapter {
     step({ tick, tickRate, inputs }) {
         const g = this.game;
         if (!this.end) {
-            const before = this.rows.get(this.boundary).injuries;
             inputs.forEach((payload, i) => SwordInput.apply(this.seats[i], g, payload));
             for (let n = 0; n < HZ / tickRate; n++) {
                 if (!g.pause) this.physics = null;
@@ -145,13 +144,13 @@ export class SwordAdapter {
                 }
                 if (g.cut && !g.pause && g.cut.age < 0.24 * HZ) n++;
             }
-            // Rapier normalizes pending removals when a snapshot is loaded.
-            // Both peers must cross that boundary after a cut, even when
-            // only one peer rewinds into the hit pause.
-            const injuries = [...g.wounds, g.cut];
-            if (injuries.some((w, i) => w !== before[i])) {
+            // A snapshot reload rebuilds Rapier handle tables. A peer that
+            // never rewound can otherwise serialize newly fractured bodies
+            // in a different order. Begin every moving tick from the same
+            // representation as replay. Reuse bytes during a frozen pause.
+            if (!this.physics) {
                 this.physics = g.world.takeSnapshot();
-                g.restore(this.physics, g.capture(), injuries);
+                if (!this.end) g.restore(this.physics, g.capture(), [...g.wounds, g.cut]);
             }
         }
         this.boundary = tick + 1;
