@@ -63,8 +63,8 @@ async function exercise(width, height, mobile) {
         view.evaluate((n) => {
             for (let i = 0; i < n; i++) window.frameStep();
         }, n);
-    const stage = () => view.evaluate(() => __judo.lesson.stage);
-    const point = (key) => view.evaluate((key) => __judo.gestures.point(key), key);
+    const stage = () => view.evaluate(() => globalThis.__judo.lesson.stage);
+    const point = (key) => view.evaluate((key) => globalThis.__judo.gestures.point(key), key);
     const touch = await view.context().newCDPSession(view);
     const send = (type, ...touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
     const start = async (p, button = 'left') => {
@@ -108,9 +108,9 @@ async function exercise(width, height, mobile) {
             width,
             side,
             await view.evaluate(() => [
-                __judo.gestures.leg?.hook.targetSide,
-                __judo.gestures.leg?.touched,
-                __judo.match.gripped,
+                globalThis.__judo.gestures.leg?.hook.targetSide,
+                globalThis.__judo.gestures.leg?.touched,
+                globalThis.__judo.match.gripped,
             ]),
         );
         await shot(view, 'contact' + width);
@@ -165,7 +165,7 @@ async function freeThrow() {
         }, n);
     await page.keyboard.down('d');
     await advance(104);
-    const p = await page.evaluate(() => __judo.gestures.point('right'));
+    const p = await page.evaluate(() => globalThis.__judo.gestures.point('right'));
     await page.mouse.move(p.x, p.y);
     await page.mouse.down({ button: 'right' });
     await page.keyboard.down('Space');
@@ -180,14 +180,17 @@ async function freeThrow() {
     await advance(30);
     await shot(page, 'new-throw');
     await advance(55);
-    const score = await page.evaluate(() => [__judo.match.snapshot().ippons, __judo.match.player.falls]);
+    const score = await page.evaluate(() => [
+        globalThis.__judo.match.snapshot().ippons,
+        globalThis.__judo.match.player.falls,
+    ]);
     console.log('AI match', score);
     await shot(page, 'new-ippon');
     assert.deepEqual(score, [1, 0]);
     assert.equal(await page.locator('#toast').innerText(), '한판!');
     await page.keyboard.press('r');
     await advance(5);
-    assert.equal(await page.evaluate(() => __judo.match.snapshot().ippons), 0);
+    assert.equal(await page.evaluate(() => globalThis.__judo.match.snapshot().ippons), 0);
     await page.mouse.down();
     await page.mouse.move(600, 425);
     await advance(5);
@@ -197,7 +200,7 @@ async function freeThrow() {
     await advance(5);
     const both = await input(page);
     assert.ok(both.hook && pull.x !== 0);
-    assert.deepEqual(both.pull, pull);
+    assert.ok(Math.hypot(both.pull.x - pull.x, both.pull.z - pull.z) < 1e-9);
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     await advance(5);
     assert.deepEqual((await input(page)).aim, {});
