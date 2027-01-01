@@ -3,6 +3,8 @@ import { BoardEffects } from './board-effects.js';
 import { KickTrace } from './kick-trace.js';
 import { ImpactArt } from './impact-art.js';
 
+const SPLASH_MS = { ko: 320, break: 250, counter: 225, heavy: 205, light: 160, reduced: 135 };
+
 export class StrikeEffects {
     #canvas;
     #ctx;
@@ -32,7 +34,22 @@ export class StrikeEffects {
         this.#cursor = 0;
         this.#clear();
     }
-    hit({ point, kind, speed, broken, ko, red, clock, incoming, counter, technique, head, air }) {
+    hit({
+        point,
+        kind,
+        speed,
+        broken,
+        ko,
+        red,
+        clock,
+        incoming,
+        counter,
+        technique,
+        head,
+        air,
+        holdMs = 0,
+        secondary = false,
+    }) {
         const hit = this.#hits[this.#cursor];
         this.#cursor = (this.#cursor + 1) % this.#hits.length;
         hit.x = point.x;
@@ -46,7 +63,18 @@ export class StrikeEffects {
         hit.head = head;
         hit.air = air;
         hit.push = technique === 'short' || technique === 'double' || technique === 'back';
-        hit.life = ko ? 0.56 : hit.break ? 0.46 : hit.counter ? 0.39 : hit.heavy || air ? 0.34 : 0.26;
+        const lifeMs = ko
+            ? SPLASH_MS.ko
+            : broken
+              ? SPLASH_MS.break
+              : counter
+                ? SPLASH_MS.counter
+                : hit.heavy || air
+                  ? SPLASH_MS.heavy
+                  : SPLASH_MS.light;
+        hit.life = lifeMs / 1000;
+        hit.hold = Math.min(0.9, holdMs / lifeMs);
+        hit.secondary = secondary;
         hit.red = red;
         hit.dx = incoming?.x ?? (red ? -1 : 1);
         hit.dy = incoming?.y ?? 0;
@@ -104,7 +132,7 @@ export class StrikeEffects {
             }
         }
         for (const hit of this.#hits) {
-            if (clock - hit.clock >= (reducedMotion ? 0.155 : hit.life)) hit.clock = -Infinity;
+            if (clock - hit.clock >= (reducedMotion ? SPLASH_MS.reduced / 1000 : hit.life)) hit.clock = -Infinity;
             else if (hit.clock <= clock) active = true;
         }
         const wood = frame.boards?.last;
@@ -142,7 +170,7 @@ export class StrikeEffects {
             ctx.restore();
         }
         for (const hit of this.#hits) {
-            const t = (clock - hit.clock) / (reducedMotion ? 0.155 : hit.life);
+            const t = (clock - hit.clock) / (reducedMotion ? SPLASH_MS.reduced / 1000 : hit.life);
             if (t < 0 || t >= 1) continue;
             const p = scene.worldToScreenInto(hit.x, hit.y, hit.z, this.#point);
             const tip = scene.worldToScreenInto(hit.x + hit.dx, hit.y + hit.dy, hit.z + hit.dz, this.#tip);
@@ -152,7 +180,7 @@ export class StrikeEffects {
                 (0.82 + 0.26 * hit.power);
             ctx.save();
             ctx.translate(p.x, p.y);
-            if (!reducedMotion && (hit.break || hit.counter))
+            if (!reducedMotion && !hit.secondary && (hit.break || hit.counter))
                 ImpactArt.focus(ctx, hit, t, p, scene.width, scene.height);
             ctx.scale(reach, reach);
             const angle = Math.atan2(tip.y - p.y, tip.x - p.x);

@@ -313,6 +313,45 @@ class TourAppearance {
         this.#current = stage;
     }
 }
+// One contact uniform per hit region. Materials shared with gloves, eyes or
+// the other athlete must never receive the strike. All regions use the same
+// shader program even when dormant, with no extra passes on first contact.
+class ContactBlink {
+    #pulse = new T.Vector4(0, 0, 0, 0);
+    constructor(group, ...surfaces) {
+        const copies = new Map();
+        for (const mesh of group.children) {
+            const source = mesh.material;
+            if (!surfaces.includes(source)) continue;
+            if (!copies.has(source)) {
+                const material = source.clone();
+                material.userData.blink = this.#pulse;
+                material.onBeforeCompile = (shader) => {
+                    shader.uniforms.blink = { value: this.#pulse };
+                    shader.fragmentShader =
+                        'uniform vec4 blink;\n' +
+                        shader.fragmentShader.replace(
+                            '#include <emissivemap_fragment>',
+                            `#include <emissivemap_fragment>
+                        if (blink.w > 0.0) {
+                            vec3 offset = vViewPosition + (viewMatrix * vec4(blink.xyz, 1.0)).xyz;
+                            float spot = 1.0 - smoothstep(0.05, 0.30, length(offset.xy));
+                            float rim = 1.0 - abs(normal.z);
+                            totalEmissiveRadiance += vec3(1.0, 0.82, 0.51) * blink.w * spot * (0.54 + rim * 1.5);
+                        }`,
+                        );
+                };
+                copies.set(source, material);
+            }
+            mesh.material = copies.get(source);
+        }
+    }
+    paint(cue) {
+        if (cue?.glow && cue.point) this.#pulse.set(cue.point.x, cue.point.y, cue.point.z, cue.glow);
+        else this.#pulse.w = 0;
+    }
+}
+
 export class DojangScene {
     #renderer;
     #scene;
@@ -330,6 +369,8 @@ export class DojangScene {
     #display = new T.OrthographicCamera();
     #bluePad;
     #redPad;
+    #blueHead;
+    #redHead;
     #bagPad;
     #ray;
     #focus;
@@ -539,9 +580,12 @@ export class DojangScene {
             return copy;
         });
         if (!film) {
-            this.#bluePad = this.#padMaterial(PARTS[1], builder.material(BLUE));
-            this.#redPad = this.#padMaterial(OPPONENT[1], builder.material(RED));
-            this.#bagPad = this.#padMaterial(BAG, builder.material(RED));
+            this.#bluePad = new ContactBlink(PARTS[1], builder.material(BLUE), builder.material(ACCENT));
+            this.#redPad = new ContactBlink(OPPONENT[1], builder.material(RED), RED_ACCENT);
+            const face = [builder.material(SKIN), builder.material(0x192039)];
+            this.#blueHead = new ContactBlink(PARTS[2], builder.material(BLUE), ...face);
+            this.#redHead = new ContactBlink(OPPONENT[2], builder.material(RED), ...face);
+            this.#bagPad = new ContactBlink(BAG, builder.material(RED), builder.material(0xf24c31));
         }
         this.#tour = new TourAppearance(builder, OPPONENT[2], panorama, RED);
         const marks = FighterEyes.marks();
@@ -597,14 +641,6 @@ export class DojangScene {
             cloth: set.#uniforms,
             eyes: [set.#blueEyes, set.#redEyes],
         };
-    }
-    #padMaterial(group, source) {
-        // Separate the struck surface from headbands, gloves and trim sharing the same color.
-        const pad = source.clone();
-        pad.emissive.setHex(0xffd599);
-        pad.emissiveIntensity = 0;
-        for (const mesh of group.children) if (mesh.material === source) mesh.material = pad;
-        return pad;
     }
     prepareCliff() {
         this.#ring.prepare(this.#renderer);
@@ -720,9 +756,13 @@ export class DojangScene {
                 f.redSeat ? f.match.playerHealth : f.match.opponentHealth,
                 cues?.blue,
             );
-        this.#bluePad.emissiveIntensity = opponent ? (cues?.red.glow ?? 0) : 0;
-        this.#redPad.emissiveIntensity = cues?.blue.glow ?? 0;
-        this.#bagPad.emissiveIntensity = cues?.blue.glow ?? 0;
+        const blueHit = opponent && cues?.red;
+        const redHit = opponent && cues?.blue;
+        this.#blueHead.paint(blueHit?.head && blueHit);
+        this.#redHead.paint(redHit?.head && redHit);
+        this.#bluePad.paint(!blueHit?.head && blueHit);
+        this.#redPad.paint(!redHit?.head && redHit);
+        this.#bagPad.paint(this.#bag.visible && cues?.blue);
         this.#uniforms[0].geometry.pose(this.#parts);
         this.#uniforms[1].visible = !!opponent;
         if (opponent) this.#uniforms[1].geometry.pose(this.#opponent);

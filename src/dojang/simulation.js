@@ -1346,7 +1346,13 @@ export class Dojang {
             },
         };
     }
+    // A display sample only. It never enters the checkpoint or the next tick.
+    #contactPose;
+    get contactPose() {
+        return this.#contactPose;
+    }
     advance(input) {
+        this.#contactPose = null;
         if (this.#phase === 'result') return this.snapshot();
         const dt = Math.max(0, input.dt);
         const stepTime = Math.min(0.1, dt);
@@ -1399,6 +1405,7 @@ export class Dojang {
                 this.#bagPoise.tick(DT);
                 if (playerHit) {
                     this.#bagPoise.hit(playerHit.poiseDamage);
+                    this.#substepPose(true);
                 }
             }
             if (this.#duel) {
@@ -1455,21 +1462,27 @@ export class Dojang {
                     this.#reason = 'time';
                     this.#result();
                 }
-                this.#substepPose(playerHit || opponentHit || this.#ring?.loss);
+                this.#substepPose(playerHit || opponentHit, this.#ring?.loss);
             }
         }
         const frame = this.snapshot();
         this.#history?.capture(frame);
         return frame;
     }
-    #substepPose(contact) {
-        // The outer advance already snapshots its last step. Keep exact
-        // contacts and boundary crossings between those samples. At 20 TPS
-        // also keep intermediate poses during the strike and its aftermath.
-        if (!this.#history || this.#remaining < DT) return;
-        const action = this.#fighter.phase || this.#opponent.phase || this.#phase === 'ending';
-        if (contact || (this.#online && action && Math.round(this.#remaining / DT) % 2 === 0))
-            this.#history.capture(this.snapshot());
+    #substepPose(contact, crossing) {
+        if (!contact && (!this.#history || this.#remaining < DT)) return;
+        const action = this.#online && (this.#fighter.phase || this.#opponent.phase || this.#phase === 'ending');
+        if (!contact && !crossing && !(action && Math.round(this.#remaining / DT) % 2 === 0)) return;
+        const frame = this.snapshot();
+        if (contact) {
+            const body = ({ root, bag, parts }) => ({ root, bag, parts });
+            this.#contactPose = {
+                clock: frame.clock,
+                ...body(frame),
+                opponent: frame.opponent && body(frame.opponent),
+            };
+        }
+        if (this.#remaining >= DT) this.#history?.capture(frame);
     }
     checkpoint() {
         const meta = {
@@ -1500,6 +1513,7 @@ export class Dojang {
         return out;
     }
     restore(buf) {
+        this.#contactPose = null;
         const size = new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(0, true);
         const d = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + size)), (_, v) =>
             v === '#inf' ? Infinity : v === '#-inf' ? -Infinity : v,

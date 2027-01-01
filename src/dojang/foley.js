@@ -199,8 +199,8 @@ export class DojangFoley {
                 const heavy = id === 'crack' || id === 'bagHeavy';
                 const bag = id === 'bag' || id === 'bagHeavy';
                 // Vinyl snap, compressed padding, then a short recoil.
-                const body = bag ? 92 : 144;
-                const tail = bag ? 59 : 36;
+                const body = bag ? 92 : heavy ? 118 : 158;
+                const tail = bag ? 59 : heavy ? 43 : 27;
                 s.air(0, 1.4, bag ? 10 : 6, 1100, 8200, bag ? 0.83 : 1.64);
                 s.air(1, 3, 17, 360, 2450, 1.45);
                 if (!bag) s.air(4, 1, 11, 1900, 9200, heavy ? 1.67 : 0.97);
@@ -209,9 +209,9 @@ export class DojangFoley {
                 s.mode(2, bag ? 497 : 756, 12, 0.24, 112, 5);
                 s.air(6, 5, tail, 96, 760, 1.06, 0.48);
                 if (heavy) {
-                    s.mode(9, 75, 72, 0.61, 73, 18);
-                    s.air(15, 1, 9, 720, 5100, 0.86);
-                    s.air(29, 3, 24, 250, 1440, 0.65);
+                    // One sharp attack settles into the low resonance of the pad.
+                    s.mode(5, 78, 78, 0.85, 68, 14);
+                    s.air(9, 3, 24, 250, 1440, 0.48);
                 }
                 if (bag) {
                     s.air(48, 9, 48, 150, 920, 0.71);

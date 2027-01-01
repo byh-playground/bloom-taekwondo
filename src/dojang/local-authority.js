@@ -194,6 +194,7 @@ export class LocalAuthority {
             presentationMs: this.#time,
             stable: {
                 ...stats(f),
+                ...(this.#game.contactPose && { contactPose: this.#game.contactPose }),
                 ...(f.boards ? { boards: f.boards } : {}),
                 ...(f.opponent ? { opponent: stats(f.opponent) } : {}),
                 targetPoise: f.targetPoise,
