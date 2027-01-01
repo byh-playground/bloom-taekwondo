@@ -97,9 +97,9 @@ export class Duel {
         this.timer = setInterval(hello, 400);
         hello();
     }
-    send(type, value) {
+    send(type) {
         if (this.room?.state !== 'open') return;
-        const bytes = encode.encode(JSON.stringify([this.round, type, value]));
+        const bytes = encode.encode(JSON.stringify([this.round, type]));
         if (!this.room.app.send(bytes)) this.fail();
     }
     start(round) {
@@ -115,7 +115,7 @@ export class Duel {
             onError: () => this.fail(),
         });
     }
-    receive([round, type, value]) {
+    receive([round, type]) {
         if (type === 'ready') {
             // A disconnect may have lost the host's first begin packet.
             if (!this.guest && this.round > 1 && round === this.round - 1) this.send('begin');

@@ -100,8 +100,10 @@ async function exercise(invite, rtt) {
                                     window.clicked = 0;
                                 }
                                 for (const f of data.confirmed ?? []) {
-                                    if (f.result && f.result.id > window.events.length)
-                                        window.events.push([f.tick, f.result.label, f.cut?.part ?? null]);
+                                    if (!f.result || f.result.seat !== undefined || f.result.id === window.lastEvent)
+                                        continue;
+                                    window.lastEvent = f.result.id;
+                                    window.events.push([f.tick, f.result.label, f.cut?.part ?? null]);
                                 }
                                 if (data.local.phase === 'swing') window.swung = true;
                                 if (window.advancing) {
@@ -164,21 +166,13 @@ async function exercise(invite, rtt) {
         await a.keyboard.down('w');
         await a.waitForFunction(() => !window.advancing);
         await a.keyboard.up('w');
-        await b.touchscreen.tap(222, 173);
+        await b.waitForTimeout(600);
+        await b.touchscreen.tap(251, 174);
         await b.waitForFunction(() => !window.frameState.outside);
         await b.waitForTimeout(500);
         await a.mouse.click(560, 166, { button: 'right' });
         await a.waitForTimeout(1400);
-        console.log(
-            'guard',
-            await all((p) =>
-                p.evaluate(() => [
-                    window.events,
-                    window.frameState.pose,
-                    window.frameState.players.map((p) => p[0][0]),
-                ]),
-            ),
-        );
+        await all((p) => p.waitForFunction(() => window.events.some((e) => /막기|방어|쳐내기/.test(e[1]))));
         await b.touchscreen.tap(490, 102);
         await b.waitForFunction(() => window.frameState.outside);
         await b.waitForTimeout(350);
