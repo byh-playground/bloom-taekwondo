@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
 const root = process.cwd();
-const shot = (page, name) => page.screenshot({ path: join(tmpdir(), `judo-place-${name}.png`) });
+const shot = (page, name) => page.screenshot({ path: join(tmpdir(), `judo-free-${name}.png`) });
 const types = {
     '.html': 'text/html',
     '.js': 'text/javascript',
@@ -136,7 +136,7 @@ assert.equal((await sample(page, 1)).turn, false);
 // The same primary button can place either foot. A fresh right press
 // kicks the placed foot even after letting go and moving the pointer away.
 for (const [side, x, y, dy] of [
-    ['left', 455, 509, -44],
+    ['left', 455, 509, -16],
     ['right', 513, 565, 44],
 ]) {
     await page.keyboard.press('KeyR');
@@ -218,6 +218,47 @@ for (const [label, y, dy] of [
     assert.deepEqual(outcome, [0, 1], label + ' sweep should drop only the opponent');
 }
 
+// Use a fresh camera for a placement beyond the old mat-only limit.
+await page.reload();
+await page.waitForFunction(() => globalThis.__judo, null, { polling: 50 });
+await advance(30);
+await page.mouse.move(640, 422);
+await page.mouse.down();
+const freeSide = chosen(await input(page));
+await advance(38);
+const raised = await sample(page, 0, freeSide);
+const reach = await page.evaluate((side) => {
+    const p = globalThis.__judo.match.player;
+    const foot = p.footPosition(side);
+    return Math.hypot(foot.x - p.root.x, foot.z - p.root.z);
+}, freeSide);
+assert.ok(raised.foot.y > 0.5 && reach > 0.65 && !raised.kick);
+await shot(page, 'raised');
+await page.mouse.down({ button: 'right' });
+await advance(25);
+const peak = await sample(page, 0, freeSide);
+assert.ok(peak.foot.y > raised.foot.y + 0.25);
+await shot(page, 'upswing');
+await page.mouse.up({ button: 'right' });
+await page.mouse.up();
+// A continuous drag can also lift and lower the same foot without a kick.
+await page.reload();
+await page.waitForFunction(() => globalThis.__judo, null, { polling: 50 });
+await advance(30);
+await page.mouse.move(480, 540);
+await page.mouse.down();
+const dragging = chosen(await input(page));
+assert.equal((await input(page)).aim[dragging].y, 0);
+await page.mouse.move(760, 540, { steps: 5 });
+const extended = (await input(page)).aim[dragging];
+assert.ok(extended.y > 0.3, 'a long horizontal reach lifts the ankle');
+await page.mouse.move(600, 370, { steps: 5 });
+const liftedAim = (await input(page)).aim[dragging];
+assert.ok(liftedAim.y > 0.65);
+await page.mouse.move(500, 540, { steps: 5 });
+assert.equal((await input(page)).aim[dragging].y, 0);
+await page.mouse.up();
+assert.equal((await input(page)).kick, null);
 // Mobile viewport + touch buttons.
 const mobile = await browser.newPage({
     viewport: { width: 390, height: 844 },
@@ -236,13 +277,14 @@ await sendTouch('touchStart', { x, y });
 await sendTouch('touchMove', { x, y: y - 70 });
 const dragged = await input(mobile);
 const side = chosen(dragged);
-assert.equal(dragged.aim[side].y, 0);
+assert.ok(dragged.aim[side].y > 0.25, 'upward thumb drag should raise the foot');
 await sample(mobile, 9, side);
 await shot(mobile, 'mobile-drag');
 await sendTouch('touchEnd');
 assert.equal((await input(mobile)).kick, null);
 const low = await sample(mobile, 4, side);
 assert.deepEqual(low.aim, dragged.aim[side]);
+assert.ok(low.foot.y > 0.2);
 const kickBox = await mobile.locator('#foot-kick').boundingBox();
 await sendTouch('touchStart', { x: kickBox.x + kickBox.width / 2, y: kickBox.y + kickBox.height / 2 });
 assert.equal((await input(mobile)).kick, side);

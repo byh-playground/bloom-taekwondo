@@ -3,7 +3,7 @@
 // simulation in ./sim.js (PhysicalRig + trained footwork/reaction nets).
 import * as THREE from 'three';
 import { AudioPlayer } from '../../sdk/audio.js';
-import { JudoMatch, READY, HZ, TUNING } from './sim.js';
+import { JudoMatch, READY, HZ, TUNING, footReach } from './sim.js';
 import { DobokGeometry } from '../dojang/dobok.js';
 
 await READY;
@@ -163,17 +163,43 @@ marker.renderOrder = 2;
 marker.visible = false;
 scene.add(marker);
 
-// Cache the mat point on input, so the tracking camera never drags a planted foot.
+// Blend from the mat to a vertical plane through the fighters. The ankle
+// band stays on the floor so a sweep still works in front of either leg.
 function reachable(point) {
     const root = match.player.root;
-    return point.clone().sub(root).setY(0).clampLength(0, TUNING.stepReach).add(root);
+    const y = point.y <= 0.065 ? 0 : Math.min(point.y, TUNING.aimHeight);
+    return point.clone().sub(root).setY(0).clampLength(0, footReach(y)).add(root).setY(y);
 }
-function groundPoint(e) {
+// Reaching well past a normal step also raises the ankle, even with a
+// horizontal drag. Leave the near part of the mat available for hooks.
+function extend(point, distance) {
+    point.y = Math.max(point.y, 0.6 * THREE.MathUtils.smoothstep(distance, 0.62, 1.08));
+    return reachable(point);
+}
+function footPoint(e) {
     const ndc = new THREE.Vector2((2 * e.clientX) / innerWidth - 1, 1 - (2 * e.clientY) / innerHeight);
     ray.setFromCamera(ndc, camera);
-    // Rays above the horizon still indicate a step toward the far edge.
-    const point = ray.ray.intersectPlane(tatami, new THREE.Vector3()) ?? ray.ray.at(30, new THREE.Vector3());
-    return reachable(point);
+    const { player, opponent } = match;
+    const forward = opponent.root.clone().sub(player.root).setY(0).normalize();
+    const normal = new THREE.Vector3(-forward.z, 0, forward.x);
+    const view = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    if (normal.dot(view) < 0) normal.negate();
+    // At end-on angles keep the aiming surface facing the camera.
+    const facing = THREE.MathUtils.smoothstep(normal.dot(view), 0.4, 0.8);
+    normal.lerp(view, 1 - facing).normalize();
+    const center = player.root.clone().lerp(opponent.root, 0.5);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, center);
+    const high = ray.ray.intersectPlane(plane, new THREE.Vector3());
+    const low = ray.ray.intersectPlane(tatami, new THREE.Vector3());
+    if (!high) return reachable(low ?? player.root);
+    if (!low) return reachable(high);
+    const blend = THREE.MathUtils.smoothstep(high.y, 0.22, 0.55);
+    const point = low.lerp(high, blend);
+    // Only the sideways distance should lift a low mouse target. Depth
+    // on the mat remains available for dragging across an ankle.
+    const dx = point.x - player.root.x,
+        dz = point.z - player.root.z;
+    return extend(point, Math.abs(dx * view.z - dz * view.x));
 }
 // Compare actual soles, including during a pivot. Prefer to keep the
 // better grounded foot planted when the two paths are nearly equal.
@@ -208,7 +234,7 @@ function trackMouse(e) {
     mouseButtons = buttons;
     if (pressed & 2) {
         // Consume the placement, even if the primary button is still held.
-        kick(groundPoint(e));
+        kick(footPoint(e));
         dragSide = null;
         return;
     }
@@ -217,7 +243,7 @@ function trackMouse(e) {
         return;
     }
     if (pressed & 1 || dragSide) {
-        const point = groundPoint(e);
+        const point = footPoint(e);
         dragSide ??= chooseFoot(point);
         place(point, dragSide);
     }
@@ -353,9 +379,21 @@ placeEl.addEventListener('pointermove', (e) => {
     const drag = footDrag;
     if (!drag || drag.id !== e.pointerId || drag.consumed) return;
     const delta = new THREE.Vector3(e.clientX - drag.x, 0, e.clientY - drag.y);
-    const direction = camera.getWorldDirection(new THREE.Vector3());
-    const offset = delta.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-direction.x, -direction.z));
-    const point = reachable(drag.start.clone().addScaledVector(offset, TUNING.stepReach / 68));
+    const direction = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+
+    // Short vertical drags sweep across the mat. Longer upward drags
+    // raise the foot while horizontal motion keeps steering it.
+    const rise = Math.max(0, -delta.z - 36);
+    const y = Math.max(0, drag.start.y + (rise - Math.max(0, delta.z)) / 92);
+    const offset = delta
+        .clone()
+        .setZ(delta.z + rise)
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-direction.x, -direction.z));
+    const target = drag.start
+        .clone()
+        .addScaledVector(offset, TUNING.stepReach / 68)
+        .setY(y);
+    const point = extend(target, (Math.abs(delta.x) * TUNING.stepReach) / 68);
     if (delta.length() >= 10) drag.side ??= chooseFoot(point);
     place(point, drag.side ?? placement?.side);
     delta.clampLength(0, 28);
@@ -420,7 +458,10 @@ function command() {
         (match.player.stepConsumed ||
             match.player.down ||
             match.player.recovering ||
-            (!dragSide && !footDrag && placement.point.distanceTo(match.player.root) > TUNING.stepReach + 0.18))
+            (!dragSide &&
+                !footDrag &&
+                Math.hypot(placement.point.x - match.player.root.x, placement.point.z - match.player.root.z) >
+                    footReach(placement.point.y) + 0.18))
     ) {
         placement = null;
     }
@@ -474,7 +515,14 @@ function frame(now) {
     }
 
     marker.visible = !!placement;
-    if (placement) marker.position.copy(reachable(placement.point)).setY(0.025);
+    if (placement) {
+        marker.position.copy(reachable(placement.point));
+        if (marker.position.y > 0.08) marker.quaternion.copy(camera.quaternion);
+        else {
+            marker.position.y = 0.025;
+            marker.rotation.set(-Math.PI / 2, 0, 0);
+        }
+    }
     // Freeze only the exact landing pose. Fixed steps and input continue.
     const age = now - impactAt;
     if (age >= 50 || reducedMotion.matches) impactPose = null;
