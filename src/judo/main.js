@@ -141,44 +141,16 @@ for (let i = 0; i < 4; i++) {
     gripLines.push(line);
 }
 
-// ---- Input: WASD + left/right click only (R reset). ----
-// Mobile mirrors the same structure: hold a foot button to lift that foot,
-// then drag the same finger without releasing to swing; release to plant.
-// Every pointer is tracked separately so the stick, either foot button, or
-// both foot buttons can be held at once without stealing each other's drag.
+// Keep turning independent of stepping and foot aim.
 const keys = new Set();
 const buttons = { left: false, right: false };
-let mouseVel = { x: 0, y: 0 };
-
-// A slow drag only repositions the lifted foot; a fast flick whips it.
-function feedSwing(dx, dy, dt) {
-    const clampVel = (v) => Math.max(-3500, Math.min(3500, v));
-    mouseVel.x = mouseVel.x * 0.45 + clampVel(dx / dt) * 0.55;
-    mouseVel.y = mouseVel.y * 0.45 + clampVel(dy / dt) * 0.55;
-}
-// Feed every coalesced sample so a fast finger flick is not under-read.
-// Sample timestamps (not handler time) measure the drag, so holding the
-// foot up before flicking, or a busy frame, cannot dilute swing speed.
 function feedDrag(track, e) {
-    const samples = e.getCoalescedEvents?.() ?? [];
-    for (const s of samples.length ? samples : [e]) {
-        // A long pause means the finger was holding still (foot lifted,
-        // waiting): restart the drag here instead of diluting the flick.
-        if (s.timeStamp - track.t > 200) {
-            track.x = s.clientX;
-            track.y = s.clientY;
-            track.t = s.timeStamp;
-            continue;
-        }
-        const dt = Math.max(1, s.timeStamp - track.t) / 1000;
-        feedSwing(s.clientX - track.x, s.clientY - track.y, dt);
-        track.x = s.clientX;
-        track.y = s.clientY;
-        track.t = s.timeStamp;
-    }
+    track.x = e.clientX;
+    track.y = e.clientY;
 }
 
 addEventListener('keydown', (e) => {
+    if (e.code === 'Space') e.preventDefault();
     keys.add(e.code);
     if (e.code === 'KeyR') reset();
 });
@@ -190,11 +162,10 @@ function trackMouse(e) {
     buttons.right = Boolean(e.buttons & 2);
     if (!buttons.left && !buttons.right) {
         mouseTrack = null;
-        mouseVel = { x: 0, y: 0 };
     } else if (mouseTrack) {
         feedDrag(mouseTrack, e);
     } else {
-        mouseTrack = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+        mouseTrack = { x: e.clientX, y: e.clientY };
     }
 }
 canvas.addEventListener('pointerdown', (e) => {
@@ -212,43 +183,57 @@ addEventListener('blur', () => {
     if (mouseTrack) trackMouse({ buttons: 0 });
 });
 
-// Mobile: virtual stick (left thumb), foot buttons (right thumb).
+// The turn pad also steers when dragged, leaving the other thumb free to aim.
 const stick = { x: 0, y: 0, id: null };
 const stickEl = document.querySelector('#stick');
 const knobEl = document.querySelector('#knob');
-stickEl.addEventListener('contextmenu', (e) => e.preventDefault());
-stickEl.addEventListener('pointerdown', (e) => {
-    if (stick.id !== null) return;
-    e.preventDefault();
-    stick.id = e.pointerId;
-    try {
-        stickEl.setPointerCapture(e.pointerId);
-    } catch {
-        // Synthetic pointers have nothing to capture; tracking still works.
-    }
-});
-stickEl.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== stick.id) return;
-    const r = stickEl.getBoundingClientRect();
-    let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
-    let dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
-    const len = Math.hypot(dx, dy);
-    if (len > 1) {
-        dx /= len;
-        dy /= len;
-    }
-    stick.x = dx;
-    stick.y = dy;
-    knobEl.style.transform = `translate(${dx * 34}px, ${dy * 34}px)`;
-});
-const stickEnd = (e) => {
-    if (e.pointerId !== stick.id) return;
+const turnEl = document.querySelector('#turn');
+let turnId = null;
+let originX, originY;
+function releaseStick() {
     stick.id = null;
     stick.x = stick.y = 0;
     knobEl.style.transform = '';
-};
-stickEl.addEventListener('pointerup', stickEnd);
-stickEl.addEventListener('pointercancel', stickEnd);
+}
+function releaseTurn() {
+    turnId = null;
+    turnEl.classList.remove('on');
+}
+addEventListener('blur', () => {
+    releaseStick();
+    releaseTurn();
+});
+for (const pad of [stickEl, turnEl]) {
+    pad.addEventListener('contextmenu', (e) => e.preventDefault());
+    pad.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (pad === turnEl) {
+            if (turnId !== null) return;
+            turnId = e.pointerId;
+            turnEl.classList.add('on');
+        } else if (stick.id !== null) return;
+        pad.setPointerCapture(e.pointerId);
+        if (stick.id !== null) return;
+        stick.id = e.pointerId;
+        const r = pad.getBoundingClientRect();
+        originX = pad === turnEl ? e.clientX : r.left + r.width / 2;
+        originY = pad === turnEl ? e.clientY : r.top + r.height / 2;
+    });
+    pad.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== stick.id) return;
+        const dx = e.clientX - originX;
+        const dy = e.clientY - originY;
+        const radius = Math.max(stickEl.clientWidth / 2, Math.hypot(dx, dy));
+        stick.x = dx / radius;
+        stick.y = dy / radius;
+        knobEl.style.transform = `translate(${stick.x * 34}px, ${stick.y * 34}px)`;
+    });
+    const release = (e) => {
+        if (e.pointerId === stick.id) releaseStick();
+        if (e.pointerId === turnId) releaseTurn();
+    };
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(event, release);
+}
 
 // Foot buttons: press lifts the foot, dragging the held finger swings it,
 // release plants it back into automatic gait/balance. Pointer capture keeps
@@ -273,7 +258,6 @@ for (const [id, side] of [
             id: e.pointerId,
             x: e.clientX,
             y: e.clientY,
-            t: e.timeStamp,
             ox: e.clientX,
             oy: e.clientY,
         };
@@ -294,8 +278,7 @@ for (const [id, side] of [
         el.style.transform = `translate(${dx}px, ${dy}px)`;
     });
     const off = (e) => {
-        const drag = footDrag[side];
-        if (!drag || e.pointerId !== drag.id) return;
+        if (!footDrag[side] || (e.type !== 'blur' && e.pointerId !== footDrag[side].id)) return;
         footDrag[side] = null;
         buttons[side] = false;
         el.classList.remove('on');
@@ -303,6 +286,8 @@ for (const [id, side] of [
     };
     el.addEventListener('pointerup', off);
     el.addEventListener('pointercancel', off);
+    el.addEventListener('lostpointercapture', off);
+    addEventListener('blur', off);
 }
 
 // Project onto the vertical plane through both fighters. At end-on angles
@@ -356,12 +341,12 @@ function command() {
     move.x += stick.x;
     move.z += stick.y;
     if (move.lengthSq() > 1) move.normalize();
-    move.multiplyScalar(match.gripped ? TUNING.gripSpeed + 0.45 : TUNING.walkSpeed);
+    move.multiplyScalar(match.gripped ? TUNING.gripSpeed : TUNING.walkSpeed);
     return {
         move,
+        turn: keys.has('Space') || turnId !== null,
         aim: { left: footAim('left'), right: footAim('right') },
         lift: { left: buttons.left, right: buttons.right },
-        swing: { ...mouseVel },
     };
 }
 
@@ -391,8 +376,6 @@ function frame(now) {
         accumulator -= 1 / HZ;
         steps++;
     }
-    mouseVel.x *= 0.72;
-    mouseVel.y *= 0.72;
 
     playerView.update(snap.player.parts);
     opponentView.update(snap.opponent.parts);

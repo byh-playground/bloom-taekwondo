@@ -1,5 +1,5 @@
 // BLOOM Judo mockup verification: real taekwondo active ragdoll, grip
-// springs, foot lift + mouse swing. No scripted falls anywhere below;
+// springs, stepping, pivoting and foot aim. No scripted falls anywhere below;
 // every outcome is read back from the physics state.
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
@@ -9,7 +9,8 @@ await READY;
 const idle = {
     move: new Vector3(),
     lift: { left: false, right: false },
-    swing: { x: 0, y: 0 },
+    aim: {},
+    turn: false,
 };
 function run(seconds, commandAt, opts) {
     const m = new JudoMatch(opts);
@@ -44,47 +45,80 @@ function run(seconds, commandAt, opts) {
     assert.equal(m.opponent.falls, 0, 'push/pull alone should not guarantee a fall');
     console.log('push-pull ok, opponent min hip', minO.toFixed(2));
 }
-// Foot lift + whip swing hooks the leg and topples the opponent.
+// Same approach, then hold one movement key for 1.5 seconds. Both
+// athletes must travel with the grip, even when circling sideways.
+function clinch() {
+    const m = new JudoMatch();
+    for (let i = 0; i < HZ; i++) m.step({ ...idle, move: new Vector3(i < 56 ? 1.85 : 0, 0, 0) });
+    assert.ok(m.gripped);
+    return m;
+}
+for (const axis of ['x', 'z'])
+    for (const sign of [-1, 1]) {
+        const m = clinch();
+        const start = [m.player.root[axis], m.opponent.root[axis]];
+        const move = new Vector3();
+        move[axis] = sign * 1.85;
+        for (let i = 0; i < 1.5 * HZ; i++) assert.ok(m.step({ ...idle, move }).gripped);
+        const player = (m.player.root[axis] - start[0]) * sign;
+        const opponent = (m.opponent.root[axis] - start[1]) * sign;
+        console.log('clinch', axis, sign, player.toFixed(2), opponent.toFixed(2));
+        assert.ok(player > 0.7 && opponent > 0.25, 'each athlete should follow the step');
+        assert.equal(m.player.falls + m.opponent.falls, 0);
+    }
 {
-    const { m, maxLift } = run(14, (t, match) => {
-        const cycle = t % 2.2;
-        return {
-            ...idle,
-            move: new Vector3(match.gripped ? 0.55 : 1.6, 0, 0),
-            lift: { left: false, right: match.gripped && cycle > 0.4 && cycle < 1.5 },
-            swing: match.gripped && cycle > 0.75 && cycle < 1.1 ? { x: 2600, y: 700 } : { x: 0, y: 0 },
-        };
-    });
-    assert.ok(maxLift > 0.9, 'click should lift the foot fully');
-    assert.ok(m.opponent.falls >= 1, `swing sweep should topple opponent, falls=${m.opponent.falls}`);
-    assert.equal(m.player.falls, 0, 'attacker should stay up on a clean sweep');
-    console.log('lift+swing throw ok');
+    const m = clinch();
+    const facing = () =>
+        new Vector3(1, 0, 0)
+            .applyQuaternion(m.player.bodies[0].rotation())
+            .dot(m.opponent.root.clone().sub(m.player.root).normalize());
+    for (let i = 0; i < HZ; i++) assert.ok(m.step({ ...idle, turn: true }).gripped);
+    assert.ok(facing() < -0.8, 'turn the physical pelvis away');
+    for (let i = 0; i < HZ; i++) m.step(idle);
+    assert.ok(facing() > 0.8, 'return to face the opponent');
+    assert.equal(m.player.falls + m.opponent.falls, 0);
 }
-// Guide the right foot between the legs, then drive forward and sweep up.
-for (const speed of [0, 0.55]) {
-    const { m } = run(2, (t, match) => {
-        const held = match.gripped && t > 0.4 && t < 1.5;
-        const progress = (t - 0.75) / 0.21;
-        const arc = Math.max(0, Math.min(1, progress));
-        const target = match.player.root.clone().add(new Vector3(0.52 + 0.84 * arc, 0.12 + 0.77 * arc, 0));
-        return {
-            move: new Vector3(match.gripped ? speed : 1.6, 0, 0),
-            lift: { left: false, right: held },
-            aim: { left: null, right: held ? target : null },
-            swing: held && progress >= 0 && progress < 1 ? { x: 800, y: -160 / 0.21 } : idle.swing,
-        };
-    });
-    assert.equal(m.player.falls, 0);
-    assert.equal(m.opponent.falls, speed ? 1 : 0, 'the same arc needs the right entry distance');
+// Compare the same entry and lateral step with and without the pivot
+// or leg. No command specifies a technique, hit, or fall.
+for (const [pivot, leg] of [
+    [false, true],
+    [true, false],
+    [true, true],
+]) {
+    const m = new JudoMatch();
+    let released = false;
+    for (let i = 0; i < 4 * HZ; i++) {
+        const turn = pivot && i >= 96 && i < 286;
+        const right = leg && i >= 145 && i < 235;
+        const arc = Math.max(0, Math.min(1, (i - 171) / 32));
+        const dir = m.opponent.root.clone().sub(m.player.root).normalize();
+        const target = m.player.root
+            .clone()
+            .addScaledVector(dir, 0.45 + arc * 0.25)
+            .setY(0.15 + arc * 0.94);
+        const move =
+            i < 56 || (i >= 96 && i < 175) ? new Vector3(1.85, 0, 0) : i < 96 ? new Vector3() : new Vector3(0, 0, 1.85);
+        m.step({ move, turn, lift: { left: false, right }, aim: { right: right ? target : null } });
+        if (m.opponent.falls && !m.gripped) released = true;
+    }
+    assert.equal(m.opponent.falls, pivot && leg ? 1 : 0);
+    if (pivot && leg) {
+        assert.equal(m.player.falls, 0);
+        assert.ok(released, 'release grip after the fall');
+    }
 }
-console.log('aimed rising sweep ok');
+console.log('pivot, sweep and release ok');
 // Mouse-shake spam is not a dominant strategy.
 {
     const { m } = run(12, (t, match) => ({
         ...idle,
         move: new Vector3(match.gripped ? 0.3 : 1.6, 0, 0),
         lift: { left: false, right: match.gripped },
-        swing: match.gripped ? { x: Math.sin(t * 14) * 3000, y: Math.cos(t * 11) * 1200 } : { x: 0, y: 0 },
+        aim: {
+            right: match.player.root
+                .clone()
+                .add(new Vector3(Math.sin(t * 14) * 0.8, 0.35 + 0.25 * Math.cos(t * 11), 0)),
+        },
     }));
     assert.equal(m.opponent.falls, 0, 'shaking should not throw a defending opponent');
     console.log('shake spam ok');
@@ -95,28 +129,11 @@ console.log('aimed rising sweep ok');
         ...idle,
         move: new Vector3(match.gripped ? 0 : 1.6, 0, 0),
         lift: { left: match.gripped, right: match.gripped },
-        swing: match.gripped ? { x: Math.sin(t * 9) * 2600, y: 600 } : { x: 0, y: 0 },
+        aim: { left: match.player.root.clone().setY(0.55), right: match.player.root.clone().setY(0.55) },
     }));
     assert.equal(m.opponent.falls, 0, 'both-feet-up should not throw the opponent');
     assert.ok(minP < 0.72, 'both-feet-up should destabilise the attacker');
     console.log('both-lift tradeoff ok');
-}
-// Grip releases when the opponent goes down.
-{
-    const m = new JudoMatch();
-    let releasedAfterFall = false;
-    for (let t = 0; t < 16 * HZ; t++) {
-        const cycle = (t / HZ) % 2.2;
-        m.step({
-            ...idle,
-            move: new Vector3(m.gripped ? 0.55 : 1.6, 0, 0),
-            lift: { left: false, right: m.gripped && cycle > 0.4 && cycle < 1.5 },
-            swing: m.gripped && cycle > 0.75 && cycle < 1.1 ? { x: 2600, y: 700 } : { x: 0, y: 0 },
-        });
-        if (m.opponent.falls > 0 && !m.gripped) releasedAfterFall = true;
-    }
-    assert.ok(m.opponent.falls >= 1 && releasedAfterFall, 'grip should release on a fall');
-    console.log('grip release on fall ok');
 }
 // Defence from the same verbs: step away from the threat, or counter-swing.
 {
@@ -127,17 +144,7 @@ console.log('aimed rising sweep ok');
         return { ...idle, move: threat ? away.multiplyScalar(1.6) : new Vector3() };
     });
     assert.ok(stepped.m.player.falls <= still.m.player.falls, 'stepping away should not hurt');
-    const counter = run(40, (t, match) => {
-        const threat = Math.max(match.opponent.lift.left, match.opponent.lift.right) > 0.5;
-        return {
-            ...idle,
-            move: new Vector3(threat ? -1.2 : 0, 0, threat ? 0.8 : 0),
-            lift: { left: false, right: threat },
-            swing: threat ? { x: -2600, y: 800 } : { x: 0, y: 0 },
-        };
-    });
-    assert.ok(counter.m.opponent.falls >= 1, 'counter-swing should be able to throw the attacker');
-    console.log('defence/counter ok');
+    console.log('defensive step ok');
 }
 // Quick reset restores a clean exchange.
 {
