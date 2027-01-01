@@ -1,0 +1,67 @@
+import { Vector3, MathUtils } from 'three';
+
+// Find the opening at the height of the instep. Feet can point sideways,
+// so use the shin segments instead of the centres of the toes.
+function shin(athlete, index, height) {
+    const body = athlete.bodies[index];
+    const point = new Vector3().copy(body.translation());
+    const axis = new Vector3(0, 1, 0).applyQuaternion(body.rotation());
+    const span = Math.abs(axis.y) < 0.001 ? 0 : MathUtils.clamp((height - point.y) / axis.y, -0.235, 0.235);
+    return point.addScaledVector(axis, span).setY(height);
+}
+function opening(opponent, height = 0.23) {
+    return shin(opponent, 4, height).lerp(shin(opponent, 7, height), 0.5);
+}
+
+function entryWeight(player, opponent, point) {
+    if (!opponent.upright() || !player.upright()) return 0;
+    const gap = opening(opponent).setY(0);
+    const flat = point.clone().setY(0);
+    const distance = Math.min(flat.distanceTo(gap), flat.distanceTo(opponent.root));
+    const near = 1 - MathUtils.smoothstep(player.root.distanceTo(opponent.root), 0.56, 0.8);
+    const low = 1 - MathUtils.smoothstep(point.y, 0.24, 0.5);
+    return near * low * (1 - MathUtils.smoothstep(distance, 0.15, 0.33));
+}
+
+function toeDirection(player, opponent) {
+    const span = shin(opponent, 7, 0.23).sub(shin(opponent, 4, 0.23));
+    const normal = new Vector3(-span.z, 0, span.x).normalize();
+    if (normal.dot(opponent.root.clone().sub(player.root)) < 0) normal.negate();
+    return normal;
+}
+
+export function liftEntry(match, entry) {
+    if (!entry || !match.opponent.upright() || match.player.root.distanceTo(match.opponent.root) >= 0.8) return null;
+    return { ...entry, through: opening(match.opponent, 0.45) };
+}
+
+export function placementAt(match, point, side) {
+    const { player, opponent } = match;
+    const weight = entryWeight(player, opponent, point);
+    const entry = weight ? { side, weight, toe: toeDirection(player, opponent) } : null;
+    const forward = opponent.root.clone().sub(player.root).normalize();
+    const placement = { side, point: point.clone(), raw: point, start: match.time, forward, entry };
+    updateEntry(match, placement);
+    return placement;
+}
+
+// Sample the moving opening for one reach only. A later drag moves the
+// placed foot in world space, with no constraint to the other athlete.
+export function updateEntry(match, placement) {
+    const { raw, entry, point, start } = placement;
+    if (!entry || placement.drag || match.time - start >= 0.2) return;
+    const gap = opening(match.opponent, Math.max(0.23, raw.y));
+    // Put the ankle through the opening, rather than just the toe.
+    gap.addScaledVector(placement.forward, 0.09);
+    point.copy(raw).lerp(gap, entry.weight);
+}
+
+// Hand off to manual control at the first drag. Measure from one fixed
+// origin so a swipe works the same at any pointer event rate.
+export function dragPlacement(placement, raw) {
+    const { point, entry } = placement;
+    placement.drag ??= { start: point.clone(), weight: entry.weight };
+    const delta = raw.clone().sub(placement.raw);
+    point.copy(placement.drag.start).add(delta);
+    entry.weight = placement.drag.weight * (1 - MathUtils.smoothstep(delta.length(), 0.04, 0.26));
+}

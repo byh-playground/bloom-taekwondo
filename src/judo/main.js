@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { AudioPlayer } from '../../sdk/audio.js';
 import { JudoMatch, READY, HZ, TUNING, footReach } from './sim.js';
+import { dragPlacement, liftEntry, placementAt, updateEntry } from './foot-aim.js';
 import { athleteView } from '../dojang/athlete-view.js';
 
 await READY;
@@ -82,6 +83,7 @@ for (let i = 0; i < 4; i++) {
 const keys = new Set();
 let placement = null;
 let pendingKick = null;
+let pendingEntry = null;
 const ray = new THREE.Raycaster();
 const tatami = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const marker = new THREE.Mesh(
@@ -146,12 +148,16 @@ function chooseFoot(point) {
     };
     return cost('left') < cost('right') ? 'left' : 'right';
 }
-function place(point, side = chooseFoot(point)) {
-    placement = { point, side };
+function place(point, side = chooseFoot(point), dragging = false) {
+    if (dragging && placement?.side === side && placement.entry && match.time > placement.start) {
+        dragPlacement(placement, point);
+    } else placement = placementAt(match, point, side);
 }
 function kick(point) {
     if (pendingKick || match.player.down || match.player.recovering) return;
     pendingKick = placement?.side ?? chooseFoot(point);
+    const entry = placement ? placement.entry : placementAt(match, frontStep(), pendingKick).entry;
+    pendingEntry = liftEntry(match, entry);
     placement = null;
 }
 
@@ -181,7 +187,7 @@ function trackMouse(e) {
     if (pressed & 1 || dragSide) {
         const point = footPoint(e);
         dragSide ??= chooseFoot(point);
-        place(point, dragSide);
+        place(point, dragSide, !(pressed & 1));
     }
 }
 canvas.addEventListener('pointerdown', (e) => {
@@ -200,6 +206,7 @@ function clearFeet() {
     dragSide = null;
     placement = null;
     pendingKick = null;
+    pendingEntry = null;
     footDrag = null;
     kickId = null;
     placeEl.style.transform = '';
@@ -331,7 +338,7 @@ placeEl.addEventListener('pointermove', (e) => {
         .setY(y);
     const point = extend(target, (Math.abs(delta.x) * TUNING.stepReach) / 68);
     if (delta.length() >= 10) drag.side ??= chooseFoot(point);
-    place(point, drag.side ?? placement?.side);
+    place(point, drag.side ?? placement?.side, true);
     delta.clampLength(0, 28);
     placeEl.style.transform = 'translate(' + delta.x + 'px,' + delta.z + 'px)';
 });
@@ -408,6 +415,7 @@ function command() {
         turn: keys.has('Space') || turnId !== null,
         aim,
         kick: pendingKick,
+        entry: pendingEntry ?? placement?.entry,
     };
 }
 
@@ -433,6 +441,7 @@ function frame(now) {
     let snap = match.snapshot();
     let steps = 0;
     while (accumulator >= 1 / HZ && steps < 16) {
+        if (placement) updateEntry(match, placement);
         snap = match.step(cmd);
         if (snap.ippons + snap.opponentIppons > lastIppon) {
             impactAt = now;
@@ -448,6 +457,7 @@ function frame(now) {
         lastIppon = snap.ippons + snap.opponentIppons;
         // Consume the press once, even when a frame contains several substeps.
         pendingKick = cmd.kick = null;
+        pendingEntry = null;
         accumulator -= 1 / HZ;
         steps++;
     }

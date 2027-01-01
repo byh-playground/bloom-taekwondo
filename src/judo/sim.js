@@ -213,7 +213,7 @@ export class JudoAthlete {
     }
 
     // Launch from the physical foot even if contact blocked the aimed position.
-    motionCommand({ move, turn, aim, kick }) {
+    motionCommand({ move, turn, aim, kick, entry }) {
         const targets = {};
         const lift = { left: false, right: false };
         if (this.recovering || this.down) {
@@ -244,6 +244,7 @@ export class JudoAthlete {
             const origin = new Vector3().copy(foot.translation());
             this.#kick = {
                 side: kick,
+                entry,
                 origin,
                 pivot: turn,
                 elapsed: 0,
@@ -267,6 +268,13 @@ export class JudoAthlete {
                 .clone()
                 .addScaledVector(direction, 0.55 * height)
                 .setY(start + height * (peak - start));
+            // Aim through the opening sampled on press. Later movement
+            // of the other athlete cannot steer a kick already in flight.
+            entry = this.#kick.entry;
+            if (entry?.through) {
+                const high = targets[side].y;
+                targets[side].lerp(entry.through, height * entry.weight).setY(high);
+            }
             if (elapsed > TUNING.kickRise) {
                 const follow = clamp((elapsed - TUNING.kickRise) / 0.24, 0, 1);
                 targets[side].lerp(this.#root.clone().addScaledVector(this.#velocity, 0.18).setY(0.065), follow);
@@ -277,7 +285,7 @@ export class JudoAthlete {
                 this.#kick = null;
             }
         }
-        return { move, turn, lift, aim: targets };
+        return { move, turn, lift, aim: targets, entry };
     }
 
     // Movement and foot targets are world-space for both athletes.
@@ -388,6 +396,9 @@ export class JudoAthlete {
         const drop = clamp(steps[0][5], 0, 0.1) + turn * 0.22 * (1 - rise);
 
         const sink = clamp(hip.y - HEIGHT, -0.55, 0) * 0.65;
+        const entry = command.entry;
+        const headingGoal = entry?.toe.clone().applyQuaternion(local);
+        const toeAngle = entry ? clamp(Math.atan2(-headingGoal.z, headingGoal.x), -1.25, 1.25) * entry.weight : 0;
         const parts = RigPose.fromChannels(channels, 1, 0.5, (ankle, sign) => {
             const index = sign === 1 ? 0 : 1;
             const side = sign === 1 ? 'right' : 'left';
@@ -417,9 +428,12 @@ export class JudoAthlete {
                 if (target) {
                     // Aim the foot center in rig space. Two-bone IK limits reach.
                     const goal = target.clone().sub(origin).applyQuaternion(local);
-                    goal.x -= 0.09;
+                    const guided = entry?.side === side;
+                    const yaw = guided ? toeAngle : 0;
+                    goal.x -= 0.09 * Math.cos(yaw);
+                    goal.z += 0.09 * Math.sin(yaw);
                     goal.y += 0.016 + drop + lifted * 0.03 - sink;
-                    goal.z += sign * 0.04;
+                    goal.z += sign * 0.04 * (guided ? 1 - entry.weight : 1);
                     this.#aim[side] = goal;
                 }
                 const hook = this.#aim[side] ?? stance;
@@ -428,6 +442,12 @@ export class JudoAthlete {
             }
         });
 
+        if (entry) {
+            const sole = parts[LEG[entry.side] + 2];
+            const turnFoot = new Quaternion().setFromAxisAngle(UP, toeAngle * this.#control[entry.side]);
+            sole.center.sub(sole.anchor).applyQuaternion(turnFoot).add(sole.anchor);
+            sole.rotation.premultiply(turnFoot);
+        }
         for (const p of parts) {
             p.center.applyQuaternion(rot).add(origin);
             p.center.y += sink;

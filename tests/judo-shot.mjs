@@ -83,14 +83,14 @@ async function advance(ticks) {
     }, ticks);
 }
 await page.keyboard.down('KeyD');
-assert.equal(await advance(130), 130);
+assert.equal(await advance(110), 110);
 // Lock the left foot, draw it between the fighters and pivot into the throw.
-await page.mouse.move(715, 488);
+await page.mouse.move(709, 490);
 await page.mouse.down();
-await page.mouse.move(719, 532);
+await page.mouse.move(688, 531);
 assert.equal(chosen(await input(page)), 'left');
 await page.keyboard.down('Space');
-await advance(30);
+await advance(20);
 await page.mouse.down({ button: 'right' });
 assert.equal((await input(page)).kick, 'left');
 await advance(5);
