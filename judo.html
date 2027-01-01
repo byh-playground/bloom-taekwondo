@@ -3,7 +3,7 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-        <title>BLOOM 유도 — 물리 목업</title>
+        <title>BLOOM 유도 — 도장</title>
         <style>
             html,
             body {
@@ -39,12 +39,7 @@
                 font-size: 22px;
                 letter-spacing: 0.04em;
             }
-            #title p {
-                margin: 4px 0 0;
-                font-size: 13px;
-                opacity: 0.88;
-                line-height: 1.5;
-            }
+
             #hud {
                 position: fixed;
                 top: 14px;
@@ -158,70 +153,180 @@
                 color: #1a2436;
                 border-color: rgba(255, 217, 122, 0.9);
             }
-            #foot-place {
-                right: 122px;
+
+            button {
+                font: inherit;
+                cursor: pointer;
+                color: inherit;
             }
-            #foot-kick {
-                border-color: #ffda80;
-                color: #ffe5a4;
-                right: 22px;
+            #view {
+                touch-action: none;
+                -webkit-touch-callout: none;
             }
-            #foot-kick.on {
-                color: #1a2436;
+            #title h1 {
+                font-size: 18px;
             }
-            @media (orientation: portrait) {
-                #toast.ippon {
-                    top: max(118px, 22%);
-                }
+            #hud {
+                font-size: 13px;
             }
-            @media (max-width: 640px) {
-                #title h1 {
-                    font-size: 17px;
-                }
-                #title p {
-                    font-size: 11px;
-                    max-width: 62vw;
-                }
-                #hud {
-                    top: 94px;
-                    right: 12px;
-                    font-size: 12px;
-                }
-                .bar button {
-                    font-size: 12px;
-                    padding: 6px 10px;
-                    white-space: nowrap;
-                }
+            #coach {
+                position: fixed;
+                top: 48px;
+                left: 50%;
+                transform: translateX(-50%);
+                width: max-content;
+                max-width: calc(100vw - 28px);
+                box-sizing: border-box;
+                color: #f9f6ef;
+                background: #111d31ed;
+                border: 1px solid #ffffff27;
+                border-radius: 16px;
+                padding: 12px 18px;
+                box-shadow: 0 5px 20px #0a132530;
+                pointer-events: none;
+                text-align: center;
             }
-            @media (max-width: 360px) {
-                #stick {
-                    left: 8px;
-                }
-                #turn {
-                    left: 12px;
-                }
-                #foot-place {
-                    right: 100px;
-                }
-                #foot-kick {
-                    right: 8px;
-                }
+            #coach strong {
+                display: block;
+                font-size: 17px;
+                letter-spacing: -0.03em;
+            }
+            #coach span {
+                color: #ffdb84;
+                font-size: 13px;
+                margin-right: 10px;
+                font-variant-numeric: tabular-nums;
+            }
+            #coach p {
+                font-size: 14px;
+                margin: 4px 0 0;
+                word-break: keep-all;
+                line-height: 1.5;
+            }
+            .target {
+                position: fixed;
+                pointer-events: none;
+                box-sizing: border-box;
+                width: 31px;
+                height: 31px;
+                border: 2px solid #ffdb84;
+                border-radius: 50%;
+                box-shadow:
+                    0 0 0 2px #14223880,
+                    inset 0 0 0 1px #14223880;
+                transform: translate(-50%, -50%);
+            }
+            .target.active {
+                background: #ffcf543d;
+                outline: 3px solid #ffda7577;
+            }
+            .target.touching {
+                border-color: #82ffdc;
+                outline-color: #35ecae77;
+                background: #35ecae45;
+            }
+            #direction {
+                height: 4px;
+                background: #ffda75;
+                position: fixed;
+                transform-origin: left center;
+                pointer-events: none;
+                border-radius: 4px;
+                box-shadow: 0 1px 3px #0007;
+            }
+            #direction:after {
+                content: '';
+                position: absolute;
+                right: -3px;
+                top: -5px;
+                border-left: 10px solid #ffda75;
+                border-block: 7px solid transparent;
+            }
+            .bar {
+                white-space: nowrap;
+            }
+            .bar button {
+                min-height: 36px;
+                background: #142039dd;
+            }
+            #lesson {
+                color: #ffdf93;
             }
             @media (pointer: coarse) {
                 #stick {
                     display: block;
                 }
-                .foot {
-                    padding: 0;
-                    font-family: inherit;
+                #turn {
                     display: flex;
                 }
-                #title p .desktop {
+            }
+            @media (max-width: 700px), (max-height: 520px) {
+                #title {
+                    top: 9px;
+                    left: 12px;
+                }
+                #title h1 {
+                    font-size: 15px;
+                }
+                #hud {
+                    top: 11px;
+                    right: 10px;
+                    font-size: 11px;
+                }
+                #coach {
+                    top: 34px;
+                    padding: 8px 12px;
+                    border-radius: 12px;
+                }
+                #coach strong {
+                    font-size: 15px;
+                }
+                #coach p {
+                    font-size: 13px;
+                    margin-top: 2px;
+                }
+                .bar {
+                    bottom: 8px;
+                }
+                .bar button {
+                    font-size: 12px;
+                    padding: 6px 11px;
+                }
+                .target {
+                    width: 25px;
+                    height: 25px;
+                }
+            }
+            @media (max-height: 520px) {
+                #stick {
+                    width: 98px;
+                    height: 98px;
+                    left: 14px;
+                    bottom: 20px;
+                }
+                #turn {
+                    left: 14px;
+                    bottom: 132px;
+                    width: 100px;
+                    height: 50px;
+                }
+                #coach {
+                    top: 6px;
+                }
+                #hud {
+                    top: auto;
+                    right: 12px;
+                    bottom: 16px;
+                    max-width: 28vw;
+                }
+            }
+            @media (max-height: 360px) {
+                #title {
                     display: none;
                 }
             }
-            @media (pointer: fine) {
-                #title p .mobile {
+            @media (max-width: 370px) {
+                #title {
                     display: none;
                 }
             }
@@ -240,25 +345,22 @@
         <canvas id="view"></canvas>
         <div id="title">
             <h1>BLOOM 유도</h1>
-            <p>
-                <span class="desktop"
-                    >WASD 이동 · 스페이스로 등 돌리기<br />좌클릭으로 발 뻗기 · 우클릭으로 올려차기<br />손의 선이
-                    붉어질수록 도복이 팽팽해져요</span
-                >
-                <span class="mobile"
-                    >스틱으로 이동 · 등 돌리기도 끌어서 이동<br />발 이동을 위로 끌면 발 들기<br />붉은 선은 팽팽해진
-                    도복이에요</span
-                >
-            </p>
         </div>
+        <section id="coach" aria-live="polite" hidden>
+            <strong><span></span><b></b></strong>
+            <p></p>
+        </section>
+        <div id="chest" class="target" hidden></div>
+        <div id="left" class="target" hidden></div>
+        <div id="right" class="target" hidden></div>
+        <div id="direction" hidden></div>
         <div id="hud"></div>
         <div id="toast"></div>
         <div id="stick"><div id="knob"></div></div>
         <button class="foot" id="turn">등 돌리기<small>누른 채 이동</small></button>
-        <button class="foot" id="foot-place">발 이동<small>끌어서 뻗기</small></button>
-        <button class="foot" id="foot-kick">올려차기<small>누르면 바로</small></button>
         <div class="bar">
-            <button id="reset">초기화 (R)</button>
+            <button id="lesson">조작 배우기</button>
+            <button id="reset">다시 시작</button>
         </div>
         <script type="module" src="./src/judo/main.js"></script>
     </body>

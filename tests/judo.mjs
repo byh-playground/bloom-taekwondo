@@ -68,6 +68,38 @@ for (const axis of ['x', 'z'])
         assert.ok(player > 0.7 && opponent > 0.25, 'each athlete should follow the step');
         assert.equal(m.player.falls + m.opponent.falls, 0);
     }
+
+// Compare the same clinch with and without a drag. A stationary player
+// can steer the cloth with their hands without issuing a walking command.
+function dragCloth(pull) {
+    const m = clinch();
+    for (let i = 0; i < 0.3 * HZ; i++) m.step({ ...idle, pull });
+    assert.ok(m.snapshot().playerGrip);
+    return {
+        hands: new Vector3()
+            .copy(m.player.handPosition('left'))
+            .lerp(m.player.handPosition('right'), 0.5)
+            .sub(m.player.root),
+        chest: new Vector3().copy(m.opponent.bodies[1].translation()),
+    };
+}
+const neutral = dragCloth();
+for (const direction of [new Vector3(1, 0, 0), new Vector3(-1, 0, 0), new Vector3(0, 0, 1), new Vector3(0, 0, -1)]) {
+    const { hands, chest } = dragCloth(direction);
+    assert.ok(hands.sub(neutral.hands).dot(direction) > 0.15, 'hands move relative to the pelvis');
+    assert.ok(chest.sub(neutral.chest).dot(direction) > 0.05, 'cloth moves the opponent in the drag direction');
+}
+{
+    const free = new JudoMatch();
+    const drag = new JudoMatch();
+    for (let i = 0; i < 0.2 * HZ; i++) {
+        free.step(idle);
+        assert.ok(!drag.step({ ...idle, pull: new Vector3(-1, 0, 0) }).gripped);
+    }
+    assert.deepEqual(drag.opponent.bodies[1].translation(), free.opponent.bodies[1].translation());
+}
+console.log('directional cloth control and ungripped drag ok');
+
 {
     const m = clinch(57);
     const facing = () =>
@@ -512,3 +544,4 @@ await import('./grip-depth.mjs');
 console.log('judo mockup tests passed');
 await import('./foot-entry.mjs');
 await import('./solo-sweep.mjs');
+await import('./judo-hook.mjs');
