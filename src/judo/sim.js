@@ -31,7 +31,9 @@ export const TUNING = Object.freeze({
     raisedReach: 0.96,
     aimHeight: 1.1,
     kickRise: 0.16,
-    sweepPeak: 0.27, // seconds to full hip extension
+    sweepPeak: 0.36, // seconds to peak hip extension
+    sweepDuration: 0.76, // includes the return to stance
+    pivotDrop: 0.22, // metres of knee flexion on entry
     kickDuration: 0.55,
     gripAdvance: 3, // full hand travel per second
     gripReach: 0.205, // hand centre to cloth anchor; also require palm proximity
@@ -89,15 +91,14 @@ function sweepLeg(parts, kick, origin, local, amount) {
     const spread = clamp(lateral - (kick.side === 'right' ? 0.1 : -0.1), -0.32, 0.32);
     const direction = (angle) => new Vector3(-Math.sin(angle), -Math.cos(angle), spread).normalize();
     let anchor = hip;
-    // Angles from the downward vertical in the pelvis frame. At full
-    // extension the thigh is horizontal, the knee still slightly bent.
-    for (const [part, target] of [
-        [parts[index], direction(1.57)],
-        [parts[index + 1], direction(2.1)],
-    ]) {
-        const initial = UP.clone().applyQuaternion(part.rotation);
+    // Use unwrapped pitches from downward vertical. The calf travels
+    // beyond pi as the heel folds back, so atan2 would reverse its arc.
+    const pitches = [1.96, 3.42];
+    for (const [i, end] of pitches.entries()) {
+        const part = parts[index + i];
+        const target = direction(end);
+        const initial = kick.elapsed < TUNING.sweepPeak ? kick.startLeg[i] : UP.clone().applyQuaternion(part.rotation);
         const start = Math.atan2(-initial.x, -initial.y);
-        const end = Math.atan2(-target.x, -target.y);
         const axis = direction(start + (end - start) * amount);
         axis.z = initial.z * (1 - amount) + target.z * amount;
         axis.normalize();
@@ -282,6 +283,13 @@ export class JudoAthlete {
                 entry,
                 origin,
                 pivot: turn,
+                startLeg: turn
+                    ? [0, 1].map((i) =>
+                          UP.clone()
+                              .applyQuaternion(this.#bodies[LEG[kick] + i].rotation())
+                              .applyQuaternion(new Quaternion().copy(this.#bodies[0].rotation()).invert()),
+                      )
+                    : null,
                 elapsed: 0,
                 raised: this.#control[kick] > 0 && origin.y > 0.18,
             };
@@ -292,7 +300,7 @@ export class JudoAthlete {
                 elapsed < TUNING.kickRise
                     ? elapsed / TUNING.kickRise
                     : (TUNING.kickDuration - elapsed) / (TUNING.kickDuration - TUNING.kickRise);
-            const height = Math.sin((phase * Math.PI) / 2);
+            const height = Math.sin((clamp(phase, 0, 1) * Math.PI) / 2);
             // A raised foot starts its upswing here, without first dropping
             // back to the mat. Keep the ground launch unchanged.
             const start = this.#kick.raised && elapsed < TUNING.kickRise ? origin.y : 0.065;
@@ -316,7 +324,7 @@ export class JudoAthlete {
             }
             lift[side] = true;
             this.#kick.elapsed += DT;
-            if (this.#kick.elapsed >= TUNING.kickDuration) {
+            if (this.#kick.elapsed >= (this.#kick.pivot ? TUNING.sweepDuration : TUNING.kickDuration)) {
                 this.#kick = null;
             }
         }
@@ -356,7 +364,7 @@ export class JudoAthlete {
         const phase =
             age < TUNING.sweepPeak
                 ? age / TUNING.sweepPeak
-                : (TUNING.kickDuration - age) / (TUNING.kickDuration - TUNING.sweepPeak);
+                : (TUNING.sweepDuration - age) / (TUNING.sweepDuration - TUNING.sweepPeak);
         const sweep = this.#kick?.pivot ? phase * phase * (3 - 2 * phase) : 0;
         const turning = command.turn && !this.#recovery.mode;
         if (turning && !this.#turn) {
@@ -432,9 +440,12 @@ export class JudoAthlete {
         );
         // Bend to enter, extend the supporting leg as the other foot rises.
         const rise = clamp(Math.max(command.aim?.left?.y ?? 0, command.aim?.right?.y ?? 0), 0, 1) * lifted;
-        const drop = clamp(steps[0][5], 0, 0.1) + turn * 0.22 * (1 - rise * (1 - sweep));
+        // Finish extending the stance knee before the thigh peaks.
+        // Ease it back only as the sweeping leg returns.
+        const brace = this.#kick?.pivot ? Math.min(1, age / 0.14, (TUNING.sweepDuration - age) / 0.12) : 0;
+        const drop = clamp(steps[0][5], 0, 0.1) + turn * TUNING.pivotDrop * (1 - (this.#kick?.pivot ? brace : rise));
 
-        const sink = clamp(hip.y - HEIGHT, -0.55, 0) * 0.65;
+        const sink = clamp(hip.y - HEIGHT, -0.55, 0) * 0.65 * (1 - brace);
         const entry = command.entry;
         const headingGoal = entry?.toe.clone().applyQuaternion(local);
         const toeAngle = entry ? clamp(Math.atan2(-headingGoal.z, headingGoal.x), -1.25, 1.25) * entry.weight : 0;
@@ -462,12 +473,17 @@ export class JudoAthlete {
             stance.x += this.#recovery.footOffset;
             // Bring the supporting ankle under the pelvis without pinning it to the mat.
             if (sweep > 0 && this.#kick.side !== side) {
-                stance.lerp(new Vector3(-0.02, 0.057 + drop, sign * 0.07), sweep);
+                stance.lerp(new Vector3(-0.02, 0.073 + drop, sign * 0.085), brace);
             }
             ankle.copy(stance);
             const blend = this.#control[side];
             if (blend > 0) {
                 const target = command.aim?.[side];
+                // The hip arc owns this leg until it returns to stance.
+                if (this.#kick?.pivot && this.#kick.side === side) {
+                    this.#aim[side] = null;
+                    return;
+                }
                 if (target) {
                     // Aim the foot center in rig space. Two-bone IK limits reach.
                     const goal = target.clone().sub(origin).applyQuaternion(local);
@@ -588,6 +604,23 @@ export class JudoAthlete {
         const correction = traction.sub(this.#recovery.mode === 'rise' ? motor.setY(0) : motor);
         for (const b of this.#bodies) {
             b.applyImpulse(correction.clone().multiplyScalar(b.mass() / this.#mass), true);
+        }
+        // Damped stance extension, entirely internal to the athlete.
+        // Opposite impulses on one axis add no net linear or angular
+        // momentum. Only contact with the mat can support the body.
+        if (brace > 0) {
+            const support = this.#bodies[this.#kick.side === 'right' ? 8 : 5];
+            const pelvis = this.#bodies[0];
+            const vy = this.#bodies.reduce((sum, b) => sum + b.mass() * b.linvel().y, 0) / this.#mass;
+            const goal = HEIGHT - TUNING.pivotDrop + TUNING.pivotDrop * brace;
+            const extension = clamp((goal - hip.y) * 56 - vy * 10, -8, 8);
+            const j = new Vector3()
+                .copy(hip)
+                .sub(support.translation())
+                .normalize()
+                .multiplyScalar(extension * brace);
+            pelvis.applyImpulse(j, true);
+            support.applyImpulse(j.negate(), true);
         }
         return { passive: false };
     }

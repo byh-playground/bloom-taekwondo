@@ -82,24 +82,27 @@ async function advance(ticks) {
         return Math.round(globalThis.__judo.match.time * 120);
     }, ticks);
 }
-await page.keyboard.down('KeyD');
-assert.equal(await advance(110), 110);
-// Lock the left foot, draw it between the fighters and pivot into the throw.
-await page.mouse.move(709, 490);
-await page.mouse.down();
-await page.mouse.move(688, 531);
-assert.equal(chosen(await input(page)), 'left');
-await page.keyboard.down('Space');
-await advance(26);
-await page.keyboard.up('KeyD');
-await advance(4);
-await page.mouse.down({ button: 'right' });
-assert.equal((await input(page)).kick, 'left');
-await advance(25);
-await page.mouse.up({ button: 'right' });
-await page.mouse.up();
-assert.equal((await input(page)).kick, null, 'releasing both buttons should not kick');
-await page.keyboard.up('Space');
+async function enterThrow() {
+    await page.keyboard.down('KeyD');
+    assert.equal(await advance(110), 110);
+    // Lock the left foot, draw it between the fighters and pivot into the throw.
+    await page.mouse.move(709, 490);
+    await page.mouse.down();
+    await page.mouse.move(688, 531);
+    assert.equal(chosen(await input(page)), 'left');
+    await page.keyboard.down('Space');
+    await advance(26);
+    await page.keyboard.up('KeyD');
+    await advance(4);
+    await page.mouse.down({ button: 'right' });
+    assert.equal((await input(page)).kick, 'left');
+    await advance(25);
+    await page.mouse.up({ button: 'right' });
+    await page.mouse.up();
+    assert.equal((await input(page)).kick, null, 'releasing both buttons should not kick');
+    await page.keyboard.up('Space');
+}
+await enterThrow();
 // A roll after landing can raise the feet again. Only sample the throw.
 let air = 0,
     landed = false;
@@ -124,33 +127,36 @@ console.log('mouse throw', air, falls);
 assert.ok(air > 0.45, 'both feet should visibly clear the mat');
 assert.deepEqual(falls, [0, 1]);
 
-// Replay the scoring exchange from tests/judo.mjs. The defender takes
-// a step to the right. Both athletes receive normal commands at 120 Hz.
-await page.keyboard.press('KeyR');
-const exchange = await page.evaluate(() => {
+// Repeat the same real keyboard and mouse gesture. Only the defender's
+// step changes to a diagonal movement at tick 190. The ordinary game
+// loop still observes every contact and presents the first back landing.
+await page.reload();
+await page.waitForFunction(() => globalThis.__judo, null, { polling: 50 });
+await page.evaluate(() => {
     const m = globalThis.__judo.match;
-    const vec = (x, y, z) => m.player.root.clone().set(x, y, z);
-    let point;
-    for (let i = 0; i < 386; i++) {
-        if (i === 145) {
-            const dir = m.opponent.root.clone().sub(m.player.root).normalize();
-            point = m.player.root.clone().addScaledVector(dir, 0.44);
+    const step = m.step.bind(m);
+    const blue = { move: m.player.root.clone().set(-1, 0, -1).normalize().multiplyScalar(1.85), aim: {} };
+    let tick = 0;
+    m.step = (white) => {
+        const snap = step(white, tick >= 190 ? blue : undefined);
+        if (snap.ippons && !window.scoringExchange) {
+            window.scoringExchange = { tick, impact: snap.impact[1], upright: m.player.upright() };
         }
-        const white = {
-            move: vec(i < 200 ? 1.85 : 0, 0, 0),
-            turn: i >= 160 && i < 220,
-            aim: { left: i >= 145 && i < 180 ? point : null },
-            kick: i === 180 ? 'left' : null,
-        };
-        const blue = i >= 275 ? { move: vec(1.85, 0, 0), aim: {} } : undefined;
-        const snap = m.step(white, blue);
-        if (snap.ippons) return { tick: i, impact: snap.impact[1], upright: m.player.upright() };
-    }
-    return null;
+        tick++;
+        return snap;
+    };
+    window.restoreOpponent = () => {
+        m.step = step;
+    };
+});
+await enterThrow();
+await advance(134);
+const exchange = await page.evaluate(() => {
+    window.restoreOpponent();
+    return window.scoringExchange;
 });
 console.log('scoring exchange', exchange);
 assert.ok(exchange?.impact > 0 && exchange.upright, 'a controlled back landing must score');
-await advance(1);
 assert.equal(await page.evaluate(() => globalThis.__judo.match.snapshot().ippons), 1);
 assert.equal(await page.locator('#toast').innerText(), '한판!');
 await shot(page, 'ippon-exchange');

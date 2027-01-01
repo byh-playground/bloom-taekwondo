@@ -16,6 +16,10 @@ for (const side of ['left', 'right']) {
     const [pelvis, chest] = athlete.bodies;
     const thigh = athlete.bodies[side === 'left' ? 6 : 3];
     const support = athlete.bodies[side === 'left' ? 5 : 8];
+    const kneeAngle = (index) => {
+        const axis = (i) => new Vector3(0, 1, 0).applyQuaternion(athlete.bodies[i].rotation());
+        return 180 - (axis(index).angleTo(axis(index + 1)) * 180) / Math.PI;
+    };
     const face = new Vector3(0.85, 0, 0);
     let best = 0,
         continuous = 0,
@@ -40,6 +44,14 @@ for (const side of ['left', 'right']) {
         world.contactPair(support.collider(0), floor, (m) => {
             for (let i = 0; i < m.numContacts(); i++) impulse += m.contactImpulse(i);
         });
+        if (t === 48) {
+            const planted = kneeAngle(side === 'left' ? 3 : 6);
+            const attacking = kneeAngle(side === 'left' ? 6 : 3);
+            const elevation = knee.y - pelvis.translation().y;
+            console.log('knee angles and height over pelvis', side, planted, attacking, elevation);
+            assert.ok(impulse > 0 && planted > 135 && pelvis.translation().y > 0.89, 'stand tall on a loaded leg');
+            assert.ok(attacking > 65 && attacking < 110 && elevation > 0.16, 'lift the thigh with the knee folded');
+        }
         const sweeping =
             rear > 0.32 && knee.y > pelvis.translation().y - 0.18 && fold > 0.6 && athlete.footPosition(side).y > 0.5;
         continuous = sweeping && impulse > 0 ? continuous + 1 : 0;
