@@ -1,3 +1,4 @@
+import { DuelResponse } from '../shared/duel-response.js';
 import { ChaseView } from './chase-view.js';
 import { ReplayCamera } from './replay-camera.js';
 import { RingScene } from './ring-scene.js';
@@ -349,6 +350,7 @@ class ContactBlink {
 }
 
 export class DojangScene {
+    response;
     #renderer;
     #scene;
     #camera;
@@ -594,6 +596,7 @@ export class DojangScene {
             FOCUS = new T.Vector3(),
             CAMERA_OFFSET = new T.Vector3(0, 3.3, 10);
         this.#renderer = R;
+        this.response = new DuelResponse(canvas, context);
         this.#scene = SCENE;
         this.#camera = CAM;
         this.#bag = BAG;
@@ -772,7 +775,10 @@ export class DojangScene {
             this.#display.updateProjectionMatrix();
             this.#display.updateMatrixWorld();
         }
+        const online = !!f.net && !replay;
+        if (!this.response.available(this.#renderer, online)) return;
         this.#renderer.render(this.#scene, this.#display);
+        if (online) this.response.submitted();
         const loss = f.match?.ring?.loss;
         if (loss !== 'player' && loss !== 'opponent') {
             this.#fall = undefined;

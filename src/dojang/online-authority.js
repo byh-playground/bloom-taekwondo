@@ -1,6 +1,7 @@
 import { createSimulationPacketTransport } from '../../sdk/simulation-host.js';
 import { createDeadlineScheduler } from '../../sdk/simloop.js';
 import { PhysicalDuelSession } from './duel-rollback.js';
+import { DuelClock } from '../shared/duel-profile.js';
 import { InputTiming } from './input-timing.js';
 
 export class OnlineAuthority {
@@ -8,17 +9,17 @@ export class OnlineAuthority {
     #peer;
     #publish;
     #event;
-    #next;
+    #clock = new DuelClock();
     #last = -1;
     #critical = null;
     #confirmedThrough = 0;
     #scheduler;
     #ended = false;
     #closed = false;
-    constructor({ id, seat, connectionId, publish, event, mode = 'sparring' }) {
+    constructor({ id, seat, connectionId, channel, publish, event, mode = 'sparring' }) {
         this.#event = event;
         this.#publish = publish;
-        this.#peer = createSimulationPacketTransport({ id: connectionId, post: event });
+        this.#peer = createSimulationPacketTransport({ id: connectionId, post: event, channel });
         this.#duel = new PhysicalDuelSession({
             id,
             seat,
@@ -29,7 +30,7 @@ export class OnlineAuthority {
                 if (e.type === 'desync' || e.type === 'history-exhausted') this.fail(new Error(e.type));
             },
         });
-        this.#next = performance.now();
+        this.#clock.reset(performance.now());
         this.#scheduler = createDeadlineScheduler({
             getIntervalMs: () => 8,
             maxBacklogTicks: 1,
@@ -49,6 +50,7 @@ export class OnlineAuthority {
     input(command) {
         if (this.#closed) return;
         const now = performance.now();
+        if (command.attack || command.jump) this.#clock.pending = true;
         this.#duel.input(InputTiming.arrive(command, performance.timeOrigin + now), now);
         this.#event({ type: 'input-ack', lane: command.lane });
     }
@@ -80,13 +82,10 @@ export class OnlineAuthority {
             return;
         }
         if (!s.ready) {
-            this.#next = now;
+            this.#clock.reset(now);
             return;
         }
-        if (!this.#ended && this.#next <= now) {
-            this.#next = Math.max(now - 50, this.#next) + 50;
-            d.advance(now);
-        }
+        if (!this.#ended) this.#clock.update(now, () => d.advance(now));
         const f = d.adapter.frame,
             done = d.resultConfirmed;
         const stable = d.adapter.confirmedView(s.confirmedBoundary);
@@ -107,7 +106,12 @@ export class OnlineAuthority {
             opponent: OnlineAuthority.#decorate(f.opponent, stable.opponent),
             match: stable.match,
             targetPoise: stable.opponent.poise,
-            net: { tick: s.tick, confirmed: s.confirmedBoundary, rollbacks: s.metrics.rollbacks },
+            net: {
+                tick: s.tick,
+                confirmed: s.confirmedBoundary,
+                rollbacks: s.metrics.rollbacks,
+                direct: this.#peer.direct,
+            },
         };
         if (this.#publish(frame)) {
             this.#last = s.tick;

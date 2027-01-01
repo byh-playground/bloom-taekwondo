@@ -3,7 +3,7 @@ import { DuelPerspective } from './duel-perspective.js';
 import { DojangFrameCodec } from './frame-codec.js';
 import { DojangInputMailbox } from './input-mailbox.js';
 import { connectOneToOneMatch } from '../../sdk/transport.js';
-import { bindSimulationPacketTransport } from '../../sdk/simulation-host.js';
+import { WorkerPacketRoute, bindSimulationPacketTransport } from '../../sdk/simulation-host.js';
 
 // The ordered app channel carries votes. READY echoes the other player's
 // vote number so a withdrawal crossing a READY cannot authorize a later vote.
@@ -298,15 +298,19 @@ export class OnlineDuel {
         this.#peerReady = false;
         this.#generation = generation;
         this.#link = link;
-        if (
-            !this.#host.send({
-                type: 'online-start',
-                mode: this.#mode,
-                id,
-                connectionId: generation,
-                seat: this.guest ? 'b' : 'a',
-            })
-        ) {
+        const start = (channel, transfer) =>
+            this.#host.send(
+                {
+                    type: 'online-start',
+                    mode: this.#mode,
+                    id,
+                    connectionId: generation,
+                    seat: this.guest ? 'b' : 'a',
+                    channel,
+                },
+                transfer,
+            );
+        if (!WorkerPacketRoute.offer(this.#room.peerConnection, 32 + round, start) && !start()) {
             this.#lost(new Error('Simulation host unavailable'));
             return;
         }

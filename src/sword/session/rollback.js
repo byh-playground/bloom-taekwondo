@@ -1,3 +1,5 @@
+import { SampleAxis } from '../../../sdk/simloop.js';
+import { Stroke } from '../simulation/stroke.js';
 import { createSession } from '../../../sdk/rollback.js';
 import { duelProfile } from '../../shared/duel-profile.js';
 import { Vector3 } from 'three';
@@ -15,19 +17,48 @@ class SwordInput {
     static size = 19;
     held = new Uint8Array(SwordInput.size);
     edge = null;
+    axes = [new SampleAxis(0.01), new SampleAxis(0.01), new SampleAxis(0.002), new SampleAxis(0.002)];
+    raw = new Uint8Array(17);
+    capture(point) {
+        this.canStrike = Stroke.outside(point);
+
+        const view = new DataView(this.raw.buffer);
+        const reduced = {};
+        for (const [i, k] of ['x', 'y', 'rayX', 'rayY'].entries()) {
+            view.setFloat32(1 + i * 4, point[k], true);
+            reduced[k] = Math.fround(this.axes[i].sample(point[k]));
+        }
+        // Neither a guard boundary nor a change of guard direction may be rounded away.
+        const preserve = this.canStrike !== Stroke.outside(reduced) || Stroke.mark(point) !== Stroke.mark(reduced);
+        // Nudge only if float32 conversion itself crosses the guard boundary.
+        if (Stroke.outside({ x: view.getFloat32(1, true), y: view.getFloat32(5, true) }) !== this.canStrike) {
+            const scale = this.canStrike ? 1.0000002 : 0.9999998;
+            view.setFloat32(1, point.x * scale, true);
+            view.setFloat32(5, point.y * scale, true);
+        }
+        const held = new DataView(this.held.buffer);
+        for (const [i, k] of ['x', 'y', 'rayX', 'rayY'].entries())
+            held.setFloat32(3 + i * 4, preserve ? view.getFloat32(1 + i * 4, true) : reduced[k], true);
+    }
     update(type, value) {
-        const view = new DataView(this.held.buffer);
         if (type === 'move') {
             this.held[0] = Math.round(value.x * 127);
             this.held[1] = Math.round(value.z * 127);
         } else if (value.kind === 'cancel') {
             this.edge = null;
             this.held.fill(0, 2);
+            for (const axis of this.axes) axis.reset();
         } else if (value.kind === 'hover') {
+            if (
+                !['x', 'y', 'rayX', 'rayY'].every(
+                    (k) => Number.isFinite(value.point?.[k]) && Math.abs(value.point[k]) < 64,
+                )
+            )
+                return;
             this.held[2] = 1;
-            for (const [i, k] of ['x', 'y', 'rayX', 'rayY'].entries()) view.setFloat32(3 + i * 4, value.point[k], true);
-        } else if (['light', 'heavy'].includes(value.kind) && this.held[2]) {
-            this.edge = this.held.slice(2);
+            this.capture(value.point);
+        } else if (['light', 'heavy'].includes(value.kind) && this.held[2] && this.canStrike) {
+            this.edge = this.raw.slice();
             this.edge[0] = value.kind === 'heavy' ? 2 : 1;
         }
     }

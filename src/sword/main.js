@@ -1,3 +1,4 @@
+import { DuelResponse } from '../shared/duel-response.js';
 import { SwordFace } from './view/face.js';
 import { Arena } from './ui/arena.js';
 import { changeVolume, impactSound, swing } from './audio/steel.js';
@@ -12,6 +13,7 @@ const canvas = document.querySelector('canvas'),
 const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-3, 3, 2, -2, 0.1, 45);
 const renderer = new T.WebGLRenderer({ canvas, antialias: true });
+const response = new DuelResponse(canvas, renderer.getContext());
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 const V = T.Vector3;
@@ -191,6 +193,14 @@ function project(e) {
     return { x: d.dot(lateral), y: d.y, rayX: back.dot(lateral), rayY: back.y };
 }
 function input(kind, point) {
+    if (arena.online && ['light', 'heavy'].includes(kind) && !state.phase && !state.stun) {
+        const box = pointer ? null : document.getElementById(kind).getBoundingClientRect();
+        response.press(
+            pointer?.clientX ?? box.x + box.width / 2,
+            pointer?.clientY ?? box.y + box.height / 2,
+            kind === 'heavy',
+        );
+    }
     send('blade', { kind, point });
 }
 function hover(e) {
@@ -274,6 +284,7 @@ function present(data) {
     data.injuries.forEach((injury, i) => {
         if (injury?.surfaces !== state?.injuries[i]?.surfaces) fragments[i].begin(injury);
     });
+    if (data.net) response.receive(data.phase);
     state = data;
     if (!ready) {
         ready = true;
@@ -463,6 +474,9 @@ function frame() {
     }
     if (status.dataset.tone !== tone) status.dataset.tone = tone;
     if (status.textContent !== label) status.textContent = label;
-    renderer.render(scene, camera);
+    if (response.available(renderer, arena.online)) {
+        renderer.render(scene, camera);
+        if (arena.online) response.submitted();
+    }
     requestAnimationFrame(frame);
 }

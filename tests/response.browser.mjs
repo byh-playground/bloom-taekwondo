@@ -15,6 +15,7 @@ const browser = await chromium.launch({
 // subsequent animation callback. Do not substitute a local pointer highlight.
 function observe() {
     window.results = [];
+    window.damage = [];
     const Base = Worker;
     window.Worker = class extends Base {
         postMessage(data, ...args) {
@@ -30,6 +31,13 @@ function observe() {
         constructor(...args) {
             super(...args);
             this.addEventListener('message', ({ data }) => {
+                if (data.event?.type === 'duel-confirmed') {
+                    const { confirmed, stable } = data.event;
+                    const { playerHealth: a, opponentHealth: b } = stable.match;
+                    const last = window.damage.at(-1);
+                    if ((a < 200 || b < 200) && (!last || last[1] !== a || last[2] !== b))
+                        window.damage.push([confirmed, a, b]);
+                }
                 const frame = data.local ?? data.event?.metadata;
                 if (!frame?.net) return;
                 window.net = frame.net;
@@ -108,6 +116,40 @@ async function match(game, rtt) {
                 }),
             );
             assert.ok(stats('ms')[0] > 0);
+            assert.equal(result.net.direct, true, 'worker channel must be active in Chromium');
+        }
+        if (!sword) {
+            const attacker = pages[rtt === 50 || rtt === 200 ? 1 : 0];
+            const until = Date.now() + 16000;
+            let moving = '',
+                last = -1;
+            try {
+                while (Date.now() < until) {
+                    const f = await attacker.locator('#arena').evaluate((c) => ({ ...c.dataset }));
+                    if (+f.opponentHealth < 200 || +f.playerHealth < 200) break;
+                    const dx = f.opponentRootX - f.x,
+                        dz = f.opponentRootZ - f.z;
+                    const ready = !+f.phase && !f.recovery && !f.opponentRecovery && f.simulationClock - last > 0.65;
+                    const step = ready && Math.hypot(dx, dz) > 1.1;
+                    const key = step ? (Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'd' : 'a') : dz > 0 ? 's' : 'w') : '';
+                    if (moving !== key) {
+                        if (moving) await attacker.keyboard.up(moving);
+                        if (key) await attacker.keyboard.down(key);
+                        moving = key;
+                    }
+                    if (ready && !step) {
+                        last = +f.simulationClock;
+                        await attacker.mouse.click(+f.opponentX, +f.opponentY, { button: 'right' });
+                    }
+                    await attacker.waitForTimeout(55);
+                }
+            } finally {
+                if (moving) await attacker.keyboard.up(moving);
+            }
+            await both((p) => p.waitForFunction(() => window.damage.length > 0, null, { timeout: 4500 }));
+            const damage = await both((p) => p.evaluate(() => window.damage[0]));
+            console.log('CONTACT', rtt, JSON.stringify(damage));
+            assert.deepEqual(damage[0], damage[1]);
         }
         assert.deepEqual(errors, []);
     } finally {

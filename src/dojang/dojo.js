@@ -119,7 +119,7 @@ class DojangApplication {
             },
             () => {
                 this.#invites.entered();
-                this.#onlinePose = new PeerPoseView();
+                this.#onlinePose = new PeerPoseView({ delayMs: 25 });
                 this.#pacer.rebase();
                 // Rematches reuse the current route, but need a fresh HUD and input cycle.
                 if (this.#screen() === 'match') this.#activate('match');
@@ -129,6 +129,7 @@ class DojangApplication {
             (frame) => {
                 const now = performance.now();
                 const first = !this.#onlinePose.presented;
+                this.#scene.response.receive(frame.phase);
                 this.#onlinePose.capture(frame, now);
                 this.#canvas.dataset.netTick = frame.net.tick;
                 this.#canvas.dataset.netConfirmed = frame.net.confirmed;
@@ -542,7 +543,12 @@ class DojangApplication {
         if (!this.#state || !this.#active()) return;
         this.#canvas.focus({ preventScroll: true });
         const visible = this.#online.active ? this.#onlinePose?.presented : this.#localPose?.presented;
-        if (visible) this.#rememberAttack(kind, this.#scene.target(event.x, event.y, visible));
+        if (visible) {
+            const point = this.#scene.target(event.x, event.y, visible);
+            if (this.#online.active && point && !this.#state.phase)
+                this.#scene.response.press(event.x, event.y, kind === 'heavy');
+            this.#rememberAttack(kind, point);
+        }
     };
 
     #shove = (strength) => {

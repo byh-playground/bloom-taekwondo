@@ -107,7 +107,7 @@ export class Duel {
         this.mine = this.theirs = this.finished = false;
         this.link?.close();
         const id = 'sword:' + round;
-        this.view.start(this.guest ? 'guest' : 'host', id);
+        this.view.start(this.guest ? 'guest' : 'host', id, this.room.peerConnection, round);
         this.link = bindSimulationPacketTransport({
             id,
             transport: roundTransport(this.room.transport, round),

@@ -48,6 +48,8 @@ export function signal(ws) {
 // Probe/ack traffic stays on the same ordered path as simulation packets.
 export function delayNetwork(rtt) {
     function install(ms) {
+        if (globalThis.delayInstalled) return;
+        globalThis.delayInstalled = true;
         if (!globalThis.RTCDataChannel) return;
         const original = RTCDataChannel.prototype.send;
         RTCDataChannel.prototype.send = function (bytes) {

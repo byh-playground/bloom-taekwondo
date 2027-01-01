@@ -14,10 +14,10 @@
         "interpolation.js": "23c5b6acf57e759447f8c68360a1e20ec6d082545860bd79fa5b5154b0db1618",
         "deterministic.js": "a71297486a84dd489be59dd7ad532831bb9f55c902e0a384b694ff237fb48df6",
         "rollback.js": "67810ce421bf5440394cbae1ee0b171c82ac8faf84f99297bdc6958c69799224",
-        "simulation-host.js": "0dd91924995e4b06bf97b477215c94ca06e2960ddf126c86c39a7e802e2655fe",
+        "simulation-host.js": "fe283ff45a7544039922558326ccef4b64757acc0abe086f061c51d65d6aabe4",
         "simulation-host-worker.js": "c8f7a940bf2bedccb46ede1908ab139cdd24a0b87b0c256ea9896a7f10ba7739",
         "input.js": "5b71153c62daed99f2101111f40b108f250ad0265ee9dbc0524bf5f2be3eeee3",
-        "simloop.js": "52013a624c51bf209594dd7c30e58a136277007c45c75b8a88526f68b3e69fa6",
+        "simloop.js": "ade3a755330b8fa1dea2bffba11aa25f92109e823bc2408cdcaca7c1d854ae7b",
         "pwa.js": "7ef063ed8e1c70a4b13d3968466d9e448ec9c2bdaa2f82b3c63fb0173040c29a",
         "pwa-build.mjs": "64139f8f718d4fe00a860ece8fc93066009d894f19066baa63616aff1fd6b180",
         "hud.js": "286241933945666e92ff00cbac0821205418040481c7175bf19f4ef695186847",
@@ -46,6 +46,18 @@
             "tag": "v0.87.7",
             "source": "941944580305f66d98500a239df628bcd90bd35c",
             "dist": "a261c0307ab52413b21b545d966a024e71501abd"
+        },
+        "simloop.js": {
+            "version": "0.88.0",
+            "tag": "v0.88.0",
+            "source": "4caf1909c4558008d626bd90692b25d3fd8235e8",
+            "dist": "bd7cbd818c6467e654cd3e268afc48bd17f706ce"
+        },
+        "simulation-host.js": {
+            "version": "0.88.0",
+            "tag": "v0.88.0",
+            "source": "4caf1909c4558008d626bd90692b25d3fd8235e8",
+            "dist": "bd7cbd818c6467e654cd3e268afc48bd17f706ce"
         }
     }
 }

@@ -1,15 +1,20 @@
 import { createDeadlineScheduler } from '../../../sdk/simloop.js';
 import { createSimulationPacketTransport } from '../../../sdk/simulation-host.js';
-import { duelProfile } from '../../shared/duel-profile.js';
+import { DuelClock } from '../../shared/duel-profile.js';
 import { SwordSession } from './rollback.js';
 
 export class OnlineMatch {
+    deadline = new DuelClock();
     published = -1;
     confirmed = -1;
     sent = new WeakSet();
-    constructor({ id, value, epoch }) {
+    constructor({ id, value, epoch, channel }) {
         this.epoch = epoch;
-        this.peer = createSimulationPacketTransport({ id, post: (packet) => self.postMessage({ epoch, packet }) });
+        this.peer = createSimulationPacketTransport({
+            id,
+            channel,
+            post: (packet) => self.postMessage({ epoch, packet }),
+        });
         this.duel = new SwordSession({
             seat: value === 'guest' ? 'b' : 'a',
             id,
@@ -19,7 +24,7 @@ export class OnlineMatch {
                 if (['desync', 'history-exhausted'].includes(e.type)) this.error = e.type;
             },
         });
-        this.next = performance.now();
+        this.deadline.reset(performance.now());
         this.clock = createDeadlineScheduler({
             getIntervalMs: () => 8,
             maxBacklogTicks: 1,
@@ -41,22 +46,21 @@ export class OnlineMatch {
     receive({ epoch, type, value }) {
         if (this.closed || this.epoch !== epoch) return;
         if (type === 'packet') this.peer.receive(value);
-        else if (!this.ended) this.duel.input(type, value);
+        else if (!this.ended && ['blade', 'move'].includes(type)) {
+            this.duel.input(type, value);
+            if (this.duel.controls.edge) this.deadline.pending = true;
+        }
     }
     tick(now) {
         const { session: s, adapter: a } = this.duel;
         s.poll();
         if (this.error || s.failure || ['failed', 'disconnected'].includes(s.status)) return this.fail();
         if (!s.ready) {
-            this.next = now;
+            this.deadline.reset(now);
             return;
         }
         if (this.ended) return;
-        if (now >= this.next) {
-            const ms = 1000 / duelProfile.tickRate;
-            this.next = Math.max(now - ms, this.next) + ms;
-            this.duel.advance();
-        }
+        this.deadline.update(now, () => this.duel.advance());
         const boundary = s.confirmedBoundary;
         if (this.published === s.tick && this.confirmed === boundary) return;
         const stable = a.rows.get(boundary);
@@ -91,7 +95,7 @@ export class OnlineMatch {
             score: stable.frame.score,
             result: stable.frame.result,
             ended: done,
-            net: { tick: s.tick, confirmed: boundary, rollbacks: s.metrics.rollbacks },
+            net: { tick: s.tick, confirmed: boundary, rollbacks: s.metrics.rollbacks, direct: this.peer.direct },
         };
         self.postMessage({ epoch: this.epoch, local, confirmed });
         this.ended = done;

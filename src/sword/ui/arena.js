@@ -1,3 +1,4 @@
+import { WorkerPacketRoute } from '../../../sdk/simulation-host.js';
 import { Duel } from '../session/online.js';
 import { Panel } from './panel.js';
 import { Replay } from '../view/replay.js';
@@ -19,7 +20,7 @@ export class Arena {
         this.render = render;
         this.stop = stop;
         this.duel = new Duel({
-            start: (mode, id) => this.start(mode, id),
+            start: (...args) => this.start(...args),
             wait: (message, url) => {
                 this.post('paused', true);
                 this.panel.show('온라인 1대1', [['취소', () => this.home()]], message);
@@ -113,7 +114,7 @@ export class Arena {
         if (!this.playing || !this.latest || this.latest.cut) return;
         this.post(type, value);
     }
-    start(mode, roundId) {
+    start(mode, roundId, connection, round) {
         this.stop();
         this.epoch++;
         this.latest = this.previous = null;
@@ -125,7 +126,9 @@ export class Arena {
         id('watching').hidden = true;
         document.body.dataset.screen = mode === 'demo' ? 'home' : 'play';
         document.body.dataset.mode = mode;
-        this.worker.postMessage({ type: 'start', value: mode, epoch: this.epoch, id: roundId });
+        const start = (channel, transfer) =>
+            this.worker.postMessage({ type: 'start', value: mode, epoch: this.epoch, id: roundId, channel }, transfer);
+        if (!WorkerPacketRoute.offer(connection, 32 + round, start)) start();
         clearTimeout(this.hint);
         id('tip').hidden = true;
         if (!this.taught && ['ai', 'practice'].includes(mode)) {
