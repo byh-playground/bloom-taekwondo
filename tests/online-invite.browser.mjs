@@ -24,7 +24,14 @@ async function open(mobile, url, expired = false) {
         Object.defineProperties(navigator, {
             clipboard: { value: { writeText: async (value) => window.copies.push(value) } },
             canShare: { value: () => touch },
-            share: { value: touch ? async (data) => window.shares.push(data) : undefined },
+            share: {
+                value: touch
+                    ? async (data) => {
+                          window.shares.push(data);
+                          if (window.holdShare) await new Promise((resolve) => (window.dismissShare = resolve));
+                      }
+                    : undefined,
+            },
         });
     }, mobile);
     // Only the expired invite page has a simulated clock. The two duel
@@ -32,6 +39,13 @@ async function open(mobile, url, expired = false) {
     if (expired) await p.clock.setFixedTime(new Date(Date.now() + 6 * 60 * 1000));
     await p.goto(url);
     return p;
+}
+// Emulate the visibility edge, not elapsed game time or the RTC handshake.
+async function visibility(page, hidden) {
+    await page.evaluate((value) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value });
+        document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
 }
 async function invite(page, mobile, mode) {
     const press = (selector) => page.locator(selector)[mobile ? 'tap' : 'click']();
@@ -106,6 +120,9 @@ try {
     await host.waitForSelector('#online-start:enabled');
     assert.ok(await host.locator('#invite-room').isHidden());
     assert.equal(await host.locator('#invite-url').inputValue(), '');
+    await host.reload();
+    await host.waitForSelector('#online-start:enabled');
+    assert.ok(await host.locator('#invite-room').isHidden(), 'cancelled invitation stays cancelled');
     await badLink(new URL('#invite=notvalid', site).href);
     await badLink(cancelled, true);
 
@@ -137,15 +154,50 @@ try {
 
     const phone = await open(true, site);
     const sparring = await invite(phone, true, 'sparring');
+    await phone.evaluate(() => (window.holdShare = true));
+    await phone.tap('#invite-share');
+    await phone.waitForFunction(() => !!window.dismissShare);
     // Opening a link while this game is already loaded may only change
     // the fragment. The game must see it before navigation normalizes it.
     const desktop = await open(false, site);
     await desktop.waitForSelector('#arena[data-simulation-mode]');
     await desktop.goto(sparring);
+    await desktop.waitForSelector('#invite-room[open]');
+    assert.ok(await phone.locator('#invite-room').isVisible());
+    assert.equal(await desktop.evaluate(() => window.connectedPeer()), -1);
+    await visibility(phone, true);
+    await phone.evaluate(() => window.dismissShare());
+    await desktop.reload();
+    await desktop.waitForSelector('#invite-room[open]');
+    assert.ok(await desktop.locator('#invite-tools').isHidden(), 'restored guest keeps its seat');
+    await visibility(desktop, true);
+    await phone.reload();
+    await phone.waitForSelector('#invite-room[open]');
+    assert.equal(await phone.locator('#invite-url').inputValue(), sparring);
+    assert.deepEqual(await phone.evaluate(() => [window.shares.length, window.copies.length]), [0, 0]);
+    assert.ok(await phone.locator('#invite-time').isVisible());
+    await desktop.evaluate(() => {
+        Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+        window.dispatchEvent(new Event('offline'));
+    });
+    await visibility(desktop, false);
+    assert.match(await desktop.locator('#invite-status').innerText(), /인터넷/);
+    await desktop.evaluate(() => {
+        delete navigator.onLine;
+        window.dispatchEvent(new Event('online'));
+    });
     await start([phone, desktop], false, 0);
+    await Promise.all(
+        [phone, desktop].map(async (p) => {
+            assert.equal(
+                await p.evaluate(() => Object.values(sessionStorage).some((v) => v.includes('#invite='))),
+                false,
+            );
+        }),
+    );
     assert.equal(matchmaking, 0, 'friend invitations must never open the public queue');
     assert.deepEqual(errors, []);
-    console.log('Direct invites: copy/share, cancel, invalid/expired, late guest, cliff rematch and sparring passed.');
+    console.log('Direct invites: share sheet, app return, host/guest reload, cancel, expiry and rematch passed.');
 } finally {
     await browser.close();
 }
