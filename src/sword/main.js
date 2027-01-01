@@ -29,7 +29,7 @@ function box(w, h, d, color, x, y, z, parent = scene, flat = false) {
     return mesh;
 }
 const wood = 0x35222a;
-box(16, 0.1, 14, wood, 0, -0.055, 0);
+box(32, 0.1, 44, wood, 0, -0.055, 0);
 for (let i = -15; i < 16; i++)
     box(16, 0.04, 0.447, [0xa66949, 0x995f43, 0x985d42, 0xab7051][(i + 16) % 4], 0, -0.02, i * 0.45);
 box(7, 0.01, 4.2, 0x25464d, 0, 0.005, 0);
@@ -66,6 +66,19 @@ box(0.26, 0.045, 0.05, 0x151e25, -0.03, 0, 0, sword);
 box(0.044, 0.28, 0.07, 0xeab96a, 0.1, 0, 0, sword);
 box(0.96, 0.047, 0.04, 0x526a83, 0.58, 0, 0, sword);
 box(0.96, 0.024, 0.045, 0xf7ffff, 0.58, 0.009, 0, sword, true);
+const rivalSword = sword.clone();
+rivalSword.children[3].material = new T.MeshBasicMaterial({ color: 0xff954a });
+scene.add(rivalSword);
+const spar = document.querySelector('#spar');
+const score = document.querySelector('#score');
+const stick = document.querySelector('#stick');
+let movementId = null,
+    gesture = null;
+function clearStick() {
+    movementId = null;
+    stick.firstElementChild.style.transform = '';
+    send('move', new V());
+}
 function ring(color, r) {
     const m = new T.Mesh(
         new T.RingGeometry(r * 0.68, r, 36),
@@ -99,8 +112,10 @@ function select(mode) {
 }
 function stop() {
     keys.clear();
+    gesture = null;
+    pointer = null;
+    clearStick();
     drag = false;
-    send('move', new V());
 }
 function reset() {
     stop();
@@ -110,7 +125,19 @@ function reset() {
 }
 for (const key of ['tip', 'center']) document.getElementById(key).onclick = () => select(key);
 document.querySelector('#reset').onclick = reset;
+spar.onclick = () => {
+    const enabled = spar.getAttribute('aria-pressed') !== 'true';
+    spar.setAttribute('aria-pressed', enabled);
+    spar.textContent = enabled ? '대련' : '연습';
+    stop();
+    lastId = flash = 0;
+    send('spar', enabled);
+};
 window.onblur = stop;
+document.onvisibilitychange = () => {
+    if (document.hidden) stop();
+};
+
 window.onkeydown = window.onkeyup = (e) => {
     if (e.repeat) return;
     const down = e.type === 'keydown';
@@ -130,21 +157,65 @@ function aim(e, attack) {
     send(attack ? 'attack' : 'pose', goal);
 }
 canvas.oncontextmenu = (e) => e.preventDefault();
-canvas.onpointerdown = (e) => canvas.setPointerCapture(e.pointerId);
-canvas.onmousedown = (e) => {
-    if (e.button === 0) {
-        drag = true;
-        aim(e, false);
+
+// Keep the stick and sword independent, including cancellation by the OS.
+function steer(e) {
+    if (movementId !== e.pointerId) return;
+    const rect = stick.getBoundingClientRect(),
+        limit = rect.width * 0.35;
+    const v = new V(
+        (e.clientX - rect.left - rect.width / 2) / limit,
+        0,
+        (e.clientY - rect.top - rect.height / 2) / limit,
+    ).clampLength(0, 1);
+    stick.firstElementChild.style.transform = 'translate(' + v.x * limit + 'px,' + v.z * limit + 'px)';
+    send('move', v.length() < 0.12 ? new V() : v);
+}
+stick.onpointerdown = (e) => {
+    if (movementId !== null) return;
+    movementId = e.pointerId;
+    stick.setPointerCapture(movementId);
+    steer(e);
+};
+stick.onpointermove = steer;
+stick.onpointerup =
+    stick.onpointercancel =
+    stick.onlostpointercapture =
+        (e) => {
+            if (e.pointerId === movementId) clearStick();
+        };
+canvas.onpointerdown = (e) => {
+    if (gesture || !state) return;
+    if (e.pointerType === 'mouse' && e.button === 2) {
+        aim(e, true);
+        return;
     }
-    if (e.button === 2) aim(e, true);
+    if (e.button !== 0) return;
+    canvas.setPointerCapture(e.pointerId);
+    gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp };
+    drag = e.pointerType === 'mouse';
+    if (drag) aim(e, false);
 };
-window.onmousemove = (e) => {
-    if (drag && e.buttons & 1) aim(e, false);
+canvas.onpointermove = (e) => {
+    if (gesture?.id !== e.pointerId) return;
+    if (Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 8 || e.timeStamp - gesture.time > 220) drag = true;
+    if (drag) aim(e, false);
 };
-window.onmouseup = (e) => {
-    if (!e.button) drag = false;
+function release(e) {
+    if (gesture?.id !== e.pointerId) return;
+    if (e.type === 'pointerup' && e.pointerType !== 'mouse') {
+        const tap =
+            !drag && e.timeStamp - gesture.time < 220 && Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) <= 8;
+        aim(e, tap);
+    }
+    gesture = null;
+    drag = false;
+    pointer = null;
+}
+canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = release;
+canvas.onmousedown = (e) => {
+    if (e.button === 2 && drag) aim(e, true);
 };
-canvas.onlostpointercapture = () => (drag = false);
 worker.onmessage = ({ data }) => {
     state = data;
     if (!ready) {
@@ -153,7 +224,7 @@ worker.onmessage = ({ data }) => {
     }
 };
 function resize() {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia('(pointer:coarse)').matches ? 1.5 : 2));
     renderer.setSize(innerWidth, innerHeight, false);
 }
 window.onresize = resize;
@@ -165,15 +236,30 @@ function frame() {
         b = new V().copy(poses[1][0][0]),
         mid = a.clone().lerp(b, 0.5);
     const aspect = innerWidth / innerHeight,
-        h = Math.max(3.95, (Math.abs(a.x - b.x) + 2.65) / aspect);
+        h = Math.max(3.95, (Math.abs(a.x - b.x) + (aspect < 0.8 ? 2.02 : 2.65)) / aspect);
     Object.assign(camera, { top: h / 2, bottom: -h / 2, left: (-h * aspect) / 2, right: (h * aspect) / 2 });
     camera.position.set(mid.x, 3.2, mid.z + 10);
     camera.lookAt(mid.x, 1.16, mid.z);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+    if (gesture && !drag && performance.now() - gesture.time > 220) {
+        drag = true;
+        aim({ clientX: gesture.x, clientY: gesture.y }, false);
+    }
     if (drag && pointer && !p) aim(pointer, false);
     sword.position.copy(hand);
     sword.quaternion.setFromUnitVectors(new V(1, 0, 0), new V().subVectors(tip, hand).normalize());
+    const rival = state.opponent;
+    rivalSword.visible = !!rival;
+    if (rival) {
+        rivalSword.position.copy(rival.hand);
+        rivalSword.quaternion.setFromUnitVectors(new V(1, 0, 0), new V().subVectors(rival.tip, rival.hand).normalize());
+    }
+    score.hidden = !rival;
+    const values = ['나　' + state.score[0], state.score[1] + '　상대'];
+    values.forEach((value, i) => {
+        if (score.children[i].textContent !== value) score.children[i].textContent = value;
+    });
     guide.visible = drag && !p;
     control.visible = true;
     control.position.copy(hand).lerp(tip, ratio);
@@ -190,13 +276,28 @@ function frame() {
         impact.scale.setScalar(1 + (850 - remain) / 125);
         impact.material.opacity = (remain - 530) / 320;
     }
-    const label = p
-        ? '공격 중'
-        : result && !drag
-          ? result.label + (result.pos ? ' 적중' : '')
-          : drag
-            ? '자세 조절 중'
-            : '민트색 고리 · 제어 지점';
+
+    const incoming = state.warning || rival?.target;
+    const label = state.warning
+        ? state.warning + ' 공격 준비'
+        : rival?.target
+          ? '상대 공격'
+          : p
+            ? '공격 중'
+            : remain > 0 && result
+              ? result.label
+              : drag
+                ? '자세 조절 중'
+                : state.mode === 'tip'
+                  ? '검끝 제어'
+                  : '검날 중심 제어';
+    const tone =
+        incoming || label.includes('피격')
+            ? 'warning'
+            : label === '막기' || label === '쳐내기' || label.includes('적중')
+              ? 'good'
+              : '';
+    if (status.dataset.tone !== tone) status.dataset.tone = tone;
     if (status.textContent !== label) status.textContent = label;
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
