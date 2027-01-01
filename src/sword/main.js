@@ -202,6 +202,7 @@ function select(mode) {
 }
 function stop() {
     keys.clear();
+    send('blade', { kind: 'cancel' });
     gesture = null;
     pointer = null;
     clearStick();
@@ -237,20 +238,25 @@ window.onkeydown = window.onkeyup = (e) => {
     else keys.delete(e.code);
     send('move', new V(keys.has('KeyD') - keys.has('KeyA'), 0, keys.has('KeyS') - keys.has('KeyW')));
 };
-function aim(e, attack) {
-    if (!state) return;
-    if (!attack) pointer = { clientX: e.clientX, clientY: e.clientY };
+function project(e) {
     ray.setFromCamera({ x: (2 * e.clientX) / innerWidth - 1, y: 1 - (2 * e.clientY) / innerHeight }, camera);
-    const aimPoint = new V().copy(state.players[1][1][0]);
-    plane.setFromNormalAndCoplanarPoint(facing, aimPoint);
+    const chest = new V().copy(state.players[1][1][0]);
+    plane.setFromNormalAndCoplanarPoint(facing, chest);
     const goal = ray.ray.intersectPlane(plane, new V());
     if (!goal) return;
-    if (!attack) {
-        guide.position.copy(goal);
-        // Project the gesture relative to the rival onto the player's guard plane.
-        goal.sub(aimPoint).add(state.players[0][1][0]);
-    }
-    send(attack ? 'attack' : 'pose', goal);
+    guide.position.copy(goal);
+    const d = goal.sub(chest);
+    const lateral = facing.clone().cross(vertical);
+    const back = ray.ray.direction.clone().divideScalar(-ray.ray.direction.dot(facing));
+    return { x: d.dot(lateral), y: d.y, rayX: back.dot(lateral), rayY: back.y };
+}
+function input(kind, point) {
+    send('blade', { kind, point });
+}
+function hover(e) {
+    pointer = { clientX: e.clientX, clientY: e.clientY };
+    const p = project(e);
+    if (p) input('hover', p);
 }
 canvas.oncontextmenu = (e) => e.preventDefault();
 
@@ -281,37 +287,48 @@ stick.onpointerup =
             if (e.pointerId === movementId) clearStick();
         };
 canvas.onpointerdown = (e) => {
-    if (gesture || !state) return;
-    if (e.pointerType === 'mouse' && e.button === 2) {
-        aim(e, true);
+    if (gesture || !state || state.cut || e.button !== 0) return;
+    const start = project(e);
+    if (!start) return;
+    canvas.setPointerCapture(e.pointerId);
+    gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, start };
+    hover(e);
+};
+function trace(e) {
+    if (!drag) {
+        if (Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) < (e.pointerType === 'mouse' ? 5 : 10)) return;
+        drag = true;
+        input('begin', gesture.start);
+    }
+    const point = project(e);
+    if (point) input('trace', point);
+}
+canvas.onpointermove = (e) => {
+    if (!state || state.cut) return;
+    if (!gesture) {
+        if (e.pointerType === 'mouse') hover(e);
         return;
     }
-    if (e.button !== 0) return;
-    canvas.setPointerCapture(e.pointerId);
-    gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp };
-    drag = e.pointerType === 'mouse';
-    if (drag) aim(e, false);
+    if (gesture.id !== e.pointerId) return;
+    const samples = e.getCoalescedEvents?.();
+    if (samples?.length) for (const sample of samples) trace(sample);
+    else trace(e);
 };
-canvas.onpointermove = (e) => {
-    if (gesture?.id !== e.pointerId) return;
-    if (Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 8 || e.timeStamp - gesture.time > 220) drag = true;
-    if (drag) aim(e, false);
+canvas.onpointerleave = () => {
+    if (!gesture) pointer = null;
 };
 function release(e) {
     if (gesture?.id !== e.pointerId) return;
-    if (e.type === 'pointerup' && e.pointerType !== 'mouse') {
-        const tap =
-            !drag && e.timeStamp - gesture.time < 220 && Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) <= 8;
-        aim(e, tap);
-    }
+    if (e.type === 'pointerup' && !state.cut) {
+        trace(e);
+        if (drag) input('end');
+        hover(e);
+    } else input('cancel');
     gesture = null;
     drag = false;
-    pointer = null;
+    if (e.pointerType !== 'mouse') pointer = null;
 }
 canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = release;
-canvas.onmousedown = (e) => {
-    if (e.button === 2 && drag) aim(e, true);
-};
 worker.onmessage = ({ data }) => {
     data.injuries = data.wounds.map((w, i) => (data.cut?.victim === i ? data.cut : w));
     data.injuries.forEach((injury, i) => {
@@ -356,11 +373,7 @@ function frame() {
     camera.lookAt(mid.x, 1.16, mid.z);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    if (gesture && !drag && performance.now() - gesture.time > 220) {
-        drag = true;
-        aim({ clientX: gesture.x, clientY: gesture.y }, false);
-    }
-    if (drag && pointer && !p) aim(pointer, false);
+    if (pointer && !gesture && !state.cut) hover(pointer);
     sword.position.copy(hand);
     sword.quaternion.setFromUnitVectors(new V(1, 0, 0), new V().subVectors(tip, hand).normalize());
     const rival = state.opponent;
@@ -393,7 +406,7 @@ function frame() {
     values.forEach((value, i) => {
         if (score.children[i].textContent !== value) score.children[i].textContent = value;
     });
-    guide.visible = !state.cut && drag && !p;
+    guide.visible = !state.cut && !!pointer && !p && !drag;
     control.visible = !state.cut;
     control.quaternion.copy(camera.quaternion);
     guide.quaternion.copy(camera.quaternion);
@@ -451,12 +464,10 @@ function frame() {
           : rival?.target
             ? '상대 공격'
             : p
-              ? state.lane
-                  ? '횡베기'
-                  : '내려베기'
+              ? '베기'
               : remain > 0 && result
                 ? result.label + (result.impulse && rival?.stun && !state.stun ? ' · 반격 기회' : '')
-                : drag
+                : gesture
                   ? '자세 조절 중'
                   : directionNames[state.lane + 1] + ' 자세';
     const tone =

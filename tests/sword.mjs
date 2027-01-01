@@ -240,3 +240,63 @@ for (const lane of [-1, 0, 1]) {
     duel.world.free();
 }
 console.log('Shallow contact, hand switching, counter, guard and subsequent cut passed.');
+
+// Drag input exercises the same physical blade as the opponent's swing.
+for (const mode of ['tip', 'center']) {
+    for (const [x, y, steps] of [
+        [-1, 0, 1],
+        [1, 0, 14],
+        [0, -1, 14],
+        [0, 1, 14],
+        [-0.9, 0.8, 17],
+        [-1, 0, 90],
+    ]) {
+        const duel = new SwordLab({ sparring: false });
+        duel.mode = mode;
+        duel.input('hover', { x, y });
+        for (let t = 0; t < 90; t++) duel.step();
+        assert.equal(duel.result, null);
+        duel.input('begin', { x, y });
+        for (let i = 1; i <= steps; i++) {
+            duel.input('trace', { x: x * (1 - (2 * i) / steps), y: y * (1 - (2 * i) / steps) });
+            duel.step();
+        }
+        duel.input('end');
+        for (let t = 0; t < 62; t++) duel.step();
+        assert.deepEqual(duel.score, [1, 0]);
+        const { drive } = duel.result.metrics;
+        assert.ok(-x * drive.z - y * drive.y > 0.75);
+        if (steps === 90) assert.match(duel.result.label, /스침/);
+        if (steps === 1) assert.ok(duel.cut || duel.wounds[1]);
+        duel.world.free();
+    }
+    for (const [cycle, side] of [-1, 1, 0].entries()) {
+        const duel = new SwordLab();
+        duel.mode = mode;
+        duel.clock = cycle * 2 * HZ;
+        for (let t = 0; t < 265; t++) {
+            if (t === 42) duel.input('hover', { x: side * 0.68, y: side ? 0 : 0.68 });
+            duel.step();
+        }
+        assert.equal(duel.result.label, '막기');
+        duel.world.free();
+    }
+}
+{
+    const duel = new SwordLab({ sparring: false });
+    for (let i = 0; i < 60; i++) duel.step();
+    duel.input('begin', { x: -1, y: 0 });
+    duel.input('trace', { x: 0, y: 1 });
+    duel.input('trace', { x: 1, y: 0 });
+    const a = duel.blades[0].attack;
+    let peak = 0;
+    for (let i = 0; i < 60; i++) {
+        duel.step();
+        peak = Math.max(peak, a.stroke.cursor.y);
+    }
+    assert.ok(peak > 0.9 && a.stroke.cursor.x === 1);
+    duel.input('cancel');
+    assert.equal(duel.blades[0].attack, null);
+    duel.world.free();
+}
+console.log('Continuous pointer, directional drag, slow strokes, guards, curved input and cancellation passed.');
