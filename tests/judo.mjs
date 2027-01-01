@@ -545,3 +545,4 @@ console.log('judo mockup tests passed');
 await import('./foot-entry.mjs');
 await import('./solo-sweep.mjs');
 await import('./judo-hook.mjs');
+await import('./judo-lesson.mjs');

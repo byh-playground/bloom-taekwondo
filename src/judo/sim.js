@@ -334,6 +334,14 @@ export class JudoAthlete {
     }
 
     // Movement and foot targets are world-space for both athletes.
+    #stumble = 0;
+    loseSupport() {
+        // Once the trapped foot can no longer catch the leaning body, give
+        // momentum and gravity a short window before resuming balance steps.
+        const hip = this.#bodies[0].translation();
+        const chest = this.#bodies[1].translation();
+        if (this.#stumble <= 0 && (chest.y - hip.y < 0.19 || hip.y < 0.68)) this.#stumble = 0.55;
+    }
     prepare(command) {
         this.#clock += DT;
         const hip = this.#bodies[0].translation();
@@ -352,6 +360,11 @@ export class JudoAthlete {
             return { passive: true };
         }
 
+        if (this.recovering) this.#stumble = 0;
+        if (this.#stumble > 0) {
+            this.#stumble -= DT;
+            return { passive: false };
+        }
         // Choose a pivot on entry, then keep that side through the return.
         // Movement stays in world space even while our back faces the opponent.
         const toFoe = command.face.clone().sub(this.#root).setY(0);
@@ -843,6 +856,11 @@ export class JudoMatch {
     #ai = new JudoOpponent();
     #opponentMode;
     #links = [];
+    #hook = null;
+    #broken = null;
+    get hooked() {
+        return !!this.#hook;
+    }
     #impact = [0, 0];
     #contactImpulse = 0;
     #footImpulse = 0;
@@ -909,6 +927,7 @@ export class JudoMatch {
         // Rebuild bodies in place: simplest reliable quick reset.
         const fresh = new JudoMatch({ opponentMode: this.#opponentMode });
         this.#world.free();
+        this.#hook = this.#broken = null;
         this.#world = fresh.#world;
         this.#floor = fresh.#floor;
         this.#player = fresh.#player;
@@ -1078,6 +1097,80 @@ export class JudoMatch {
         }
     }
 
+    #reap(cmd) {
+        const a = this.#player,
+            b = this.#opponent,
+            r = cmd.reap;
+        if (
+            !r ||
+            cmd.turn ||
+            cmd.kick ||
+            a.recovering ||
+            b.recovering ||
+            a.onMat ||
+            b.onMat ||
+            !a.upright() ||
+            (!this.#hook && !b.upright())
+        ) {
+            this.#hook = null;
+            return;
+        }
+        const foot = a.bodies[LEG[r.side] + 2],
+            ankle = b.bodies[LEG[r.targetSide] + 2];
+        const gap = new Vector3().copy(ankle.translation()).sub(foot.translation());
+        if (this.#hook?.start !== r.start) this.#hook = null;
+        // Capture only the selected low leg during the inward part of the arc.
+        if (
+            !this.#hook &&
+            r.contact &&
+            r.age > 0.11 &&
+            foot.translation().y < 0.32 &&
+            ankle.translation().y < 0.28 &&
+            r.age < 0.85 &&
+            this.#broken !== r.start &&
+            gap.length() < 0.35
+        ) {
+            this.#hook = { start: r.start, rest: gap.clone(), active: false };
+        }
+        const hook = this.#hook;
+        if (!hook) return;
+        const error = gap.sub(hook.rest);
+        if (error.length() > 0.4 || (hook.since && this.#time - hook.since > 0.4)) {
+            this.#hook = null;
+            this.#broken = r.start;
+            return;
+        }
+        // Damped ankle tether. Rest separation is sampled at contact.
+        const force = error
+            .multiplyScalar(3600)
+            .addScaledVector(new Vector3().copy(ankle.linvel()).sub(foot.linvel()), 95);
+        const drag = r.drag.clone().setY(0);
+        const strength = clamp((drag.length() - 0.09) / 0.35, 0, 1);
+        hook.active = false;
+        drag.normalize();
+        if (strength > 0) {
+            if (!hook.since) hook.since = this.#time;
+            const load = strength * clamp(1 - (this.#time - hook.since - 0.22) / 0.18, 0, 1);
+            hook.active = load > 0;
+            force.addScaledVector(drag, -390 * load);
+            force.y -= 315 * load;
+            if (a.grounded() && (a.holds.left || a.holds.right)) {
+                // A planted attacker can twist the jacket against the hooked
+                // leg. Resolve the couple across the actual ankle/shoulder span,
+                // with no net linear push and no prescribed landing.
+                if (load > 0.15) b.loseSupport();
+                const lever = drag.clone().multiplyScalar(460 * load * DT);
+                const shoulder = new Vector3().copy(b.bodies[1].translation());
+                shoulder.y += 0.2;
+                b.bodies[1].applyImpulseAtPoint(lever, ankle.translation(), true);
+                b.bodies[1].applyImpulseAtPoint(lever.negate(), shoulder, true);
+            }
+        }
+        const impulse = force.clampLength(0, 2200).multiplyScalar(DT);
+        foot.applyImpulse(impulse, true);
+        ankle.applyImpulse(impulse.negate(), true);
+    }
+
     // Both input streams steer only their own bodies. The solver handles
     // all exchanges between athletes, including the four independent grips.
     step(playerCommand, opponentCommand) {
@@ -1092,6 +1185,7 @@ export class JudoMatch {
               : this.#opponent.motionCommand({ move: new Vector3() });
         const a = this.#player.prepare({ ...controls, face: this.#opponent.root });
         const b = this.#opponent.prepare({ ...other, face: this.#player.root });
+        this.#reap(playerCommand);
         const incoming = athletes.map((a) => -a.bodies[1].linvel().y);
         this.#world.step();
         this.#contacts(athletes, incoming);
@@ -1104,6 +1198,8 @@ export class JudoMatch {
         return {
             time: this.#time,
             gripped: this.gripped,
+            hooked: !!this.#hook,
+            reaping: !!this.#hook?.active,
             gripWeight: this.#gripWeight,
             event: this.lastEvent,
             ippons: this.#ippons[0],

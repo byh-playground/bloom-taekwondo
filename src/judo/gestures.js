@@ -39,6 +39,10 @@ export class Gestures {
     }
     point(key) {
         const blue = this.match.opponent;
+        if (key === 'player') {
+            const p = new Vector3().copy(this.match.player.bodies[1].translation()).project(this.camera);
+            return { x: ((1 + p.x) * innerWidth) / 2, y: ((1 - p.y) * innerHeight) / 2 };
+        }
         const p = new Vector3().copy(key === 'chest' ? blue.bodies[1].translation() : blue.footPosition(key));
         if (key !== 'chest') p.lerp(blue.bodies[key === 'right' ? 4 : 7].translation(), 0.38);
         p.project(this.camera);
@@ -69,7 +73,7 @@ export class Gestures {
         if (!wantsHand && this.hand?.id === id) this.hand = null;
         const origin = { x, y, id, dx: 0, dy: 0 };
         if (wantsHand && !this.hand) this.hand = { ...origin };
-        if (wantsLeg && !this.leg) this.leg = { ...origin, hook: startHook(this.match, target), touched: false };
+        if (wantsLeg && !this.leg) this.leg = { ...origin, hook: startHook(this.match, target) };
         // With both mouse buttons down, keep the arm load while steering the leg.
         const g = this.leg?.id === id ? this.leg : this.hand?.id === id ? this.hand : null;
         if (g) {
@@ -90,11 +94,16 @@ export class Gestures {
             const g = this.leg;
             const drag = vector(g.dx, Math.max(0, g.dy)).multiplyScalar(0.55).clampLength(0, 0.65);
             drag.y = Math.min(0.85, Math.max(0, (-g.dy / scale) * 0.55));
+            // A horizontal pull toward white should still pull toward the
+            // player when the camera sees the athletes almost end-on.
+            if (this.match.hooked) {
+                g.toward ??= this.match.player.root.clone().sub(this.match.opponent.root).normalize();
+                g.sign ??= this.point('player').x < this.point('chest').x ? -1 : 1;
+                if (g.sign * g.dx > Math.abs(g.dy))
+                    drag.copy(g.toward).multiplyScalar(Math.min(0.65, (Math.abs(g.dx) * 0.55) / scale));
+            }
             const result = hookCommand(this.match, g.hook, drag);
             if (!move.lengthSq() && result.step) move.copy(result.step);
-            g.touched ||= result.contact;
-            if (result.contact) g.lastContact = this.match.time;
-            g.swept ||= !g.hook.fired && g.touched && Math.hypot(drag.x, drag.z) > 0.14;
             Object.assign(cmd, result);
         }
         return cmd;
@@ -110,10 +119,18 @@ export class Gestures {
             if (el.hidden) continue;
             position(el, this.point(key));
             el.classList.toggle('active', active);
-            el.classList.toggle('touching', key === selected && this.match.time - this.leg.lastContact < 0.25);
+            el.classList.toggle('touching', key === selected && this.match.hooked);
         }
         const arrow = ring('direction');
         const g = this.leg ?? this.hand;
+        if (this.match.hooked && this.leg?.sign && Math.hypot(g.dx, g.dy) < 10) {
+            arrow.hidden = false;
+            const p = this.point(selected);
+            position(arrow, { x: p.x + g.sign * 19, y: p.y });
+            arrow.style.width = '55px';
+            arrow.style.transform = 'rotate(' + (g.sign < 0 ? Math.PI : 0) + 'rad)';
+            return;
+        }
         arrow.hidden = !g || Math.hypot(g.dx, g.dy) < 10;
         if (!arrow.hidden) {
             position(arrow, this.point(selected ?? 'chest'));

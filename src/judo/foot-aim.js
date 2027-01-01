@@ -133,6 +133,7 @@ export function hookCommand(match, hook, drag) {
         .addScaledVector(outside, 0.19 - 0.2 * close)
         .addScaledVector(drag, sweep)
         .setY(0.17 - 0.07 * close + Math.min(0.22, drag.y) * sweep);
+    result.reap = { side, targetSide, drag, age, start: hook.start, contact };
     if (drag.y >= 0.3 && age >= 0.21) {
         hook.fired = true;
         result.kick = side;

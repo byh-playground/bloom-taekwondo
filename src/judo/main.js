@@ -236,10 +236,11 @@ function frame(now) {
     let snap = match.snapshot();
     let steps = 0;
     while (accumulator >= 1 / HZ && steps < 16) {
-        const touched = gestures.leg?.touched;
+        const wasHooked = match.hooked;
         const cmd = command();
-        if (cmd.contact && !touched) matSound.play('brush', 0.7);
+
         snap = match.step(cmd, lesson.opponent);
+        if (snap.hooked && !wasHooked) matSound.play('brush', 0.7);
         lesson.observe(snap, cmd, gestures);
         lastCommand = cmd;
         if (snap.ippons + snap.opponentIppons > lastIppon) {

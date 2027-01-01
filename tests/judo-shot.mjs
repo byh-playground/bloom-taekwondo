@@ -100,43 +100,27 @@ async function exercise(width, height, mobile) {
     await end();
     await tick(15);
     await shot(view, 'legs' + width);
-    for (const side of ['right', 'left']) {
+    for (const side of ['right', 'left', 'right']) {
         p = await point(side);
         await start(p, 'right');
         await tick(18);
-        console.log(
-            width,
-            side,
-            await view.evaluate(() => [
-                globalThis.__judo.gestures.leg?.hook.targetSide,
-                globalThis.__judo.gestures.leg?.touched,
-                globalThis.__judo.match.gripped,
-            ]),
-        );
-        await shot(view, 'contact' + width);
-        await move(p.x - 65, p.y);
-        await tick(6);
+        await shot(view, 'hook' + width);
+        const sign = await view.evaluate(() => globalThis.__judo.gestures.leg?.sign);
+        console.log(width, side, 'stage', await stage(), 'direction', sign);
+        if (sign) {
+            assert.equal(await stage(), 3);
+            await move(p.x + sign * 115, p.y);
+            await tick(10);
+            await shot(view, 'drag' + width);
+        }
         await end('right');
-        await tick(7);
+        await tick(36);
         assert.deepEqual((await input(view)).aim, {});
-        if ((await stage()) === 3) break;
+        if ((await stage()) === 4) break;
     }
-    assert.equal(await stage(), 3);
-    p = await point('left');
-    await start(p, 'right');
-    await tick(17);
-    await move(p.x, p.y - 95);
-    await tick(7);
-    await shot(view, 'lift' + width);
-    await end('right');
-    await tick(28);
+    await shot(view, 'fall' + width);
     assert.equal(await stage(), 4);
-    if (mobile) await start(await pad('#turn'));
-    else await view.keyboard.down('Space');
-    await tick(16);
-    if (mobile) await end();
-    else await view.keyboard.up('Space');
-    assert.equal(await stage(), 5);
+    assert.ok(await view.evaluate(() => globalThis.__judo.match.opponent.falls > 0));
     await view.locator('#lesson').click({ force: true });
     await tick(1);
     assert.equal(await stage(), null);
