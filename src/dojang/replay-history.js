@@ -23,6 +23,35 @@ export class ReplayHistory {
         // Rollback restores the original athlete clock, including ending time.
         while (this.#at(this.#end - 1)?.clock > clock) this.#end--;
     }
+    // A kick record is mutated on hit. Keep the extension at each sample
+    // separate from the one-shot hit data so the wind-up can't flash early.
+    static #motion(body, contact) {
+        const { phase, hits, last, recovery, stepId, groundedFall, airborne } = body;
+        const motion = {
+            phase,
+            hits,
+            recovery,
+            stepId,
+            groundedFall,
+            airborne,
+            poise: { broken: !!body.poise?.broken },
+        };
+        if (last && (phase || contact)) {
+            const { id, side, kind, technique, label, hit, air } = last;
+            motion.last = { id, side, kind, technique, label, hit, air };
+            if (contact) {
+                const { incoming, speed, counter, head } = last;
+                Object.assign(motion.last, {
+                    impact: contact,
+                    incoming: incoming && { ...incoming },
+                    speed,
+                    counter,
+                    head,
+                });
+            }
+        }
+        return motion;
+    }
     capture(frame) {
         if (!this.#poses) return;
         const { clock, match, opponent } = frame;
@@ -34,30 +63,29 @@ export class ReplayHistory {
             return { x, y, z };
         };
         const { playerHealth, opponentHealth, phase, ring } = match;
+        const player = contact(frame, opponentHealth, previous?.match.opponentHealth);
+        const other = contact(opponent, playerHealth, previous?.match.playerHealth);
         DojangFrameCodec.write(this.#slot(this.#end), 0, frame);
         this.#rows[this.#end % CAPACITY] = {
             clock,
             match: { playerHealth, opponentHealth, phase, ring },
-            player: contact(frame, opponentHealth, previous?.match.opponentHealth),
-            opponent: contact(opponent, playerHealth, previous?.match.playerHealth),
-            recovery: frame.recovery,
-            opponentRecovery: opponent.recovery,
-            stepId: frame.stepId,
-            opponentStepId: opponent.stepId,
+            player,
+            opponent: other,
+            ownMotion: ReplayHistory.#motion(frame, player),
+            otherMotion: ReplayHistory.#motion(opponent, other),
         };
         this.#end++;
         this.#start = Math.max(this.#start, this.#end - CAPACITY);
     }
     #pose(index) {
-        const { clock, match, recovery, opponentRecovery, stepId, opponentStepId } = this.#at(index);
+        const { clock, match, ownMotion, otherMotion } = this.#at(index);
         const { bodies } = DojangFrameCodec.read(this.#slot(index));
         return {
             ...bodies[0],
             clock,
             match,
-            recovery,
-            stepId,
-            opponent: { ...bodies[1], clock, recovery: opponentRecovery, stepId: opponentStepId },
+            ...ownMotion,
+            opponent: { ...bodies[1], clock, ...otherMotion },
         };
     }
     static #slide(frames, attacker) {

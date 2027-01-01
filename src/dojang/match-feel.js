@@ -8,11 +8,11 @@ const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 // Values in ms, except for normalized camera and light strengths. A single
 // row wins even if a counter both breaks the guard and ends the match.
 const RESPONSE = {
-    light: { holdMs: 16, blinkMs: 28, weight: 0.21, light: 0.54 },
-    heavy: { holdMs: 40, blinkMs: 45, weight: 0.58, light: 0.82 },
-    counter: { holdMs: 50, blinkMs: 48, weight: 0.7, light: 0.88 },
-    broken: { holdMs: 60, blinkMs: 55, weight: 0.84, light: 0.94 },
-    ko: { holdMs: 75, blinkMs: 60, weight: 1, light: 1 },
+    light: { holdMs: 34, blinkMs: 55, weight: 0.36, light: 0.68 },
+    heavy: { holdMs: 58, blinkMs: 75, weight: 0.66, light: 0.91 },
+    counter: { holdMs: 68, blinkMs: 80, weight: 0.76, light: 0.94 },
+    broken: { holdMs: 78, blinkMs: 90, weight: 0.88, light: 1 },
+    ko: { holdMs: 92, blinkMs: 98, weight: 1, light: 1 },
 };
 const RELEASE_MS = 48;
 
@@ -241,7 +241,6 @@ export class MatchFeel {
             hit.clock = clock;
             hit.power = clamp((hit.speed ?? 4) / 8, 0, 1);
             hit.secondary = hit !== lead;
-            if (cliff) hit.holdMs = Math.max(24, hit.holdMs);
             hit.holdMs = Math.max(0, hit.holdMs - elapsedMs);
             (hit.red ? this.red : this.blue).flash(hit);
             const heavy = hit.kind === 'heavy';
@@ -261,8 +260,8 @@ export class MatchFeel {
     #recoil(clock, incoming, weight, speed, holdMs, pose) {
         this.#camera.reset();
         const force = weight * (0.72 + 0.28 * speed);
-        this.#camera.addTrauma(force * 0.52);
-        this.#camera.punch(force * weight * 0.145);
+        this.#camera.addTrauma(force * 0.87);
+        this.#camera.punch(force * 0.158);
         this.#kickAt = clock;
         this.#hold = holdMs;
         this.#contactPose = pose;
@@ -283,8 +282,10 @@ export class MatchFeel {
         this.#camera.reset();
         this.#effects.reset();
     }
-    present(frame) {
-        const clock = frame.clock;
+    present(frame, replay) {
+        // Motion samples use game seconds. Contact pulses use uninterrupted
+        // display seconds, including the close angle's slow-motion section.
+        const clock = replay?.elapsed ?? frame.clock;
         const dt = this.#clock === undefined ? 0 : clamp((clock - this.#clock) * 1000, 0, 64);
         this.#clock = clock;
         if (frame.boards?.arcade?.stage > this.#arcadeStage) {
@@ -315,7 +316,7 @@ export class MatchFeel {
         this.#camera.update(dt, this.#view);
         const age = (clock - this.#kickAt) * 1000;
         if (!this.#motion.matches && age >= 0 && age < 145) {
-            const recoil = Math.cos(age * 0.032) * (1 - age / 145) ** 2 * Math.min(this.#scene.width * 0.012, 9);
+            const recoil = Math.cos(age * 0.042) * (1 - age / 145) ** 2 * Math.min(this.#scene.width * 0.019, 13);
             this.#view.shakeX += recoil * this.#kickX;
             this.#view.shakeY += recoil * this.#kickY;
         }
@@ -342,15 +343,29 @@ export class MatchFeel {
                 this.#camera.punch(0.084);
             }
         }
-        this.#scene.paint(frame, this, this.#view);
-        this.#effects.paint(frame, this.#motion.matches);
+        if (replay) this.#scene.paintReplay(frame, replay.clip, replay.cut, this, this.#view);
+        else this.#scene.paint(frame, this, this.#view);
+        this.#effects.paint(frame, this.#motion.matches, clock);
     }
-    paintReplay(pose, clip, cut) {
-        this.#scene.paintReplay(pose, clip, cut);
-        this.#effects.paintReplay(pose, clip, cut, this.#motion.matches);
+    #cut;
+    paintReplay({ pose, cut, contact, first, next }, clip, elapsed) {
+        if (this.#cut !== cut) {
+            this.reset();
+            this.#cut = cut;
+        }
+        // The wide shot may advance several recorded steps per display frame.
+        // Feed the intervening arc too, not just its two endpoints.
+        if (!this.#motion.matches) {
+            for (let i = first; i < next; ++i) this.#effects.sampleKicks(clip.frames[i]);
+        }
+        if (contact) {
+            const contactPose = { ...contact, clock: elapsed };
+            this.confirmed({ ...contact, contactPose }, elapsed, contact.redSeat);
+        }
+        this.present(pose, { clip, cut, elapsed });
     }
     endReplay() {
-        this.#effects.reset();
+        this.reset();
         this.#scene.endReplay();
     }
     finish(match, stage) {
@@ -360,6 +375,7 @@ export class MatchFeel {
         if (stage !== undefined && match.winner === 'player') this.#sound.play('stamp', 0.92);
     }
     reset() {
+        this.#cut = undefined;
         this.#started = false;
         this.#finished = false;
         this.#ringCall = false;

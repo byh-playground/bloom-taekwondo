@@ -14,7 +14,18 @@ function athlete(x, hit, recovery = '') {
         parts: Array.from({ length: DojangFrameCodec.parts }, () => [p, { x: 0, y: 0, z: 0, w: 1 }]),
         bag: p,
         recovery,
-        last: hit ? { hit: true, impact: { ...impact } } : null,
+        last: hit
+            ? {
+                  id: 3,
+                  side: -1,
+                  kind: 'heavy',
+                  head: true,
+                  hit: true,
+                  impact: { ...impact },
+                  incoming: { x: 1, y: 0, z: 0 },
+              }
+            : null,
+        hits: hit ? 1 : 0,
     };
 }
 
@@ -58,6 +69,11 @@ assert.equal(clip.frames[0].parts[0][0].x, 1);
 assert.ok(clip.frames.some((f) => f.clock === clip.hit && f.match.opponentHealth === 0));
 const guest = DuelPerspective.confirmed({ match: { ...ko, replay: clip }, opponent: {} }, true).match.replay;
 assert.equal(guest.attacker, 'opponent');
+const guestStrike = guest.frames.find((f) => f.clock === guest.hit).opponent.last;
+assert.equal(guestStrike.head, true);
+assert.equal(guestStrike.side, -1);
+assert.equal(guestStrike.incoming.x, -1);
+assert.deepEqual(guestStrike.impact, guest.impact);
 assert.deepEqual(guest.impact, { x: -impact.x, y: impact.y, z: -impact.z });
 assert.equal(guest.frames[0].opponent.root[0], -1);
 assert.equal(guest.frames[0].redSeat, true);

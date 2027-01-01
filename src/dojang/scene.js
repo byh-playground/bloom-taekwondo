@@ -673,7 +673,7 @@ export class DojangScene {
         this.#renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
         this.#renderer.setSize(innerWidth, innerHeight, false);
     }
-    paintReplay(f, clip, cut) {
+    paintReplay(f, clip, cut, cues, offset) {
         if (this.#replay?.clip !== clip) {
             this.#replay = { clip, camera: new ReplayCamera(clip) };
         }
@@ -681,7 +681,7 @@ export class DojangScene {
             this.resetImpact();
             this.#replay.cut = cut;
         }
-        this.paint(f, null, null, this.#replay);
+        this.paint(f, cues, offset, this.#replay);
     }
     endReplay() {
         this.#replay = undefined;
