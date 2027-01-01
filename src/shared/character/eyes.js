@@ -32,6 +32,13 @@ export class HitExpression {
 }
 
 export class FighterEyes {
+    static attach(side, ball) {
+        const white = ball(0.083, 0xfffaf1);
+        white.userData.whiteSide = side;
+        const pupil = ball(0.023, 0x11182e);
+        pupil.scale.y = 1.1;
+        pupil.userData.eyeSide = side;
+    }
     static marks() {
         const make = (draw) => {
             const canvas = document.createElement('canvas');

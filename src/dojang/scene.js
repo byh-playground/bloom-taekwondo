@@ -2,7 +2,7 @@ import { ChaseView } from './chase-view.js';
 import { ReplayCamera } from './replay-camera.js';
 import { RingScene } from './ring-scene.js';
 import { BoardScene } from './board-scene.js';
-import { FighterEyes } from './eyes.js';
+import { FighterEyes } from '../shared/character/eyes.js';
 import { DobokGeometry } from '../shared/character/dobok.js';
 import { CanvasMeshRenderer } from './software.js';
 import * as T from 'three';
@@ -140,11 +140,7 @@ class SceneGeometry {
         ]).position.x = -0.012;
         for (const side of [-1, 1]) {
             this.ball(parent, 0.049, skin, -0.027, -0.029, side * 0.18).scale.set(1, 1.05, 0.72);
-            const white = this.ball(parent, 0.083, 0xfffaf1);
-            white.userData.whiteSide = side;
-            const pupil = this.ball(parent, 0.023, 0x11182e);
-            pupil.scale.y = 1.1;
-            pupil.userData.eyeSide = side;
+            FighterEyes.attach(side, (radius, color) => this.ball(parent, radius, color));
         }
     }
     // Stamped plate: a 2D silhouette extruded along +Z, then turned to face

@@ -1,3 +1,4 @@
+import { SwordFace } from './view/face.js';
 import { Arena } from './ui/arena.js';
 import { changeVolume, impactSound, swing } from './audio/steel.js';
 import { PracticeHall } from './view/hall.js';
@@ -36,6 +37,7 @@ function box(w, h, d, color, x, y, z, parent = scene, flat = false) {
 scene.add(new PracticeHall());
 const roots = [new T.Group(), new T.Group()];
 scene.add(...roots);
+const faces = roots.map((_, i) => new SwordFace(scene, i));
 const players = [athleteView(roots[0], 0xfff8eb, 0x086661), athleteView(roots[1], 0x24304b, 0xd66943)];
 const fragments = roots.map(() => new CutView(scene, roots));
 const sword = new T.Group();
@@ -348,6 +350,7 @@ function frame() {
     camera.lookAt(mid.x, 1.16, mid.z);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+    faces.forEach((face) => face.paint(camera, state));
     if (arena.playing && pointer && !state.cut) hover(pointer);
     sword.position.copy(hand);
     sword.quaternion.setFromUnitVectors(new V(1, 0, 0), new V().subVectors(tip, hand).normalize());

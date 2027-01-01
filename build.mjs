@@ -164,6 +164,7 @@ async function bundleSword(file, define = {}) {
         minify: true,
         write: false,
         target: 'es2022',
+        inject: file.endsWith('worker') ? ['tools/physical-libm.js'] : [],
         format: file.endsWith('worker') ? 'iife' : 'esm',
         define,
     });

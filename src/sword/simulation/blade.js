@@ -52,6 +52,48 @@ export class Blade {
             true,
         );
     }
+    capture() {
+        return {
+            side: this.side,
+            lane: this.lane,
+            pose: this.pose,
+            reach: this.reach,
+            height: this.height,
+            command: this.command,
+            cursor: this.cursor,
+            rayX: this.rayX,
+            rayY: this.rayY,
+            guardSpeed: this.guardSpeed,
+            offset: this.offset,
+            attack: this.attack,
+            stun: this.stun,
+            grip: this.grip?.handle,
+        };
+    }
+    restore(world, state) {
+        this.body = world.getRigidBody(this.body.handle);
+        this.collider = world.getCollider(this.collider.handle);
+        this.grip = state.grip == null ? null : world.getImpulseJoint(state.grip);
+        ({
+            side: this.side,
+            lane: this.lane,
+            pose: this.pose,
+            reach: this.reach,
+            height: this.height,
+            command: this.command,
+            cursor: this.cursor,
+            rayX: this.rayX,
+            rayY: this.rayY,
+            guardSpeed: this.guardSpeed,
+            offset: this.offset,
+            attack: this.attack,
+            stun: this.stun,
+        } = state);
+        if (this.attack) {
+            Object.setPrototypeOf(this.attack.sweep, EdgeSweep.prototype);
+            if (this.attack.stroke) Object.setPrototypeOf(this.attack.stroke, Stroke.prototype);
+        }
+    }
     loseArm(world, arm) {
         this.attack = null;
         this.stun = Math.round(0.18 * HZ);
@@ -127,7 +169,7 @@ export class Blade {
             tip: hand.clone().addScaledVector(this.direction(), LENGTH),
             ratio: BLADE_CENTER / LENGTH,
             target: this.attack?.stroke && !this.attack.stroke.active ? undefined : this.attack?.target,
-            pose: this.pose,
+            pose: this.pose.clone(),
             mark: Stroke.mark(this.pose),
             outside: this.attack?.stroke?.outside ?? this.extended,
             cutting: !!this.attack?.stroke?.active && !this.attack.hit,

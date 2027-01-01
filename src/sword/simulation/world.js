@@ -10,6 +10,7 @@ export { HZ, READY };
 export class SwordLab {
     anchors = [];
     world = new RAPIER.World(new V(0, -9.81, 0));
+    elapsed = 0;
     score = [0, 0];
     wounds = [null, null];
     rival = new Rival(HZ);
@@ -139,6 +140,9 @@ export class SwordLab {
                     id: ++this.serial,
                     pos,
                     metrics: hit,
+                    at: this.elapsed,
+                    victim: 1 - i,
+                    kind: a.stroke?.kind ?? 'heavy',
                     label: area + (sever ? (i ? ' 피격' : ' 적중') : ' 스침'),
                 };
                 if (!sever) {
@@ -179,6 +183,7 @@ export class SwordLab {
                     const dropped = this.blades[1 - i];
                     if (dropped) {
                         this.world.removeImpulseJoint(dropped.grip, true);
+                        dropped.grip = null;
                         dropped.collider.setCollisionGroups(0x100002);
                         dropped.body.setGravityScale(1, true);
                         const release = new V().copy(dropped.body.linvel()).clampLength(0, 3);
@@ -202,6 +207,7 @@ export class SwordLab {
         }
     }
     step(move = new V(), second = null) {
+        this.elapsed++;
         if (this.pause > 0) {
             this.pause--;
             return;
@@ -250,6 +256,38 @@ export class SwordLab {
             if (!this.cut) this.contact(blade, i);
         });
     }
+    capture() {
+        const injury = (w) => w && [w.age, w.victim, w.part, w.point, w.normal];
+        return {
+            elapsed: this.elapsed,
+            anchors: this.anchors,
+            score: this.score,
+            pause: this.pause,
+            result: this.result,
+            serial: this.serial,
+            actors: this.actors.map((a) => a.capture()),
+            blades: this.blades.map((b) => b.capture()),
+            injuries: [...this.wounds, this.cut].map(injury),
+        };
+    }
+    restore(bytes, state, injuries) {
+        const old = this.world;
+        this.world = RAPIER.World.restoreSnapshot(bytes);
+        this.actors.forEach((a, i) => a.restore(this.world, state.actors[i]));
+        this.blades.forEach((b, i) => b.restore(this.world, state.blades[i]));
+        ({
+            elapsed: this.elapsed,
+            anchors: this.anchors,
+            score: this.score,
+            pause: this.pause,
+            result: this.result,
+            serial: this.serial,
+        } = state);
+        this.wounds = injuries.slice(0, 2);
+        this.cut = injuries[2];
+        injuries.forEach((w, i) => w?.rebind(this.world, state.injuries[i][0]));
+        old.free();
+    }
     snapshot(seat = 0) {
         const incoming = this.incoming(seat);
         const cue = incoming && { x: seat ? -incoming.x : incoming.x, y: incoming.y };
@@ -262,6 +300,7 @@ export class SwordLab {
         const injury = (cut) => (cut ? { ...cut.snapshot(), victim: cut.victim ^ seat } : null);
         let result = this.result;
         if (result?.seat !== undefined && result.seat !== seat) result = null;
+        if (result?.metrics) result = { ...result, age: (this.elapsed - result.at) / HZ, victim: result.victim ^ seat };
         if (seat && result) {
             const label = result.label.replace(
                 /막기|상대 방어|적중|피격|^내 |^상대 /g,
@@ -278,6 +317,7 @@ export class SwordLab {
             result = { ...result, label };
         }
         return {
+            recoveries: order.map((i) => this.actors[i].recoveryMode),
             players: order.map((i) => (this.cut?.victim === i ? this.cut.parts : this.actors[i].snapshot().parts)),
             cut: injury(this.cut),
             wounds: order.map((i) => (this.cut?.victim === i ? null : injury(this.wounds[i]))),

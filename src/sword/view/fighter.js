@@ -2,7 +2,7 @@ import * as T from 'three';
 import { athleteView } from '../../shared/character/athlete-view.js';
 // The renderer and the clipping template must have identical mesh order.
 export function fighter(root, cloth, trim) {
-    const view = athleteView(root, cloth, trim);
+    const view = athleteView(root, cloth, trim, false);
     const sash = new T.MeshStandardMaterial({ color: trim, roughness: 0.67 });
     const gold = new T.MeshStandardMaterial({ color: 0xffcc76, metalness: 0.32, roughness: 0.48 });
     const band = new T.Mesh(new T.CylinderGeometry(0.165, 0.162, 0.047, 24, 1, true), sash);
