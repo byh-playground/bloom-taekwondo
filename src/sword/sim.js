@@ -11,7 +11,16 @@ export const LENGTH = 1.06,
 const clip = (n, l, h) => Math.min(h, Math.max(n, l));
 const point = (b) => new V().copy(b.translation());
 const duration = Math.round(0.48 * HZ);
-const lanes = ['왼쪽', '상단', '오른쪽'];
+const patterns = [
+    [-1, 0, 'light'],
+    [1, 0, 'light'],
+    [0, 1, 'heavy'],
+    [0, -1, 'light'],
+    [-1, 0, 'heavy'],
+    [0, 1, 'light'],
+    [1, 0, 'heavy'],
+    [0, -1, 'heavy'],
+];
 const up = new V(0, 1, 0);
 const X = new V(1, 0, 0);
 class Blade {
@@ -199,7 +208,11 @@ class Blade {
         this.rayY = value.rayY;
     }
     follow() {
-        const { x, y } = this.cursor;
+        // Preserve the input for attack eligibility. Limit only the wrist
+        // target so aiming at the outer rim cannot overextend a guard.
+        const { x, y } = Stroke.outside(this.cursor)
+            ? this.cursor
+            : this.cursor.clone().clampLength(0, Stroke.reach - Stroke.markWidth / 2);
         this.pose.lerp(this.cursor, 0.24);
         if (this.pose.lengthSq() < 0.0001) this.pose.set(0.01 * this.lane || 0.01, 0, 0);
         this.lane = y > Math.abs(x) * 1.15 ? 0 : x < 0 ? -1 : 1;
@@ -218,7 +231,7 @@ class Blade {
             const low = Stroke.mark(this.pose) === 3;
             if (low) dir.set(0.18, -0.38, -0.91).normalize();
             const wrist = new V(Stroke.guardDepth, y - dir.y * BLADE_CENTER, x - dir.z * BLADE_CENTER);
-            if (low) wrist.z = 0.32 + x * 0.36;
+            if (low) wrist.z = 0.32 + x * 0.24;
             wrist.y = clip(wrist.y, -0.44, 0.5);
             wrist.z = clip(wrist.z, -0.46, 0.46);
             this.offset.lerp(wrist.clampLength(0, 0.65), 0.3);
@@ -233,7 +246,7 @@ class Blade {
             const ray = this.vector(-1, this.rayY ?? 0, this.rayX ?? 0).normalize();
             // Correct the projected midpoint while preserving the blocking angle.
             const error = aim.addScaledVector(guard, -BLADE_CENTER);
-            error.addScaledVector(ray, -error.dot(ray)).clampLength(0, 0.23);
+            error.addScaledVector(ray, -error.dot(ray)).clampLength(0, 0.19);
             this.command = guard.multiplyScalar(BLADE_CENTER).add(error).normalize();
             return;
         }
@@ -316,12 +329,13 @@ export class SwordLab {
     world = new RAPIER.World(new V(0, -9.81, 0));
     score = [0, 0];
     wounds = [null, null];
-    clock = 0;
+    nextAttack = 0;
+    preparation = 0;
     warning = null;
     pause = 0;
     result = null;
     serial = 0;
-    constructor({ sparring = true } = {}) {
+    constructor({ sparring = true, separation = sparring ? 3.2 : 1.34 } = {}) {
         const world = this.world;
         world.timestep = 1 / HZ;
         world.maxCcdSubsteps = 4;
@@ -336,7 +350,7 @@ export class SwordLab {
                 new JudoAthlete({
                     world,
                     floor,
-                    startX: sign * 0.67,
+                    startX: (sign * separation) / 2,
                     facing: sign < 0 ? 0 : Math.PI,
                     groups: () => (sign < 0 ? 0x10006 : 0x40003),
                 }),
@@ -354,32 +368,43 @@ export class SwordLab {
     input(kind, value) {
         if (!this.cut) this.blades[0].input(kind, value);
     }
+    incoming() {
+        const rival = this.blades[1];
+        const phase = rival?.attack?.stroke?.phase;
+        return phase === 'draw' || phase === 'swing' ? Stroke.directions[Stroke.mark(rival.pose)] : this.warning;
+    }
     opponent() {
         const rival = this.blades[1];
         const move = new V();
-        if (!rival) return move;
-        const [player, enemy] = this.actors;
-        const gap = player.root.clone().sub(enemy.root);
-
-        const tick = this.clock % (HZ * 2),
-            cycle = Math.floor(this.clock / (HZ * 2));
-        if (tick === 0) this.warning = null;
-        if (rival.stun || rival.attack || !enemy.upright()) return move;
-        if (tick < HZ) {
-            if (gap.length() > 1.4 || gap.length() < 1.18)
-                move.copy(gap)
-                    .normalize()
-                    .multiplyScalar(gap.length() > 1.4 ? 0.64 : -0.42);
+        if (!rival || rival.attack || rival.stun || !rival.owner.upright()) return move;
+        const gap = rival.foe.root.clone().sub(rival.owner.root).setY(0);
+        const distance = gap.length();
+        if (distance > 1.36 || distance < 1.15)
+            move.copy(gap)
+                .normalize()
+                .multiplyScalar(clip((distance - 1.28) * 2, -1, 1));
+        // Once committed to a pose, follow small changes of range without
+        // repeatedly dropping and restarting the telegraph.
+        if (distance > (this.warning ? 1.68 : 1.43)) {
+            if (this.warning) {
+                this.warning = null;
+                rival.input('cancel');
+            }
+            return move;
         }
-        if (tick === HZ) {
-            const lane = [-1, 1, 0, 1, -1, 0, 0, 1][cycle % 8];
-            rival.lane = lane;
-            rival.height = lane ? 0 : 0.86;
-            this.warning = lanes[lane + 1];
+        const [x, y, kind] = patterns[this.nextAttack];
+        if (!this.warning) {
+            rival.input('hover', { x, y });
+            this.warning = Stroke.directions[Stroke.mark({ x, y })];
+            this.preparation = Math.round(0.22 * HZ);
         }
-        if (tick === Math.round(1.48 * HZ) && this.warning) {
-            rival.strike(point(player.bodies[rival.lane ? 1 : 2]));
-            this.warning = null;
+        if (this.preparation > 0) this.preparation--;
+        if (!this.preparation && distance <= 1.38 && Stroke.outside(rival.pose)) {
+            rival.input(kind);
+            if (rival.attack) {
+                this.nextAttack = (this.nextAttack + 1) % patterns.length;
+                this.warning = null;
+            }
         }
         return move;
     }
@@ -391,13 +416,22 @@ export class SwordLab {
             for (let j = 0; j < m.numContacts(); j++) impulse += m.contactImpulse(j);
             if (impulse < 0.018 || !m.numSolverContacts()) return;
             const pos = m.solverContactPoint(0);
+            // Solver impulse can slow a forward stroke below cutting speed.
+            // A blade clash still counts, but a draw or recovery never does.
             const attacks = this.blades.filter(
-                (x) => x.attack && !x.attack.hit && (!x.attack.stroke || x.attack.stroke.active),
+                (x) =>
+                    x.attack &&
+                    !x.attack.hit &&
+                    (!x.attack.stroke ||
+                        (x.attack.stroke.phase === 'swing' && x.attack.stroke.outside && x.attack.stroke.ticks > 0)),
             );
             if (!attacks.length || attacks.every((x) => !x.attack.stroke && x.attack.age < duration * 0.32)) return;
             // Outside the guard a live counter-cut can clash, but simply
             // leaving the sword extended cannot earn a block.
-            if (attacks.length === 1 && attacks[0] === b && (a.attack?.stroke || Stroke.outside(a.pose))) return;
+            if (attacks.length === 1) {
+                const defender = attacks[0] === b ? a : b;
+                if (defender.attack?.stroke || Stroke.outside(defender.pose)) return;
+            }
             this.pause = Math.round(0.086 * HZ);
             this.warning = null;
             const parry = attacks.length === 2 || this.blades.some((x) => !x.attack && x.guardSpeed > 3.5);
@@ -518,7 +552,6 @@ export class SwordLab {
             return;
         }
         const ai = this.opponent();
-        this.clock++;
 
         for (const blade of this.blades) {
             blade.drive();
@@ -555,7 +588,7 @@ export class SwordLab {
             opponent: this.blades[1]?.snapshot(),
             result: this.result,
             score: [...this.score],
-            warning: this.warning,
+            warning: this.incoming(),
             pause: this.pause,
         };
     }

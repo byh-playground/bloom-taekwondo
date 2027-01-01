@@ -4,6 +4,7 @@ import { Vector3 as V } from 'three';
 // Seconds, radians. Both attacks commit to the plane of the held pose.
 // A compact central guard gives the light cut less room to accelerate.
 export class Stroke {
+    static directions = ['왼쪽', '상단', '오른쪽', '하단'];
     // Outer edge of the direction marks in the player's guard plane (metres).
     static reach = 0.78;
     static guardSpan = 0.68;

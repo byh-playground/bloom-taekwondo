@@ -27,7 +27,7 @@ READY.then(() => {
                 const next = new SwordLab({ sparring: lab.blades.length === 2 });
                 next.score = lab.score;
                 next.serial = lab.serial;
-                next.clock = (Math.floor(lab.clock / (HZ * 2)) + 1) * HZ * 2;
+                next.nextAttack = lab.nextAttack;
                 lab.world.free();
                 lab = next;
                 sent = new WeakSet();

@@ -107,7 +107,7 @@ const control = ring(0x42ffdd, 0.056),
     impact = ring(0xffec98, 0.08);
 const facing = new V(1, 0, 0);
 const vertical = new V(0, 1, 0);
-const directionNames = ['왼쪽', '상단', '오른쪽', '하단'];
+const directionNames = Stroke.directions;
 class CutTrail {
     constructor(color) {
         const geo = new T.BufferGeometry();
@@ -389,7 +389,7 @@ function frame() {
     glow.visible = state.cutting && !state.cut;
     marks.forEach((mark, i) => {
         mark.visible = !state.cut;
-        const warning = state.warning === directionNames[i] || (rival?.target && rival.lane === i - 1);
+        const warning = state.warning === directionNames[i];
         const selected = state.mark === i;
         const lit = selected && state.cutting;
         mark.position.copy(poses[0][1][0]).addScaledVector(facing, Stroke.guardDepth);
