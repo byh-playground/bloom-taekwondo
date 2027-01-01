@@ -55,7 +55,10 @@ export function delayNetwork(rtt) {
             const post = globalThis.postMessage.bind(globalThis);
             globalThis.postMessage = function (data, ...args) {
                 const net = (data?.local ?? data?.event?.metadata)?.net;
-                if (net) net.simulationPackets = globalThis.directPackets || 0;
+                if (net) {
+                    net.simulationPackets = globalThis.directPackets || 0;
+                    net.posted = performance.timeOrigin + performance.now();
+                }
                 return post(data, ...args);
             };
         }

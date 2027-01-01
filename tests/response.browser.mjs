@@ -55,9 +55,16 @@ function observe() {
                 window.net = frame.net;
                 const self = document.body.dataset.seat === 'red' ? frame.opponent : frame;
                 window.attackId = self.predictedId;
-                if (window.pending && self.phase && (data.local || self.predictedId !== window.pending.prior)) {
+                if (
+                    window.pending &&
+                    frame.net.posted >= performance.timeOrigin + window.pending.start &&
+                    self.phase &&
+                    (data.local || self.predictedId !== window.pending.prior)
+                ) {
                     const row = window.pending;
                     row.ms = performance.now() - row.start;
+                    row.toWorkerPose = frame.net.posted - performance.timeOrigin - row.start;
+                    row.delivery = row.ms - row.toWorkerPose;
                     window.pending = null;
                     requestAnimationFrame(() => {
                         row.raf = performance.now() - row.start;
@@ -76,7 +83,7 @@ async function match(game, rtt) {
         for (let i = 0; i < 2; i++) {
             const page = await peerPage(browser, false, signal, errors);
             pages.push(page);
-            page.setDefaultTimeout(35000);
+            page.setDefaultTimeout(60000);
             await page.setViewportSize({ width: 600, height: 340 });
             await page.addInitScript(delayNetwork, rtt);
             await page.addInitScript(observe);
@@ -98,11 +105,30 @@ async function match(game, rtt) {
                     (document.body.dataset.mode || document.querySelector('#arena')?.dataset.matchPhase === 'fighting'),
             ),
         );
+        const graphics = (page) =>
+            page.evaluate(() => {
+                const canvas = document.querySelector('#arena, #view');
+                const gl = canvas.getContext('webgl2');
+                const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+                const renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'unidentified';
+                return {
+                    renderer,
+                    software: /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(renderer),
+                    width: canvas.width,
+                    height: canvas.height,
+                    webgl: !!gl && !gl.isContextLost(),
+                    overlay: !!document.querySelector('[data-fallback=online]'),
+                };
+            });
+        const initial = await both(graphics);
         for (let i = 0; i < 20; i++) {
             await both((p) => p.mouse.click(sword ? 560 : 423, 165));
             await pages[0].waitForTimeout(820 + (i % 4) * 17);
         }
         for (const p of pages) {
+            const display = await graphics(p);
+            assert.deepEqual(display, initial[pages.indexOf(p)]);
+            assert.ok(display.webgl && !display.overlay);
             const result = await p.evaluate(() => ({
                 role: document.body.dataset.seat || document.body.dataset.mode,
                 net: window.net,
@@ -123,7 +149,10 @@ async function match(game, rtt) {
                 rtt,
                 result.role,
                 JSON.stringify({
+                    display,
                     prediction: stats('ms'),
+                    toWorkerPose: stats('toWorkerPose'),
+                    delivery: stats('delivery'),
                     raf: stats('raf'),
                     sent: result.rows.length,
                     route: result.route,

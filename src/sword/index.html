@@ -137,8 +137,7 @@
             footer {
                 pointer-events: none;
             }
-            #stick,
-            #attacks {
+            #stick {
                 display: none;
             }
             #score {
@@ -216,33 +215,8 @@
                     border-radius: 50%;
                     pointer-events: none;
                 }
-                #attacks {
-                    display: flex;
-                    gap: 8px;
-                    align-items: end;
-                    position: absolute;
-                    bottom: max(18px, env(safe-area-inset-bottom));
-                    right: 4vw;
-                }
-                #attacks button {
-                    padding: 0;
-                    width: clamp(62px, 15vmin, 86px);
-                    aspect-ratio: 1;
-                    border-radius: 50%;
-                    background: #153733ed;
-                    color: #93f8d9;
-                    border: 2px solid currentColor;
-                    touch-action: none;
-                }
-                #attacks #heavy {
-                    color: #ffb98c;
-                    background: #45251ce8;
-                }
-                #attacks button:disabled {
-                    opacity: 0.55;
-                }
                 #status {
-                    bottom: calc(max(18px, env(safe-area-inset-bottom)) + 102px);
+                    bottom: max(18px, env(safe-area-inset-bottom));
                     left: auto;
                     right: 4vw;
                     transform: none;
@@ -254,9 +228,6 @@
                         left: 50%;
                         right: auto;
                         transform: translateX(-50%);
-                    }
-                    #attacks {
-                        bottom: 6%;
                     }
                 }
             }
@@ -317,7 +288,7 @@
             }
 
             [hidden],
-            body:not([data-screen='play']) :is(header, footer, #status, #score, #attacks, #stick) {
+            body:not([data-screen='play']) :is(header, footer, #status, #score, #stick) {
                 display: none !important;
             }
             #main-menu {
@@ -551,7 +522,6 @@
         </header>
         <div id="score"><b>나　0</b>　·　<span>0　상대</span></div>
         <div id="stick" aria-label="이동"><i></i></div>
-        <div id="attacks"><button id="light">베기</button><button id="heavy">강베기</button></div>
         <div id="status" role="status">선수 불러오는 중…</div>
         <footer>
             <span><b>마우스 이동</b>검날 중심</span

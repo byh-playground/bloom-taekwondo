@@ -9,6 +9,7 @@ const suites = {
     response: [/^src\/shared\/duel-profile/, /^tests\/duel-network/],
     'judo-online': [/^src\/shared\/duel-profile/, /^src\/judo\//],
     'sword-online': [new RegExp('^src/(sword|shared)/')],
+    'sword-touch': [/^src\/sword\//],
     pwa: [/^sdk\/(browser-build|pwa|loader)/, /^assets\/(icon|share)\./, /^build\.mjs$/, /\/installation\.js$/],
     feedback: [
         /^sdk\/particles\.js$/,

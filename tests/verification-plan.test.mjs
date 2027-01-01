@@ -29,7 +29,7 @@ assert.deepEqual(Plan.browser('changed', ['src/dojang/replay-history.js']).at(-1
 });
 assert.throws(() => Plan.browser('typo'));
 const full = Plan.browser('full');
-assert.equal(full.length, 15);
+assert.equal(full.length, 16);
 assert.deepEqual(names('src/judo/session/rollback.js'), [...basic, 'judo-online.browser.mjs']);
 for (const { file, args } of full) {
     assert.ok(existsSync('tests/' + file), file);

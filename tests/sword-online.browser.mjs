@@ -32,11 +32,14 @@ async function exercise(invite, rtt) {
                 await page.addInitScript(delayNetwork, rtt);
                 await page.addInitScript(() => {
                     window.responses = [];
+                    window.actions = [];
                     window.events = [];
 
                     const Base = Worker;
                     window.Worker = class extends Base {
                         postMessage(data, ...rest) {
+                            if (data.type === 'blade' && ['light', 'heavy'].includes(data.value.kind))
+                                window.actions.push(data.value.kind);
                             if (data.type === 'blade' && data.value.kind === 'heavy')
                                 window.clicked = performance.now();
                             return super.postMessage(data, ...rest);
@@ -104,10 +107,14 @@ async function exercise(invite, rtt) {
             invite ? 'Invitation connected' : 'Public match connected',
             await all((p) => p.evaluate(() => document.body.dataset.mode)),
         );
-        await b.waitForSelector('#heavy:disabled');
-        assert.equal(await b.isDisabled('#light'), true);
-        await b.touchscreen.tap(490, 102);
-        await b.locator('#heavy').tap();
+        assert.equal(await b.locator('#attacks').count(), 0);
+        const session = await b.context().newCDPSession(b);
+        const touch = (type, x, y) =>
+            session.send('Input.dispatchTouchEvent', { type, touchPoints: x ? [{ x, y, id: 1 }] : [] });
+        await touch('touchStart', 490, 102);
+        await b.waitForFunction(() => window.actions.includes('heavy'));
+        await touch('touchEnd');
+        assert.deepEqual(await b.evaluate(() => window.actions), ['heavy']);
         await b.waitForFunction(() => window.swung && !window.frameState.phase);
         console.log('Touch attack received');
         await a.mouse.move(570, 166);
@@ -124,7 +131,10 @@ async function exercise(invite, rtt) {
         await a.mouse.click(560, 166, { button: 'right' });
         await a.waitForTimeout(1400);
         await all((p) => p.waitForFunction(() => window.events.some((e) => /막기|방어|쳐내기/.test(e[1]))));
-        await b.touchscreen.tap(490, 102);
+        assert.deepEqual(await b.evaluate(() => window.actions), ['heavy']);
+        await touch('touchStart', 251, 174);
+        await touch('touchMove', 490, 102);
+        await touch('touchEnd');
         await b.waitForFunction(() => window.frameState.outside);
         await b.waitForTimeout(350);
         for (let i = 0; i < 7; i++) {

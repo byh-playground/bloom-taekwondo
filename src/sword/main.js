@@ -1,3 +1,4 @@
+import { createDOMInput } from '../../sdk/input.js';
 import { DuelResponse } from '../shared/duel-response.js';
 import { SwordFace } from './view/face.js';
 import { Arena } from './ui/arena.js';
@@ -13,7 +14,7 @@ const canvas = document.querySelector('canvas'),
 const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-3, 3, 2, -2, 0.1, 45);
 const renderer = new T.WebGLRenderer({ canvas, antialias: true });
-const response = new DuelResponse(canvas, renderer.getContext());
+const response = new DuelResponse(canvas);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 const V = T.Vector3;
@@ -57,7 +58,8 @@ scene.add(rivalSword);
 const score = document.querySelector('#score');
 const stick = document.querySelector('#stick');
 let movementId = null,
-    gesture = null;
+    gesture = null,
+    eligible = null;
 function clearStick() {
     movementId = null;
     stick.firstElementChild.style.transform = '';
@@ -156,7 +158,8 @@ let state,
 function stop() {
     keys.clear();
     send('blade', { kind: 'cancel' });
-    gesture = null;
+    touch.releaseAll();
+    gesture = eligible = null;
     pointer = null;
     clearStick();
 }
@@ -192,21 +195,15 @@ function project(e) {
     const back = ray.ray.direction.clone().divideScalar(-ray.ray.direction.dot(facing));
     return { x: d.dot(lateral), y: d.y, rayX: back.dot(lateral), rayY: back.y };
 }
-function input(kind, point) {
-    if (arena.online && ['light', 'heavy'].includes(kind) && !state.phase && !state.stun) {
-        const box = pointer ? null : document.getElementById(kind).getBoundingClientRect();
-        response.press(
-            pointer?.clientX ?? box.x + box.width / 2,
-            pointer?.clientY ?? box.y + box.height / 2,
-            kind === 'heavy',
-        );
-    }
-    send('blade', { kind, point });
+function strike(kind, sample) {
+    if (!sample || !Stroke.outside(sample)) return;
+    if (arena.online && !state.phase && !state.stun) response.press(pointer.clientX, pointer.clientY, kind === 'heavy');
+    send('blade', { kind });
 }
 function hover(e) {
     pointer = { clientX: e.clientX, clientY: e.clientY };
     const p = project(e);
-    if (p) input('hover', p);
+    if (p) send('blade', { kind: 'hover', point: p });
     return p;
 }
 canvas.oncontextmenu = (e) => e.preventDefault();
@@ -238,42 +235,44 @@ stick.onpointerup =
             if (e.pointerId === movementId) clearStick();
         };
 canvas.onpointerdown = (e) => {
-    if (!arena.playing || !state || state.cut || gesture !== null) return;
-    if (e.pointerType === 'mouse') {
-        const sample = hover(e);
-        if (!sample || !Stroke.outside(sample)) return;
-        if (e.button === 0 || e.button === 2) input(e.button === 2 ? 'heavy' : 'light');
-        return;
-    }
-    gesture = e.pointerId;
-    canvas.setPointerCapture(gesture);
-    hover(e);
+    if (!arena.playing || !state || state.cut || gesture !== null || e.pointerType !== 'mouse') return;
+    if (e.button === 0 || e.button === 2) strike(e.button === 2 ? 'heavy' : 'light', hover(e));
 };
 canvas.onpointermove = (e) => {
-    if (!arena.playing || !state || state.cut) return;
-    if (e.pointerType === 'mouse' || gesture === e.pointerId) hover(e);
+    if (arena.playing && state && !state.cut && e.pointerType === 'mouse' && gesture === null) hover(e);
 };
 canvas.onpointerleave = () => {
     if (gesture === null) pointer = null;
 };
-canvas.onpointerup =
-    canvas.onpointercancel =
-    canvas.onlostpointercapture =
-        (e) => {
-            if (gesture !== e.pointerId) return;
-            gesture = null;
-            pointer = null;
-        };
-for (const kind of ['light', 'heavy']) {
-    const button = document.getElementById(kind);
-    button.onpointerdown = (e) => {
-        if (e.button === 0 && state && !state.cut) input(kind);
-    };
-    button.onclick = (e) => {
-        if (e.detail === 0) input(kind);
-    };
-    button.oncontextmenu = (e) => e.preventDefault();
-}
+// GameKit resolves a hold once, or a tap on release. A guard drag only aims.
+const touch = createDOMInput({
+    target: canvas,
+    touchAction: 'none',
+    excludeTarget: (_, e) => e.pointerType === 'mouse' || !arena.playing || !state || state.cut || gesture !== null,
+    gestures: { tap: 'light', hold: 'heavy', holdMs: 220, track: true },
+    onPointer({ type, pointerId, originalEvent: e }) {
+        if (type === 'down') {
+            gesture = pointerId;
+            const sample = hover(e);
+            eligible = sample && Stroke.outside(sample) && !state.phase && !state.stun ? pointerId : null;
+        } else if (pointerId === gesture) {
+            if (type === 'move') {
+                const sample = hover(e);
+                if (!sample || !Stroke.outside(sample)) eligible = null;
+            } else if (type === 'up' || type === 'cancel') {
+                if (type === 'cancel') eligible = null;
+                gesture = null;
+                pointer = null;
+            }
+        }
+    },
+    onGesture({ pointerId, x, y, action }) {
+        if (eligible !== pointerId || !arena.playing || !state || state.cut) return;
+        eligible = null;
+        strike(action, hover({ clientX: x, clientY: y }));
+        if (gesture === null) pointer = null;
+    },
+});
 function present(data) {
     if (data === state) return;
     if (data.tick < (state?.tick || 0)) {
@@ -467,16 +466,8 @@ function frame() {
             : label.startsWith('막기') || label.startsWith('쳐내기') || label.includes('적중')
               ? 'good'
               : '';
-    for (const kind of ['light', 'heavy']) {
-        const button = document.getElementById(kind);
-        const busy = !state.outside || !!(state.phase || state.stun || state.cut);
-        if (button.disabled !== busy) button.disabled = busy;
-    }
     if (status.dataset.tone !== tone) status.dataset.tone = tone;
     if (status.textContent !== label) status.textContent = label;
-    if (response.available(renderer, arena.online)) {
-        renderer.render(scene, camera);
-        if (arena.online) response.submitted();
-    }
+    renderer.render(scene, camera);
     requestAnimationFrame(frame);
 }
