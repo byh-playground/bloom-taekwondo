@@ -26,6 +26,7 @@ class DojangApplication {
     #spatialHud;
     #sound;
     #feel;
+    #showcase;
     #replay;
     #host;
     #local;
@@ -78,7 +79,15 @@ class DojangApplication {
         this.#reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
         this.#sound = new DojangSound();
         this.#feel = new MatchFeel(this.#scene, this.#element('strike-fx'), this.#sound, this.#reducedMotion);
-        this.#replay = new FinishReplay(this.#element('replay'), this.#feel, this.#sound, () => {
+        // Preview and replay share the live renderer, but never its hit counters
+        // or audio. FinishReplay owns the single audible second-angle strike.
+        this.#showcase = new MatchFeel(
+            this.#scene,
+            this.#element('strike-fx'),
+            { play() {}, stop() {} },
+            this.#reducedMotion,
+        );
+        this.#replay = new FinishReplay(this.#element('replay'), this.#showcase, this.#sound, () => {
             this.#feel.finish(this.#state.match);
             this.#updateModal();
         });
@@ -342,6 +351,7 @@ class DojangApplication {
             if (document.hidden) {
                 this.#replay.finish();
                 this.#feel.clearImpact();
+                this.#showcase.clearImpact();
                 this.#local.pause(true);
                 if (this.#online.active && !this.#result()) this.#online.leave('disconnected');
                 else if (this.#inGame()) this.#setMenu(true);
@@ -479,6 +489,7 @@ class DojangApplication {
         );
         this.#scene.setTourStage(this.#ringStage ?? this.#stage ?? null);
         this.#feel.reset();
+        this.#showcase.reset();
         this.#state = null;
         this.#failed = false;
         this.#menuOpen = false;
@@ -598,7 +609,12 @@ class DojangApplication {
     };
 
     #applyLocalConfirmed = (stable) => {
-        if (!this.#state || this.#online.active || !this.#inGame()) return;
+        if (!this.#state || this.#online.active) return;
+        if (!this.#inGame()) {
+            if (stable.poseGeneration === this.#localPoseGeneration)
+                this.#showcase.confirmed(stable, this.#state.clock, false);
+            return;
+        }
         const previous = this.#state.match?.phase;
         const { opponent, ...own } = stable;
         if (this.#state.match && stable.match && stable.match.playerHealth < this.#state.match.playerHealth)
@@ -626,6 +642,7 @@ class DojangApplication {
         if (this.#online.active || this.#online.pairing) return;
         if (!this.#localPose || this.#localPoseGeneration !== frame.poseGeneration) {
             if (this.#inGame() && this.#localPoseGeneration !== frame.poseGeneration) this.#feel.reset();
+            if (!this.#inGame()) this.#showcase.reset();
             this.#newLocalPose();
             this.#localPoseGeneration = frame.poseGeneration;
         }
@@ -652,7 +669,10 @@ class DojangApplication {
             this.#input.clearAttack();
         }
         this.#state = f;
-        if (!this.#inGame()) return;
+        if (!this.#inGame()) {
+            this.#showcase.confirmed(f, f.clock, false);
+            return;
+        }
         const view = this.#online.active ? this.#onlinePose : this.#localPose;
         this.#feel.confirmed(f, view?.presented?.clock ?? f.clock, f.redSeat);
         // 처리 중 이미 끝난 경기가 있었다면 일시정지 오버레이 대신 결과를 표시한다.
@@ -687,7 +707,7 @@ class DojangApplication {
                 this.#spatialHud.present(pose, this.#inPractice(), this.#mark);
                 // Reproject held axes when the view moves without a new device event.
                 if (this.#steering && pose.boards?.moving && this.#active()) this.#submitInput();
-            } else this.#scene.paint(pose);
+            } else this.#showcase.present(pose);
         }
     };
 

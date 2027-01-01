@@ -16,6 +16,12 @@ try {
     await page.goto(url.href);
     const state = () => page.evaluate(() => window.dojangSound());
     await page.waitForSelector('#menu-sound button');
+    await page.waitForSelector('#strike-fx:visible');
+    await page.waitForFunction(() => {
+        const fx = document.getElementById('strike-fx');
+        const rect = fx.getBoundingClientRect();
+        return rect.width > 0 && fx.getContext('2d').getImageData(0, 0, fx.width, fx.height).data.some(Boolean);
+    });
     assert.equal((await state()).played, 0, 'Silent preview');
     await page.click('#practice-start');
     await page.waitForSelector('#arena[data-x]');
@@ -125,7 +131,7 @@ try {
                 point: { x: 0, y: 0, z: 0 },
                 clock: 0,
                 speed: 7,
-                holdMs: 40,
+                holdMs: 58,
                 kind: 'heavy',
                 incoming: { x: 1, y: 0, z: 0 },
                 ...flags,
@@ -151,7 +157,7 @@ try {
             break: measure({ broken: true }, 0.016),
             late: measure({ broken: true }, 0.15),
             counter: measure({ counter: true }, 0.016),
-            finish: measure({ ko: true, holdMs: 75 }, 0.05),
+            finish: measure({ ko: true, holdMs: 92 }, 0.05),
             ko: measure({ ko: true }, 0.2),
             reduced: measure({ ko: true }, 0.016, true),
             clear: measure({ ko: true }, 0.6),
@@ -160,7 +166,9 @@ try {
     assert.ok(samples.main.ink > samples.reduced.ink && samples.reduced.ink > 0);
     assert.ok(samples.break.ink > samples.main.ink && samples.counter.ink > samples.main.ink);
     for (const [name, sample] of Object.entries(samples)) {
-        assert.equal(sample.core, 0, name + ' must keep the contact point clear');
+        if (['late', 'ko', 'reduced', 'clear'].includes(name))
+            assert.equal(sample.core, 0, name + ' must keep the contact point clear');
+        else assert.ok(sample.core > 0, name + ' must have a brief contact flash');
         if (name !== 'clear') assert.ok(sample.ink > 0, name + ' must show contact');
     }
     assert.ok(samples.secondary.ink < samples.counter.ink, 'no second focus on simultaneous hits');

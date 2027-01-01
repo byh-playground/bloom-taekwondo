@@ -3,7 +3,7 @@ import { BoardEffects } from './board-effects.js';
 import { KickTrace } from './kick-trace.js';
 import { ImpactArt } from './impact-art.js';
 
-const SPLASH_MS = { ko: 320, break: 250, counter: 225, heavy: 205, light: 160, reduced: 135 };
+const SPLASH_MS = { ko: 410, break: 340, counter: 300, heavy: 270, light: 215, reduced: 135 };
 
 export class StrikeEffects {
     #canvas;
@@ -87,26 +87,12 @@ export class StrikeEffects {
         this.#ctx.clearRect(0, 0, this.#canvas.width, this.#canvas.height);
         this.#dirty = false;
     }
-    paintReplay(frame, clip, cut, reducedMotion) {
-        this.#clear();
-        const t = ((frame.clock - clip.hit) * 1000) / 145;
-        if (cut !== 1 || t < 0 || t >= 1) return;
-        const scene = this.#scene;
-        const { x, y, z } = clip.impact;
-        const p = scene.worldToScreenInto(x, y, z, this.#point);
-        const red = (clip.attacker === 'opponent') !== !!frame.redSeat;
-        const ctx = this.#ctx;
-        const radius = scene.pixelsPerMeter * (0.28 + t * 0.44);
-        ctx.save();
-        ctx.scale(this.#canvas.width / scene.width, this.#canvas.height / scene.height);
-        ctx.translate(p.x, p.y);
-        ctx.scale(radius, radius);
-        // Keep the centre clear so the foot and the actual contact stay visible.
-        ImpactArt.paint(ctx, { red, break: true }, reducedMotion ? t : t * t, 0, true);
-        ctx.restore();
-        this.#dirty = true;
+    sampleKicks(frame) {
+        const blue = this.#blue.sample(frame.redSeat ? frame.opponent : frame, frame.clock);
+        const red = this.#red.sample(frame.redSeat ? frame : frame.opponent, frame.clock);
+        return blue || red;
     }
-    paint(frame, reducedMotion) {
+    paint(frame, reducedMotion, effectClock = frame.clock) {
         this.#clear();
         const clock = frame.clock;
         const scene = this.#scene;
@@ -122,9 +108,7 @@ export class StrikeEffects {
             this.#blue.reset();
             this.#red.reset();
         } else {
-            const blue = this.#blue.sample(frame.redSeat ? frame.opponent : frame, clock);
-            const red = this.#red.sample(frame.redSeat ? frame : frame.opponent, clock);
-            active = blue || red;
+            active = this.sampleKicks(frame);
             if (ring) {
                 const flyingBlue = this.#launchedBlue.sample(frame, frame.opponent, clock, ring.playerFalling);
                 const flyingRed = this.#launchedRed.sample(frame.opponent, frame, clock, ring.opponentFalling);
@@ -132,8 +116,8 @@ export class StrikeEffects {
             }
         }
         for (const hit of this.#hits) {
-            if (clock - hit.clock >= (reducedMotion ? SPLASH_MS.reduced / 1000 : hit.life)) hit.clock = -Infinity;
-            else if (hit.clock <= clock) active = true;
+            if (effectClock - hit.clock >= (reducedMotion ? SPLASH_MS.reduced / 1000 : hit.life)) hit.clock = -Infinity;
+            else if (hit.clock <= effectClock) active = true;
         }
         const wood = frame.boards?.last;
         const cracking = BoardEffects.active(wood, clock, reducedMotion);
@@ -150,10 +134,7 @@ export class StrikeEffects {
         }
         const origin = scene.worldToScreenInto(0, 0, 0, this.#point).x;
         const dx = scene.worldToScreenInto(1, 0, 0, this.#point).x - origin;
-        const unit =
-            frame.boards?.moving || ring
-                ? Math.hypot(dx, scene.worldToScreenInto(0, 0, 1, this.#point).x - origin)
-                : Math.abs(dx);
+        const unit = Math.hypot(dx, scene.worldToScreenInto(0, 0, 1, this.#point).x - origin);
         ctx.save();
         ctx.scale(dpr, dpr);
         if (!reducedMotion) {
@@ -170,14 +151,16 @@ export class StrikeEffects {
             ctx.restore();
         }
         for (const hit of this.#hits) {
-            const t = (clock - hit.clock) / (reducedMotion ? SPLASH_MS.reduced / 1000 : hit.life);
+            const t = (effectClock - hit.clock) / (reducedMotion ? SPLASH_MS.reduced / 1000 : hit.life);
             if (t < 0 || t >= 1) continue;
             const p = scene.worldToScreenInto(hit.x, hit.y, hit.z, this.#point);
             const tip = scene.worldToScreenInto(hit.x + hit.dx, hit.y + hit.dy, hit.z + hit.dz, this.#tip);
-            const reach =
+            const reach = Math.min(
+                scene.height * 0.27,
                 unit *
-                (hit.ko ? 0.94 : hit.break ? 0.76 : hit.counter ? 0.68 : hit.heavy || hit.air ? 0.56 : 0.39) *
-                (0.82 + 0.26 * hit.power);
+                    (hit.ko ? 0.94 : hit.break ? 0.8 : hit.counter ? 0.72 : hit.heavy || hit.air ? 0.62 : 0.46) *
+                    (0.87 + 0.24 * hit.power),
+            );
             ctx.save();
             ctx.translate(p.x, p.y);
             if (!reducedMotion && !hit.secondary && (hit.break || hit.counter))

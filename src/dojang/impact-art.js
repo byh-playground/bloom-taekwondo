@@ -19,10 +19,10 @@ export class ImpactArt {
         const shade = c.createRadialGradient(0, 0, height * 0.15, 0, 0, span * 0.62);
         shade.addColorStop(0, '#120b3200');
         shade.addColorStop(1, '#091329');
-        c.globalAlpha = fade * (h.ko ? 0.46 : 0.31);
+        c.globalAlpha = fade * (h.ko ? 0.63 : 0.38);
         c.fillStyle = shade;
         c.fillRect(-p.x, -p.y, w, height);
-        const count = h.ko ? 29 : 17;
+        const count = h.ko ? 39 : 21;
         for (let i = 0; i < count; i++) {
             const angle = ((i + noise(i + 9) * 0.7) * TAU) / count;
             const x = Math.cos(angle),
@@ -49,6 +49,41 @@ export class ImpactArt {
         c.arc(width * Math.cos(end), width * Math.sin(end), r - width, end, start, true);
         c.closePath();
         c.fill();
+    }
+    // A single bright beat reads at playing distance. Its long axis follows
+    // the kick, then the centre clears while the surrounding arcs open.
+    static snap(c, h, t, accent) {
+        const ms = t * h.life * 1000;
+        const fade = 1 - saturate((ms - 24) / (h.heavy || h.break ? 65 : 53));
+        if (!fade) return;
+        c.save();
+        const size = (h.head ? 0.68 : 0.83) * (0.58 + 0.42 * fade);
+        c.rotate(h.counter ? -0.48 : 0.24);
+        c.scale(size, size);
+        const glow = c.createRadialGradient(0, 0, 0, 0, 0, 1.16);
+        glow.addColorStop(0, WHITE);
+        glow.addColorStop(0.34, accent[2] + 'b0');
+        glow.addColorStop(1, accent[2] + '00');
+        c.globalAlpha = fade * 0.72;
+        c.fillStyle = glow;
+        c.fillRect(-1.2, -1.2, 2.4, 2.4);
+        c.globalAlpha = fade;
+        for (const [width, color] of [
+            [0.38, accent[0]],
+            [0.31, accent[2]],
+            [0.21, WHITE],
+        ]) {
+            c.fillStyle = color;
+            c.beginPath();
+            c.moveTo(1.22, 0);
+            c.quadraticCurveTo(width, width * 0.15, 0, 0.81);
+            c.quadraticCurveTo(-width, width * 0.15, -0.96, 0);
+            c.quadraticCurveTo(-width, -width * 0.15, 0, -0.81);
+            c.quadraticCurveTo(width, -width * 0.15, 1.22, 0);
+            c.fill();
+            c.scale(0.88, 0.88);
+        }
+        c.restore();
     }
     // The five ivory petals of the dojang badge open beyond the contact and scatter on a KO.
     static bloom(c, t) {
@@ -101,7 +136,7 @@ export class ImpactArt {
         if (h.ko && !h.secondary) this.bloom(c, age);
         c.rotate(angle);
         // Long strokes follow the incoming foot. Short chips recoil off the guard.
-        const count = h.ko ? 21 : h.break ? 17 : h.heavy || h.counter || h.air ? 13 : 8;
+        const count = h.ko ? 28 : h.break ? 22 : h.heavy || h.counter || h.air ? 17 : 11;
         for (let i = 0; i < count; i++) {
             const k = i * 29 + h.seed;
             const seed = noise(k);
@@ -112,7 +147,7 @@ export class ImpactArt {
             const speed = 0.45 + noise(k + 1) * 0.92;
             const tail = gap + seed * 0.16 + (back ? 0.55 : 1) * speed * travel;
             const length = (back ? 0.38 : 0.84) * (0.34 + noise(k + 5)) * (1 - travel * 0.56) * fade;
-            const width = (i % 4 === 0 ? 0.053 : 0.026) * fade * (0.8 + seed);
+            const width = (i % 4 === 0 ? 0.071 : 0.035) * fade * (0.8 + seed);
             const side = tail + length * 0.27;
             const drop = age * age * 0.41;
             const color = i % 4 === 0 ? colors[1] : i % 3 === 0 ? '#ffbd35' : i % 2 ? WHITE : accent[2];
@@ -169,5 +204,6 @@ export class ImpactArt {
             for (let i = 0; i < 5; i++) this.crescent(c, radius * 1.36, -spin + (i * TAU) / 5, 0.66, 0.046 * fade);
         }
         c.restore();
+        this.snap(c, h, t, accent);
     }
 }

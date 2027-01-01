@@ -164,10 +164,13 @@ export class LocalAuthority {
         if (this.#published && !this.#canAdvance()) this.#scheduler.stop();
     }
     #confirmed() {
-        if (this.#lobby) return;
+        // A display slot can be busy at contact, including during the lobby loop.
+        const contactPose = (this.#lobby ?? this.#game).contactPose;
+        if (this.#lobby && !contactPose) return;
         const f = this.#frame,
             match = f.match;
         const key = JSON.stringify([
+            f.poseGeneration,
             f.last?.id,
             f.last?.hit,
             f.hits,
@@ -194,7 +197,8 @@ export class LocalAuthority {
             presentationMs: this.#time,
             stable: {
                 ...stats(f),
-                ...(this.#game.contactPose && { contactPose: this.#game.contactPose }),
+                ...(contactPose && { contactPose }),
+                ...(this.#lobby && { poseGeneration: f.poseGeneration }),
                 ...(f.boards ? { boards: f.boards } : {}),
                 ...(f.opponent ? { opponent: stats(f.opponent) } : {}),
                 targetPoise: f.targetPoise,

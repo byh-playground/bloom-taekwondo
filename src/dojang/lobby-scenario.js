@@ -38,6 +38,9 @@ class LobbyRun {
                 : null,
         });
     }
+    get contactPose() {
+        return this.#game.contactPose;
+    }
     dispose() {
         this.#game.free();
     }
@@ -60,6 +63,9 @@ export class LobbyScenario {
     step() {
         this.#scenario.step();
         return { ...this.#run.frame, poseGeneration: this.#generation };
+    }
+    get contactPose() {
+        return this.#run.contactPose;
     }
     close() {
         this.#scenario.stop();

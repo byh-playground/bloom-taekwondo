@@ -13,6 +13,18 @@ const body = (clock) => ({
 });
 const frames = Array.from({ length: 241 }, (_, i) => ({ ...body(i / 60), opponent: body(i / 60) }));
 const clip = { frames, hit: 1, finish: 1, impact: { x: 1, y: 1, z: 0 } };
+frames[59].phase = 0.48;
+frames[59].last = { id: 7, side: 1, kind: 'heavy', hit: false };
+frames[60].last = { ...frames[59].last, hit: true, impact: clip.impact };
+const playback = new ReplayTimeline(clip);
+const extension = playback.sample(0.64);
+assert.equal(extension.pose.phase, 0.48);
+assert.equal(extension.pose.last.side, 1);
+assert.equal(extension.contact, undefined);
+for (const time of [0.68, 1.326]) {
+    assert.equal(playback.sample(time).contact, frames[60], 'one exact hit even across skipped frames');
+    assert.equal(playback.sample(time + 0.01).contact, undefined, 'no repeat in the same cut');
+}
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, a + ' vs ' + b);
 const ko = new ReplayTimeline(clip);
 close(ko.duration, 2.56);
