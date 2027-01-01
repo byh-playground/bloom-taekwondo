@@ -10,6 +10,7 @@ const point = (b) => new V().copy(b.translation());
 const axis = (a) => new V(Math.cos(a), Math.sin(a), 0);
 const duration = Math.round(0.34 * HZ);
 export class SwordLab {
+    anchors = [];
     world = new RAPIER.World(new V(0, -9.81, 0));
     mode = 'tip';
     angle = 0.86;
@@ -137,8 +138,13 @@ export class SwordLab {
         this.drive();
         const states = this.actors.map((p, i) => {
             const foe = this.actors[1 - i];
+            // Replant near the resting position so waiting between A/B trials
+            // doesn't steadily stretch the distance between the athletes.
+            const walking = !i && move.lengthSq() > 0;
+            if (!this.anchors[i] || walking || p.recovering) this.anchors[i] = p.root.clone();
+            const correction = this.anchors[i].clone().sub(p.root).multiplyScalar(8).clampLength(0, 0.48);
             const cmd = p.groundCommand({
-                move: i ? new V() : move.clone().clampLength(0, 1).multiplyScalar(TUNING.walkSpeed),
+                move: walking ? move.clone().clampLength(0, 1).multiplyScalar(TUNING.walkSpeed) : correction,
             });
             for (const k of ['x', 'z']) if (Math.abs(p.root[k]) > 2.5 && cmd.move[k] * p.root[k] > 0) cmd.move[k] = 0;
             const stance = p.setStance(cmd.move, foe);

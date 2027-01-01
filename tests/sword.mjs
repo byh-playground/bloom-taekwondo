@@ -35,3 +35,17 @@ for (let i = 0; i < HZ; i++) far.step();
 assert.equal(far.result.label, '빗나감');
 far.world.free();
 console.log('Sword pose, mode switch, single hit and out-of-range miss passed');
+for (const mode of ['tip', 'center']) {
+    const trial = new SwordLab();
+    trial.mode = mode;
+    trial.place(guide);
+    const gap = () => trial.actors[0].root.distanceTo(trial.actors[1].root);
+    const initial = gap();
+    for (let i = 0; i < 10 * HZ; i++) trial.step();
+    console.log(mode, initial, gap());
+    assert.ok(Math.abs(gap() - initial) < 0.07);
+    trial.strike(trial.actors[1].bodies[2].translation());
+    for (let i = 0; i < HZ; i++) trial.step();
+    assert.ok(trial.result.pos);
+    trial.world.free();
+}
