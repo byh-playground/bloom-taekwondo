@@ -48,9 +48,9 @@ function run(seconds, commandAt, opts) {
 }
 // Same approach, then hold one movement key for 1.5 seconds. Both
 // athletes must travel with the grip, even when circling sideways.
-function clinch() {
+function clinch(forwardTicks = 56) {
     const m = new JudoMatch();
-    for (let i = 0; i < HZ; i++) m.step({ ...idle, move: new Vector3(i < 56 ? 1.85 : 0, 0, 0) });
+    for (let i = 0; i < HZ; i++) m.step({ ...idle, move: new Vector3(i < forwardTicks ? 1.85 : 0, 0, 0) });
     assert.ok(m.gripped);
     return m;
 }
@@ -68,7 +68,7 @@ for (const axis of ['x', 'z'])
         assert.equal(m.player.falls + m.opponent.falls, 0);
     }
 {
-    const m = clinch();
+    const m = clinch(57);
     const facing = () =>
         new Vector3(1, 0, 0)
             .applyQuaternion(m.player.bodies[0].rotation())
@@ -174,12 +174,13 @@ console.log('low contact and free kick ok');
 for (const inside of [true, false])
     for (const lift of [false, true]) {
         const m = new JudoMatch();
-        const kickAt = inside ? 185 : 180;
+        const placeAt = inside ? 175 : 160;
+        const kickAt = 195;
         let point, stroke;
         let touch = 0,
             footImpulse = 0;
         for (let i = 0; i < 365; i++) {
-            if (i === 160) {
+            if (i === placeAt) {
                 const axis = m.opponent.root.clone().sub(m.player.root).normalize();
                 const across = new Vector3(-axis.z, 0, axis.x);
                 point = new Vector3()
@@ -196,7 +197,7 @@ for (const inside of [true, false])
                     ? new Vector3(1.85, 0, 0)
                     : new Vector3(inside ? 1 : -1, 0, inside ? -1 : 1).normalize().multiplyScalar(1.85);
             const right =
-                i < 160 || (lift && t >= 0)
+                i < placeAt || (lift && t >= 0)
                     ? null
                     : point.clone().addScaledVector(stroke, Math.min(1, Math.max(0, t / 10)));
             const snap = m.step({ move, aim: { right }, kick: lift && t === 0 ? 'right' : null });
@@ -291,7 +292,14 @@ for (const turn of [false, true]) {
 
 // Compare the same approach and aim. A change of timing changes the
 // physical contacts. Track the individual hands and measured back landing.
-for (const kickAt of [165, 172, 185]) {
+// Blue takes the same diagonal step in each timing test. Also replay
+// the scoring entry with an earlier stop and the AI still in control.
+for (const [kickAt, stopAt] of [
+    [155, 185],
+    [165, 185],
+    [170, 185],
+    [165, 173],
+]) {
     const m = new JudoMatch();
     let point,
         maxImpact = 0,
@@ -304,12 +312,17 @@ for (const kickAt of [165, 172, 185]) {
             const dir = m.opponent.root.clone().sub(m.player.root).normalize();
             point = m.player.root.clone().addScaledVector(dir, 0.15);
         }
-        const snap = m.step({
-            move: new Vector3(i < 210 ? 1.85 : 0, 0, 0),
-            turn: i >= 155 && i < 195,
+        const white = {
+            move: new Vector3(i < stopAt ? 1.85 : 0, 0, 0),
+            turn: i >= 140 && i < 210,
             aim: { left: i >= 145 && i < kickAt ? point : null },
             kick: i === kickAt ? 'left' : null,
-        });
+        };
+        const blue =
+            stopAt === 185 && i >= 225
+                ? { move: new Vector3(1, 0, 1).normalize().multiplyScalar(1.85), aim: {} }
+                : undefined;
+        const snap = m.step(white, blue);
         assert.ok(snap.tensions.every(Number.isFinite));
         assert.equal(snap.gripCount, snap.grips.filter(Boolean).length);
         for (const [hand, held] of snap.grips.entries()) {
@@ -329,11 +342,15 @@ for (const kickAt of [165, 172, 185]) {
     }
     assert.ok(releaseTicks.size >= 3, 'hands let go individually under load');
     assert.equal(m.player.falls, 0);
-    if (kickAt === 165) {
+    if (stopAt === 173) {
         assert.ok(air > 0.35 && maxImpact === 0);
         assert.equal(m.opponent.falls, 1);
         assert.equal(m.snapshot().ippons, 0);
-    } else if (kickAt === 172) {
+    } else if (kickAt === 155) {
+        assert.ok(air > 0.35 && maxImpact > 0 && maxImpact < TUNING.ipponImpulse);
+        assert.equal(m.opponent.falls, 1);
+        assert.equal(m.snapshot().ippons, 0);
+    } else if (kickAt === 165) {
         assert.ok(air > 0.16 && maxImpact > TUNING.ipponImpulse);
         assert.equal(m.opponent.falls, 1);
         assert.equal(m.snapshot().ippons, 1);
@@ -341,10 +358,10 @@ for (const kickAt of [165, 172, 185]) {
         assert.ok(air < 0.16 && maxImpact === 0);
         assert.equal(m.opponent.falls + m.snapshot().ippons, 0);
     }
-    console.log('timing, max torso impulse, score tick', kickAt, maxImpact.toFixed(2), scoreTick);
+    console.log('timing, max torso impulse, score tick', kickAt, stopAt, maxImpact.toFixed(2), scoreTick);
 }
-// Same white entry and release at tick 171. Blue can brace, draw the
-// jacket backwards, or catch the support foot and answer nine ticks later.
+// Same white entry and release at tick 160. Blue can brace, draw the
+// jacket backwards, or catch the support foot and answer 22 ticks later.
 for (const response of ['brace', 'pull', 'hook', 'push']) {
     const m = new JudoMatch();
     let point, plant;
@@ -362,19 +379,19 @@ for (const response of ['brace', 'pull', 'hook', 'push']) {
                       ? new Vector3()
                       : new Vector3(0, 0, 1.85),
             turn: i >= 125 && i < 286,
-            aim: { right: i >= 145 && i < 171 ? point : null },
-            kick: i === 171 ? 'right' : null,
+            aim: { right: i >= 145 && i < 160 ? point : null },
+            kick: i === 160 ? 'right' : null,
         };
         const blue =
-            i < 145
+            i < 130
                 ? undefined
                 : {
                       move: new Vector3(response === 'pull' ? 1.85 : response === 'push' ? -1.85 : 0, 0, 0),
-                      aim: { left: response === 'hook' && i < 180 ? plant : null },
-                      kick: response === 'hook' && i === 180 ? 'left' : null,
+                      aim: { left: response === 'hook' && i < 182 ? plant : null },
+                      kick: response === 'hook' && i === 182 ? 'left' : null,
                   };
         m.step(white, blue);
-        if (i >= 171) {
+        if (i >= 160) {
             const clearance = (f) => Math.min(f.footPosition('left').y, f.footPosition('right').y);
             whiteAir = Math.max(whiteAir, clearance(m.player));
             blueAir = Math.max(blueAir, clearance(m.opponent));
@@ -488,4 +505,5 @@ console.log('shake spam ok');
     assert.ok(snap.player.root.x < -0.5 && snap.opponent.root.x > 0.5, 'reset should restore start positions');
     console.log('reset ok');
 }
+await import('./grip-depth.mjs');
 console.log('judo mockup tests passed');
