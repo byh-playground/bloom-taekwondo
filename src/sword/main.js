@@ -1,0 +1,203 @@
+import * as T from 'three';
+import { athleteView } from '../dojang/athlete-view.js';
+/* global WORKER_CODE */
+const canvas = document.querySelector('canvas'),
+    status = document.querySelector('#status');
+const scene = new T.Scene(),
+    camera = new T.OrthographicCamera(-3, 3, 2, -2, 0.1, 45);
+const renderer = new T.WebGLRenderer({ canvas, antialias: true });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFShadowMap;
+const V = T.Vector3;
+scene.background = new T.Color(0xffe3b6);
+scene.add(new T.HemisphereLight(0xfff6ea, 0xffdbc9, 1.7));
+const sun = new T.DirectionalLight(0xffedcf, 2.25);
+sun.position.set(-3, 6, 3);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 });
+sun.shadow.normalBias = 0.012;
+scene.add(sun);
+function box(w, h, d, color, x, y, z, parent = scene, flat = false) {
+    const mesh = new T.Mesh(
+        new T.BoxGeometry(w, h, d),
+        flat ? new T.MeshBasicMaterial({ color }) : new T.MeshStandardMaterial({ color }),
+    );
+    mesh.position.set(x, y, z);
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+}
+const wood = 0x35222a;
+box(16, 0.1, 14, wood, 0, -0.055, 0);
+for (let i = -15; i < 16; i++)
+    box(16, 0.04, 0.447, [0xa66949, 0x995f43, 0x985d42, 0xab7051][(i + 16) % 4], 0, -0.02, i * 0.45);
+box(7, 0.01, 4.2, 0x25464d, 0, 0.005, 0);
+for (let i = -3; i <= 3; i++) box(0.994, 0.012, 4.16, i % 2 ? 0x497174 : 0x51787a, i, 0.008, 0);
+for (const s of [-1, 1]) {
+    box(6.7, 0.004, 0.024, 0xe4ca99, 0, 0.016, s * 1.94);
+    box(0.03, 0.004, 0.78, 0xfff3dd, s * 0.88, 0.016, 0);
+}
+for (let i = 0; i < 2; i++) {
+    const shape = new T.Shape();
+    shape.moveTo(-13, -2);
+    for (let x = -13; x <= 13; x += 0.12)
+        shape.lineTo(
+            x,
+            1.65 - i * 0.44 + 0.39 * Math.sin(x * 1.34 + i * 2) + 0.07 * Math.cos(4 * x) + 0.03 * Math.sin(13 * x),
+        );
+    shape.lineTo(13, -2);
+    const ridge = new T.Mesh(new T.ShapeGeometry(shape), new T.MeshBasicMaterial({ color: i ? 0x839696 : 0xc1b7a2 }));
+    ridge.position.z = -6 + i;
+    scene.add(ridge);
+}
+for (let i = -7; i <= 7; i++) {
+    box(0.14, 6, 0.2, wood, i * 1.8, 2, -4);
+    for (let j = 1; j < 5; j++) box(0.019, 4, 0.045, 0x704332, i * 1.8 + j * 0.36, 2, -4);
+}
+for (let i = 1; i < 8; i++) box(25, 0.022, 0.05, 0x704332, 0, i * 0.46, -4);
+box(25, 0.76, 0.25, 0x4b3030, 0, 0.36, -3.96);
+for (const y of [0.72, 2.76, 3.15]) box(25, 0.13, 0.25, wood, 0, y, -3.95);
+box(25, 4, 0.25, wood, 0, 5.16, -4);
+const players = [athleteView(scene, 0xfff8eb, 0x086661), athleteView(scene, 0x24304b, 0xd66943)];
+const sword = new T.Group();
+scene.add(sword);
+box(0.26, 0.045, 0.05, 0x151e25, -0.03, 0, 0, sword);
+box(0.044, 0.28, 0.07, 0xeab96a, 0.1, 0, 0, sword);
+box(0.96, 0.047, 0.04, 0x526a83, 0.58, 0, 0, sword);
+box(0.96, 0.024, 0.045, 0xf7ffff, 0.58, 0.009, 0, sword, true);
+function ring(color, r) {
+    const m = new T.Mesh(
+        new T.RingGeometry(r * 0.68, r, 36),
+        new T.MeshBasicMaterial({ color, depthTest: false, transparent: true }),
+    );
+    m.renderOrder = 8;
+    scene.add(m);
+    m.visible = false;
+    return m;
+}
+const guide = ring(0xffffff, 0.032);
+guide.material.opacity = 0.85;
+const control = ring(0x42ffdd, 0.056),
+    target = ring(0xffac45, 0.075),
+    impact = ring(0xffec98, 0.08);
+const worker = new Worker(URL.createObjectURL(new Blob([WORKER_CODE], { type: 'text/javascript' })));
+worker.onerror = () => (status.textContent = '연습장을 불러오지 못했어요. 새로고침해 주세요.');
+const send = (type, value) => worker.postMessage({ type, value });
+const keys = new Set(),
+    ray = new T.Raycaster(),
+    plane = new T.Plane(new V(0, 0, 1), 0);
+let state,
+    pointer = null,
+    drag = false,
+    lastId = 0,
+    flash = 0,
+    ready = false;
+function select(mode) {
+    for (const key of ['tip', 'center']) document.getElementById(key).setAttribute('aria-pressed', key === mode);
+    send('mode', mode);
+}
+function stop() {
+    keys.clear();
+    drag = false;
+    send('move', new V());
+}
+function reset() {
+    stop();
+    send('reset');
+    lastId = 0;
+    flash = 0;
+}
+for (const key of ['tip', 'center']) document.getElementById(key).onclick = () => select(key);
+document.querySelector('#reset').onclick = reset;
+window.onblur = stop;
+window.onkeydown = window.onkeyup = (e) => {
+    if (e.repeat) return;
+    const down = e.type === 'keydown';
+    if (down && e.code === 'KeyR') reset();
+    if (down && ['Digit1', 'Digit2'].includes(e.code)) select(e.code === 'Digit1' ? 'tip' : 'center');
+    if (down) keys.add(e.code);
+    else keys.delete(e.code);
+    send('move', new V(keys.has('KeyD') - keys.has('KeyA'), 0, keys.has('KeyS') - keys.has('KeyW')));
+};
+function aim(e, attack) {
+    if (!state) return;
+    if (!attack) pointer = { clientX: e.clientX, clientY: e.clientY };
+    ray.setFromCamera({ x: (2 * e.clientX) / innerWidth - 1, y: 1 - (2 * e.clientY) / innerHeight }, camera);
+    plane.constant = -(attack ? state.players[1][1][0].z : state.hand.z);
+    const goal = ray.ray.intersectPlane(plane, new V());
+    if (!attack) guide.position.copy(goal);
+    send(attack ? 'attack' : 'pose', goal);
+}
+canvas.oncontextmenu = (e) => e.preventDefault();
+canvas.onpointerdown = (e) => canvas.setPointerCapture(e.pointerId);
+canvas.onmousedown = (e) => {
+    if (e.button === 0) {
+        drag = true;
+        aim(e, false);
+    }
+    if (e.button === 2) aim(e, true);
+};
+window.onmousemove = (e) => {
+    if (drag && e.buttons & 1) aim(e, false);
+};
+window.onmouseup = (e) => {
+    if (!e.button) drag = false;
+};
+canvas.onlostpointercapture = () => (drag = false);
+worker.onmessage = ({ data }) => {
+    state = data;
+    if (!ready) {
+        ready = true;
+        frame();
+    }
+};
+function resize() {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight, false);
+}
+window.onresize = resize;
+resize();
+function frame() {
+    const { players: poses, hand, tip, target: p, result, ratio } = state;
+    players.forEach((v, i) => v.update(poses[i]));
+    const a = new V().copy(poses[0][0][0]),
+        b = new V().copy(poses[1][0][0]),
+        mid = a.clone().lerp(b, 0.5);
+    const aspect = innerWidth / innerHeight,
+        h = Math.max(3.95, (Math.abs(a.x - b.x) + 2.65) / aspect);
+    Object.assign(camera, { top: h / 2, bottom: -h / 2, left: (-h * aspect) / 2, right: (h * aspect) / 2 });
+    camera.position.set(mid.x, 3.2, mid.z + 10);
+    camera.lookAt(mid.x, 1.16, mid.z);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    if (drag && pointer && !p) aim(pointer, false);
+    sword.position.copy(hand);
+    sword.quaternion.setFromUnitVectors(new V(1, 0, 0), new V().subVectors(tip, hand).normalize());
+    guide.visible = drag && !p;
+    control.visible = true;
+    control.position.copy(hand).lerp(tip, ratio);
+    target.visible = !!p;
+    if (p) target.position.copy(p);
+    if (result && result.id !== lastId) {
+        lastId = result.id;
+        flash = performance.now() + 850;
+    }
+    const remain = flash - performance.now();
+    impact.visible = !!result?.pos && remain > 530;
+    if (impact.visible) {
+        impact.position.copy(result.pos);
+        impact.scale.setScalar(1 + (850 - remain) / 125);
+        impact.material.opacity = (remain - 530) / 320;
+    }
+    const label = p
+        ? '공격 중'
+        : result && !drag
+          ? result.label + (result.pos ? ' 적중' : '')
+          : drag
+            ? '자세 조절 중'
+            : '민트색 고리 · 제어 지점';
+    if (status.textContent !== label) status.textContent = label;
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+}

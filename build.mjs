@@ -155,3 +155,24 @@ const judoHtml = (await readFile('judo.html', 'utf8'))
     );
 await writeFile('site/judo.html', judoHtml);
 await writeFile('judo-portable.html', judoHtml);
+
+// Keep the lab playable from file:// as well as Pages.
+async function bundleSword(file, define = {}) {
+    const output = await build({
+        entryPoints: ['src/sword/' + file + '.js'],
+        bundle: true,
+        minify: true,
+        write: false,
+        target: 'es2022',
+        format: file === 'worker' ? 'iife' : 'esm',
+        define,
+    });
+    return output.outputFiles[0].text;
+}
+const swordMain = await bundleSword('main', { WORKER_CODE: JSON.stringify(await bundleSword('worker')) });
+const swordPage = (await readFile('src/sword/index.html', 'utf8')).replace(
+    '<script type="module"></script>',
+    () => '<script type="module">' + swordMain.replace(/<\/script/gi, '<\\/script') + '</script>',
+);
+await mkdir('site/sword', { recursive: true });
+await writeFile('site/sword/index.html', swordPage);
