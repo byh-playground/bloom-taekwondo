@@ -74,7 +74,6 @@ export class CutView {
         );
     }
     update(cut) {
-        this.players.forEach((player, i) => (player.visible = i !== cut?.victim));
         if (!cut) return;
         for (const [i, transforms] of cut.transforms.entries()) {
             const matrices = transforms.map(([position, q, c]) => {
@@ -85,6 +84,8 @@ export class CutView {
             });
             for (const surface of this.pieces[i]) surface.pose(matrices);
         }
+        this.drops.visible = cut.seconds < 1.6;
+        if (!this.drops.visible) return;
         // Short ballistic spray follows the edge velocity and falls onto the mat.
         const p = new T.Vector3(),
             v = new T.Vector3(),
