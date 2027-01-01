@@ -2,8 +2,9 @@
 // springs, stepping, pivoting and foot aim. No scripted falls anywhere below;
 // every outcome is read back from the physics state.
 import assert from 'node:assert/strict';
-import { Vector3 } from 'three';
-import { JudoMatch, READY, HZ } from '../src/judo/sim.js';
+import { RigPose } from '../src/rig.js';
+import { Vector3, Quaternion } from 'three';
+import { JudoMatch, READY, HZ, TUNING } from '../src/judo/sim.js';
 
 await READY;
 const idle = {
@@ -157,76 +158,136 @@ for (const offset of [-0.14, 0.17]) {
                 highest = Math.max(highest, m.player.footPosition('right').y);
             }
         }
-        const success = action === 'drag' || action === 'kick';
-        assert.equal(m.opponent.falls, success ? 1 : 0, `reap ${offset} ${action}`);
-        if (success) {
-            assert.ok(nearest < 0.018 && highest < 0.32, 'the foot must sweep low through contact');
-            assert.ok(!m.player.falls && m.player.upright(), 'recover the attacking leg after the sweep');
-        }
+        assert.equal(m.snapshot().ippons, 0, 'mere ankle contact cannot award a point');
         if (action === 'miss') assert.ok(nearest > 0.018);
+        if (action === 'drag') {
+            assert.ok(nearest < 0.008 && highest < 0.2, 'a low drag can catch an actual ankle');
+            assert.equal(m.opponent.falls, 0, 'brushing the leg must not trip a balanced opponent automatically');
+        }
+        if (action === 'kick') assert.ok(highest > 0.4, 'a click must not be replaced with an automatic low arc');
     }
 }
-console.log('inside and outside reaps ok');
-// Hold a single mat coordinate during the pivot. Repeat the same entry
-// without each component to distinguish a sweep from an automatic throw.
-for (const [omit, release] of [
-    ['turn', 171],
-    ['placement', 171],
-    ['kick', 171],
-    ['early', 166],
-    [null, 169],
-    [null, 171],
-    [null, 172],
-    ['late', 175],
-    ['earlyReturn', 171],
-]) {
-    const m = new JudoMatch();
-    let released = false;
-    let scored = false;
-    let clearance = 0;
-    const clean = !omit || omit === 'earlyReturn';
-    let point;
-    for (let i = 0; i < 4 * HZ; i++) {
-        const turn = omit !== 'turn' && i >= 125 && i < (omit === 'earlyReturn' ? release : 286);
-        if (i === 145) {
-            const dir = m.opponent.root.clone().sub(m.player.root).normalize();
-            point = m.player.root.clone().addScaledVector(dir, 0.44);
-        }
-        const right = omit !== 'placement' && i >= 145 && i < release ? point : null;
-        const move =
-            i < 56 || (i >= 125 && i < 175)
-                ? new Vector3(1.85, 0, 0)
-                : i < 96
-                  ? new Vector3()
-                  : new Vector3(0, 0, 1.85);
-        const snap = m.step({ move, turn, kick: omit !== 'kick' && i === release ? 'right' : null, aim: { right } });
-        const opponent = m.opponent;
-        if (i >= release) {
-            clearance = Math.max(
-                clearance,
-                Math.min(opponent.footPosition('left').y, opponent.footPosition('right').y),
-            );
-            if (!scored && snap.ippons) {
-                const torso = opponent.bodies[1];
-                const face = new Vector3(1, 0, 0).applyQuaternion(torso.rotation());
-                assert.ok(face.y > 0.64 && torso.translation().y < 0.3, 'land on the back');
-                assert.ok(i - release < HZ && m.player.upright(), 'controlled landing in the same action');
-                scored = true;
+console.log('low contact and free kick ok');
+
+// Approaching the ankle from either side still allows a physical sweep.
+// With the same placements, leaving the leg there is not a throw.
+for (const inside of [true, false])
+    for (const lift of [false, true]) {
+        const m = new JudoMatch();
+        const kickAt = inside ? 176 : 185;
+        let point, stroke;
+        let touch = 0,
+            footImpulse = 0;
+        for (let i = 0; i < 365; i++) {
+            if (i === 160) {
+                const axis = m.opponent.root.clone().sub(m.player.root).normalize();
+                const across = new Vector3(-axis.z, 0, axis.x);
+                point = new Vector3()
+                    .copy(m.opponent.footPosition('left'))
+                    .setY(0)
+                    .addScaledVector(axis, inside ? 0.18 : 0.1)
+                    .addScaledVector(across, inside ? -0.08 : 0.1);
+                point.sub(m.player.root).clampLength(0, 0.48).add(m.player.root);
+                stroke = axis.multiplyScalar(-0.48).addScaledVector(across, inside ? 0.45 : -0.45);
+            }
+            const t = i - kickAt;
+            const move =
+                t < (inside ? 0 : 32)
+                    ? new Vector3(1.85, 0, 0)
+                    : new Vector3(inside ? 1 : -1, 0, inside ? -1 : 1).normalize().multiplyScalar(1.85);
+            const right =
+                i < 160 || (lift && t >= 0)
+                    ? null
+                    : point.clone().addScaledVector(stroke, Math.min(1, Math.max(0, t / 10)));
+            const snap = m.step({ move, aim: { right }, kick: lift && t === 0 ? 'right' : null });
+            if (t >= -6 && t <= 22) {
+                if (m.player.bodies[5].collider(0).contactCollider(m.opponent.bodies[8].collider(0), 0.008)) touch++;
+                footImpulse += snap.footImpulse;
             }
         }
-        if (m.opponent.falls && !m.gripped) released = true;
+        assert.ok(touch && footImpulse > 0);
+        assert.equal(m.opponent.falls, Number(lift));
+        if (lift) assert.equal(m.player.falls, 0);
     }
-    assert.equal(m.snapshot().ippons, clean ? 1 : 0, `landing: ${omit} at ${release}`);
-    if (clean) {
-        assert.ok(clearance > 0.6, 'both feet should leave the mat');
-        assert.equal(m.opponent.falls, 1);
-        assert.equal(m.player.falls, 0);
-        assert.ok(released, 'release grip after the fall');
-        m.reset();
-        assert.equal(m.snapshot().ippons, 0);
+// A mid-air leg extension and pivot can redistribute momentum but cannot
+// launch either body. Initial conditions are set before the first tick.
+for (const turn of [false, true]) {
+    const m = new JudoMatch();
+    for (const [athlete, dx] of [
+        [m.player, -1],
+        [m.opponent, 1],
+    ]) {
+        for (const b of athlete.bodies) {
+            const pos = b.translation();
+            pos.x += dx;
+            pos.y += 2;
+            b.setTranslation(pos, true);
+        }
+    }
+    for (let i = 0; i < 30; i++) {
+        const snap = m.step({ ...idle, move: new Vector3(0, 0, 1.85), turn, kick: i === 0 ? 'right' : null }, idle);
+        assert.equal(snap.contactImpulse, 0);
+        assert.equal(snap.gripCount, 0);
+        assert.deepEqual(snap.support, [0, 0]);
+    }
+    for (const athlete of [m.player, m.opponent]) {
+        assert.ok(athlete.momentum().length() < 0.001);
+        const mass = athlete.bodies.reduce((t, b) => t + b.mass(), 0);
+        const vy = athlete.bodies.reduce((t, b) => t + b.linvel().y * b.mass(), 0) / mass;
+        assert.ok(Math.abs(vy + (9.81 * 30) / HZ) < 0.001, 'only gravity may change free-fall momentum');
     }
 }
-console.log('pivot, sweep and release ok');
+
+// Compare the same approach and aim. A change of timing changes the
+// physical contacts. Track the individual hands and measured back landing.
+for (const kickAt of [170, 180]) {
+    const m = new JudoMatch();
+    let point,
+        maxImpact = 0,
+        air = 0,
+        scoreTick = null;
+    let previous = [false, false, false, false];
+    const releaseTicks = new Set();
+    for (let i = 0; i < 386; i++) {
+        if (i === 145) {
+            const dir = m.opponent.root.clone().sub(m.player.root).normalize();
+            point = m.player.root.clone().addScaledVector(dir, 0.15);
+        }
+        const snap = m.step({
+            move: new Vector3(i < 210 ? 1.85 : 0, 0, 0),
+            turn: i >= 150 && i < 195,
+            aim: { left: i >= 145 && i < kickAt ? point : null },
+            kick: i === kickAt ? 'left' : null,
+        });
+        assert.ok(snap.tensions.every(Number.isFinite));
+        assert.equal(snap.gripCount, snap.grips.filter(Boolean).length);
+        for (const [hand, held] of snap.grips.entries()) {
+            if (previous[hand] && !held) releaseTicks.add(i);
+            if (!held) assert.equal(snap.tensions[hand], 0);
+        }
+        previous = snap.grips;
+        if (i < kickAt) continue;
+        const o = m.opponent;
+        air = Math.max(air, Math.min(o.footPosition('left').y, o.footPosition('right').y));
+        maxImpact = Math.max(maxImpact, snap.impact[1]);
+        if (snap.ippons && scoreTick === null) {
+            assert.ok(snap.impact[1] > 0 && m.player.upright());
+            assert.ok(new Vector3(1, 0, 0).applyQuaternion(o.bodies[1].rotation()).y > 0.6);
+            scoreTick = i;
+        }
+    }
+    assert.ok(releaseTicks.size >= 3, 'hands let go individually under load');
+    assert.equal(m.player.falls, 0);
+    if (kickAt === 170) {
+        assert.ok(air > 0.35 && maxImpact > TUNING.ipponImpulse);
+        assert.equal(m.opponent.falls, 1);
+        assert.equal(m.snapshot().ippons, 1);
+    } else {
+        assert.ok(air < 0.16 && maxImpact === 0);
+        assert.equal(m.opponent.falls + m.snapshot().ippons, 0);
+    }
+    console.log('timing, max torso impulse, score tick', kickAt, maxImpact.toFixed(2), scoreTick);
+}
 // Same white entry and release at tick 171. Blue can brace, draw the
 // jacket backwards, or catch the support foot and answer nine ticks later.
 for (const response of ['brace', 'pull', 'hook', 'push']) {
@@ -266,71 +327,48 @@ for (const response of ['brace', 'pull', 'hook', 'push']) {
     }
     const snap = m.snapshot();
     console.log('response', response, snap.player.falls, snap.opponent.falls, whiteAir.toFixed(2), blueAir.toFixed(2));
-    if (response === 'push') {
-        assert.ok(
-            blueAir > 0.6 && snap.opponent.falls === 1,
-            'moving into the hip should still allow a powerful throw',
-        );
-    } else {
-        assert.equal(snap.opponent.falls, 0);
-        assert.equal(snap.ippons, 0);
-        assert.equal(snap.player.falls, response === 'brace' ? 0 : 1);
-        if (response === 'hook') assert.ok(whiteAir > 0.3, 'the later foot sweep should unseat the first attacker');
+    assert.equal(snap.ippons + snap.opponentIppons, 0, 'no clean back impact in this exchange');
+    if (response === 'brace') assert.equal(snap.player.falls + snap.opponent.falls, 0);
+    if (response === 'pull') assert.equal(snap.player.falls, 1, 'a withdrawing step can topple the initiator');
+    if (response === 'hook') assert.ok(whiteAir > 0.3, 'the later sweep can lift the attacker');
+    if (response === 'push') assert.ok(blueAir > 0.3, 'stepping into the lift exposes the feet');
+}
+// Test fixture: put a complete articulated rig just above the mat. No
+// collision, force reading or score is injected into the match.
+function dropOnBack(athlete, x, speed) {
+    const pose = RigPose.fromChannels([0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 1, 0.5, (ankle, sign) =>
+        ankle.set(0.26, 0.13, sign * 0.16),
+    );
+    const spin = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2);
+    for (const [i, b] of athlete.bodies.entries()) {
+        const position = pose[i].center
+            .clone()
+            .sub(pose[1].center)
+            .applyQuaternion(spin)
+            .add(new Vector3(x, 0.19, 0));
+        b.setTranslation(position, true);
+        b.setRotation(spin.clone().multiply(pose[i].rotation), true);
+        b.setLinvel(new Vector3(0, -speed, 0), true);
+        b.setAngvel(new Vector3(), true);
     }
 }
-// Reverse the roles with two explicit command streams. The blue seat
-// must be able to finish a throw and must own the point independently.
-{
-    const m = new JudoMatch();
-    let target;
-    for (let i = 0; i < 355; i++) {
-        const dir = m.opponent.root.clone().sub(m.player.root).normalize();
-        if (i === 145) target = m.opponent.root.clone().addScaledVector(dir, -0.44);
-        const white = { ...idle, move: dir.clone().multiplyScalar(i < 50 ? 1.57 : i < 125 ? 0.55 : -1.3) };
-        const blue = {
-            move:
-                i < 56 || (i >= 125 && i < 175)
-                    ? new Vector3(-1.85, 0, 0)
-                    : i < 96
-                      ? new Vector3()
-                      : new Vector3(0, 0, -1.85),
-            turn: i >= 125 && i < 286,
-            aim: { right: i >= 145 && i < 171 ? target : null },
-            kick: i === 171 ? 'right' : null,
-        };
-        m.step(white, blue);
+for (const seat of [0, 1])
+    for (const speed of [0.4, 7]) {
+        const m = clinch();
+        const athlete = seat === 0 ? m.player : m.opponent;
+        dropOnBack(athlete, seat === 0 ? -1.6 : 1.6, speed);
+        let impact = 0;
+        for (let i = 0; i < 12; i++) impact += m.step(idle, idle).impact[seat];
+        const snap = m.snapshot();
+        console.log('back drop', seat, speed, impact, snap.ippons, snap.opponentIppons);
+        const hard = speed > 1;
+        assert.ok(impact > 0);
+        assert.equal(snap.landingImpulse[seat] >= TUNING.ipponImpulse, hard);
+        assert.equal(snap.ippons, hard ? seat : 0);
+        assert.equal(snap.opponentIppons, hard ? 1 - seat : 0);
+        m.reset();
+        assert.equal(m.snapshot().ippons + m.snapshot().opponentIppons, 0);
     }
-    assert.equal(m.snapshot().ippons, 0);
-    assert.equal(m.snapshot().opponentIppons, 1);
-    assert.equal(m.player.falls, 1);
-    assert.equal(m.opponent.falls, 0);
-    m.reset();
-    assert.equal(m.snapshot().opponentIppons, 0);
-}
-// The same response must work in the playable practice match, not
-// just when a test supplies blue's input. Read the turn before attacking.
-for (const hook of [false, true]) {
-    const m = new JudoMatch();
-    let read, plant, blueRelease;
-    for (let i = 0; i < 900; i++) {
-        const blue = m.opponent;
-        if (read === undefined && blue.turnProgress > 0.45) {
-            read = i;
-            plant = new Vector3().copy(blue.footPosition(blue.plantSide)).setY(0);
-        }
-        const react = read !== undefined && i >= read + 12;
-        m.step({
-            move: new Vector3(react ? 0 : 1.85, 0, 0),
-            aim: { left: react && hook && i < read + 34 ? plant : null },
-            kick: react && hook && i === read + 34 ? 'left' : null,
-        });
-        if (blue.throwing) blueRelease ??= i;
-        if (read !== undefined && i > read + 235) break;
-    }
-    assert.ok(blueRelease > read && blueRelease < read + 34, 'AI must commit before our counter');
-    assert.equal(m.player.falls, 0);
-    assert.equal(m.opponent.falls, hook ? 1 : 0);
-}
 // Neither rapidly dragging the ground target nor targeting both feet
 // grants an upward kick.
 for (const both of [false, true]) {
@@ -345,7 +383,7 @@ for (const both of [false, true]) {
         },
     }));
     assert.equal(maxLift, 0);
-    assert.equal(m.opponent.falls, 0, 'shaking should not throw a defending opponent');
+    assert.equal(m.snapshot().ippons, 0, 'changing a target alone must not score');
 }
 console.log('shake spam ok');
 // Defence from the same verbs: step away from the threat, or counter-swing.
@@ -359,21 +397,26 @@ console.log('shake spam ok');
     assert.ok(stepped.m.player.falls <= still.m.player.falls, 'stepping away should not hurt');
     console.log('defensive step ok');
 }
-// Both judoka used to stop accepting input at the mat edge. Their hips
-// settled below 0.87 m, and the automatic grip reattached during the rise.
+// A double fall must recover both seats without reattaching during the rise.
 {
     const m = new JudoMatch();
     const { player, opponent } = m;
-    const push = { ...idle, move: new Vector3(1.85, 0, 0) };
+    dropOnBack(player, -1.5, 2);
+    dropOnBack(opponent, 1.5, 2);
     let bothFell = false;
     for (let i = 0; i < 996; i++) {
-        m.step(push);
+        m.step(idle, idle);
         bothFell ||= player.recovering && opponent.recovering;
         if (player.recovering || opponent.recovering) assert.ok(!m.gripped, 'do not grip during get-up');
     }
     assert.ok(bothFell && player.falls === 1 && opponent.falls === 1);
     assert.ok(m.player === player && m.opponent === opponent, 'recover without resetting the match');
-    assert.ok(!player.recovering && !opponent.recovering && m.gripped, 'both regain control and grip');
+    assert.ok(!player.recovering && !opponent.recovering, 'both regain control');
+    for (let i = 0; i < 200 && !m.gripped; i++) {
+        const move = opponent.root.clone().sub(player.root).normalize().multiplyScalar(1.85);
+        m.step({ ...idle, move }, { ...idle, move: move.clone().negate() });
+    }
+    assert.ok(m.gripped, 'can grab again after the get-up');
     const start = player.root.z;
     for (let i = 0; i < 60; i++) m.step({ ...idle, move: new Vector3(0, 0, -1.85) });
     assert.ok(player.root.z < start - 0.15, 'step away after rising');

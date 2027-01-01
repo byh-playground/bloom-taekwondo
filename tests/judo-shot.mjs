@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
 const root = process.cwd();
-const shot = (page, name) => page.screenshot({ path: join(tmpdir(), `judo-free-${name}.png`) });
+const shot = (page, name) => page.screenshot({ path: join(tmpdir(), `judo-contact-${name}.png`) });
 const types = {
     '.html': 'text/html',
     '.js': 'text/javascript',
@@ -83,35 +83,31 @@ async function advance(ticks) {
     }, ticks);
 }
 await page.keyboard.down('KeyD');
-await advance(56);
-await page.keyboard.up('KeyD');
-await advance(40);
-await page.keyboard.down('KeyS');
-await advance(29);
-await page.keyboard.up('KeyS');
-await page.keyboard.down('Space');
-await page.keyboard.down('KeyD');
-assert.equal(await advance(20), 145);
-await page.mouse.move(657, 547);
+assert.equal(await advance(145), 145);
+// Begin at the left foot and drag toward the gap between the two bodies.
+await page.mouse.move(714, 506);
 await page.mouse.down();
-assert.equal(chosen(await input(page)), 'right');
-await advance(26);
+await page.mouse.move(736, 527);
+assert.equal(chosen(await input(page)), 'left');
+
+await advance(5);
+await page.keyboard.down('Space');
+await advance(20);
 await page.mouse.down({ button: 'right' });
-assert.equal((await input(page)).kick, 'right');
-await advance(4);
+assert.equal((await input(page)).kick, 'left');
+await advance(25);
 await page.mouse.up({ button: 'right' });
 await page.mouse.up();
 assert.equal((await input(page)).kick, null, 'releasing both buttons should not kick');
+await page.keyboard.up('Space');
+await advance(15);
 await page.keyboard.up('KeyD');
-await page.keyboard.down('KeyS');
-await advance(40);
 await shot(page, 'ippon-air');
-await advance(55);
+await advance(45);
 await shot(page, 'ippon-landing');
+console.log('score', await page.locator('#hud').innerText());
 assert.equal(await page.evaluate(() => globalThis.__judo.match.snapshot().ippons), 1);
 assert.equal(await page.locator('#toast').innerText(), '한판!');
-await page.keyboard.up('Space');
-await page.keyboard.up('KeyS');
 await page.keyboard.press('KeyR');
 assert.equal(await page.evaluate(() => globalThis.__judo.match.snapshot().ippons), 0);
 
@@ -199,23 +195,28 @@ for (const [label, y, dy] of [
     assert.equal(await advance(130), 130);
     await page.mouse.move(760, y);
     await page.mouse.down();
-    assert.equal(chosen(await input(page)), 'right');
+    const beforeDrag = await input(page);
+    const leg = chosen(beforeDrag);
     await advance(23);
     await shot(page, label + '-hook');
     for (let i = 1; i <= 5; i++) {
         await page.mouse.move(760 - 19 * i, y + (dy * i) / 5);
         await advance(4);
     }
+    const moved = await input(page);
+    assert.equal(chosen(moved), leg);
+    assert.ok(Math.hypot(moved.aim[leg].x - beforeDrag.aim[leg].x, moved.aim[leg].z - beforeDrag.aim[leg].z) > 0.14);
+    assert.equal(moved.kick, null);
     await page.mouse.up();
     await advance(130);
     await page.keyboard.up('KeyD');
-    await shot(page, label + '-fall');
+    await shot(page, label + '-after');
     const outcome = await page.evaluate(() => {
         const { player, opponent } = globalThis.__judo.match;
         return [player.falls, opponent.falls];
     });
     console.log(label, outcome);
-    assert.deepEqual(outcome, [0, 1], label + ' sweep should drop only the opponent');
+    assert.deepEqual(outcome, [0, 0], 'a low drag against a supported stance is not an automatic knockdown');
 }
 
 // Use a fresh camera for a placement beyond the old mat-only limit.
