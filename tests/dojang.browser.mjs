@@ -631,7 +631,10 @@ try {
         await press('#match-start');
         await PAGE.waitForSelector('canvas[data-player-health="200"][data-opponent-health="200"]');
         if (!MOBILE) {
-            await PAGE.waitForSelector('#match-result:not([hidden])', { timeout: 120_000 });
+            await PAGE.waitForSelector('#replay[open][data-cut="0"]', { timeout: 120_000 });
+            assert.equal(await PAGE.locator('#match-result').isVisible(), false);
+            await PAGE.waitForSelector('#replay[open][data-cut="1"]');
+            assert.equal(await PAGE.locator('#match-result').isVisible(), false);
             await PAGE.waitForSelector('#match-result:not([hidden])');
             assert.equal(await PAGE.locator('#final-player-health').textContent(), '0');
             assert.equal(await PAGE.locator('#final-opponent-health').textContent(), '200');

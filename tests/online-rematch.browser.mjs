@@ -70,10 +70,9 @@ try {
         );
     };
     const state = (p, value) => p.waitForSelector('#rematch-status[data-state="' + value + '"]');
-    // The desktop fighter walks off the cliff. Both HUDs must show the
-    // same tally from their own seat, never just the host's perspective.
-    const score = async (p, touchWins, resultDraws = null) => {
-        const [own, other] = p === pc ? [0, touchWins] : [touchWins, 0];
+    // Both HUDs must show the same tally from their own seat.
+    const score = async (p, touchWins, resultDraws = null, pcWins = 0) => {
+        const [own, other] = p === pc ? [pcWins, touchWins] : [touchWins, pcWins];
         for (const [side, wins] of [
             ['player', own],
             ['opponent', other],
@@ -91,7 +90,7 @@ try {
         assert.equal(await draws.isVisible(), resultDraws > 0);
         if (resultDraws) assert.equal(await draws.innerText(), resultDraws + '무');
     };
-    const start = async (ring, touchWins) => {
+    const start = async (ring, touchWins, pcWins = 0) => {
         await both((p) =>
             p.waitForSelector(
                 'body[data-seat] #arena[data-match-phase="fighting"][data-player-health="200"][data-opponent-health="200"]',
@@ -104,7 +103,8 @@ try {
                 peer: window.connectedPeer(),
             }));
             assert.ok(identity.peer >= 0);
-            await score(p, touchWins);
+            await score(p, touchWins, null, pcWins);
+            assert.equal(await p.locator('#replay').isVisible(), false);
             assert.equal(await p.locator('body[data-ring]').count(), Number(ring));
             assert.equal(await p.locator('#opponent-name').textContent(), ring ? '장외전 · 상대' : '상대');
             assert.equal(await p.locator('#arena').getAttribute('data-ring-loss'), ring ? '' : null);
@@ -133,6 +133,25 @@ try {
             assert.equal(await p.locator('#restart-match').innerText(), '한 판 더');
         }
     };
+    await both((p) =>
+        p.evaluate(() => {
+            const replay = document.querySelector('#replay');
+            const result = document.querySelector('#match-result');
+            window.dialogTrace = [];
+            const observer = new MutationObserver((changes) => {
+                for (const change of changes) {
+                    if (change.attributeName === 'open' && change.oldValue === null)
+                        window.dialogTrace.push(change.target.id);
+                    if (change.attributeName === 'data-cut' && replay.dataset.cut === '1')
+                        window.dialogTrace.push('second');
+                }
+                if (replay.open && result.open) window.dialogTrace.push('overlap');
+            });
+            const options = { attributeFilter: ['open', 'data-cut'], attributeOldValue: true };
+            observer.observe(replay, options);
+            observer.observe(result, options);
+        }),
+    );
     await choose(pc, 'ring');
     await queued(pc, '장외전');
     await choose(touch, 'sparring');
@@ -196,7 +215,77 @@ try {
     };
     await switchMode(pc, touch, true, 0);
     await drop(1, 1);
-    await switchMode(touch, pc, false, 1);
+    // Three unassisted falls and one time draw have no decisive kick.
+    await both(async (p) => {
+        assert.deepEqual(await p.evaluate(() => window.dialogTrace), Array(4).fill('match-result'));
+        await p.evaluate(() => (window.dialogTrace = []));
+    });
+    await press(pc, '#restart-match');
+    await state(touch, 'offered');
+    await press(touch, '#restart-match');
+    assert.deepEqual(await start(true, 1), secondPair);
+    // Handle the first cut on the browser's clock. A remote Playwright round
+    // trip under load can take longer than the whole first cut.
+    await pc.evaluate(() => {
+        const replay = document.querySelector('#replay');
+        const skip = new MutationObserver(() => {
+            if (!replay.open) return;
+            skip.disconnect();
+            document.querySelector('#replay-skip').click();
+        });
+        skip.observe(replay, { attributeFilter: ['open'] });
+    });
+    // Close the gap after each heavy kick. Use the actual projected opponent and
+    // the regular browser input path so both seats receive a confirmed finish.
+    let moving = '';
+    let lastKick = -1;
+    try {
+        for (;;) {
+            const f = await pc.locator('#arena').evaluate((canvas) => ({ ...canvas.dataset }));
+            if (f.matchPhase !== 'fighting') break;
+            assert.ok(+f.simulationClock < 30, 'expected the kicks to knock the opponent off the cliff');
+            const dx = f.opponentRootX - f.x;
+            const dz = f.opponentRootZ - f.z;
+            const ready = !+f.phase && !f.recovery && !f.opponentRecovery && f.simulationClock - lastKick > 0.55;
+            const approach = ready && Math.hypot(dx, dz) > 1.25;
+            const key = approach ? (Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'd' : 'a') : dz > 0 ? 's' : 'w') : '';
+            if (moving !== key) {
+                if (moving) await pc.keyboard.up(moving);
+                if (key) await pc.keyboard.down(key);
+                moving = key;
+            }
+            if (ready && !approach) {
+                lastKick = +f.simulationClock;
+                await pc.mouse.click(+f.opponentX, +f.opponentY, { button: 'right' });
+            }
+            await pc.waitForTimeout(45);
+        }
+    } finally {
+        if (moving) await pc.keyboard.up(moving);
+    }
+    await pc.waitForSelector('#match-result[open]');
+    await touch.waitForSelector('#replay[open]');
+    await press(pc, '#rematch-switch');
+    await Promise.all([state(pc, 'waiting'), state(touch, 'offered')]);
+    for (const p of pages) {
+        assert.equal(await p.locator('#arena').getAttribute('data-match-reason'), 'ring');
+        assert.equal(await p.locator('#arena').getAttribute('data-winner'), p === pc ? 'player' : 'opponent');
+        await score(p, 1, 1, 1);
+        assert.deepEqual(
+            await p.evaluate(() => window.dialogTrace),
+            p === pc ? ['replay', 'match-result'] : ['replay', 'second', 'match-result'],
+        );
+    }
+    assert.equal(await touch.locator('#rematch-switch').innerText(), '기본 겨루기 수락');
+    await press(touch, '#rematch-switch');
+    assert.deepEqual(await start(false, 1, 1), secondPair);
+    assert.equal(joins.length, 6, 'switching modes should not rejoin the queue');
+    await pc.keyboard.down('a');
+    try {
+        await pc.waitForFunction(() => +document.querySelector('#arena').dataset.x < -1);
+    } finally {
+        await pc.keyboard.up('a');
+    }
     assert.deepEqual(errors, []);
     console.log(
         'Mirrored series scores, isolated online queues, cliff falls, cancellation, mutual rematch, peer departure and sparring → cliff → sparring passed.',

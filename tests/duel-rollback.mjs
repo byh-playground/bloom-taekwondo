@@ -99,6 +99,10 @@ for (const [latency, attacker] of [
         assert.equal(health, 0);
         assert.ok(pairs.reduce((s, p) => s + p.session.metrics.rollbacks, 0) > 0);
         assert.deepEqual(a.adapter.frame, b.adapter.frame);
+        const clip = a.adapter.takeReplay(a.adapter.frame.match);
+        assert.ok(clip, 'confirmed finish has a replay');
+        assert.equal(clip.attacker, a.adapter.frame.match.winner);
+        assert.deepEqual(clip, b.adapter.takeReplay(b.adapter.frame.match), 'corrected poses and contact must agree');
         assert.equal(a.session.getStateHash(), b.session.getStateHash());
         assert.ok(!events.includes('desync'));
     } finally {
