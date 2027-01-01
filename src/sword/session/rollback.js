@@ -83,7 +83,7 @@ export class SwordAdapter {
         new DataView(size.buffer).setUint32(0, meta.length, true);
         out.write(size);
         out.write(meta);
-        out.write(this.game.world.takeSnapshot());
+        out.write(this.physics ?? this.game.world.takeSnapshot());
     }
     validateSnapshot() {
         return false;
@@ -92,23 +92,35 @@ export class SwordAdapter {
         const offset = 4 + new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true);
         const { boundary, end, state } = JSON.parse(decoder.decode(bytes.subarray(4, offset)), revive);
         const row = this.rows.get(boundary);
-        this.game.restore(bytes.subarray(offset), state, row.injuries);
+        this.physics = bytes.slice(offset);
+        this.game.restore(this.physics, state, row.injuries);
         this.boundary = boundary;
         this.frame = row.frame;
         this.end = end;
-        for (const key of this.rows.keys()) if (key > boundary) this.rows.delete(key);
+        // Historical GameKit queries return to the original row after sampling.
+        // Resimulation replaces rows by tick and record() bounds retention.
     }
     step({ tick, tickRate, inputs }) {
         const g = this.game;
         if (!this.end) {
+            const before = this.rows.get(this.boundary).injuries;
             inputs.forEach((payload, i) => SwordInput.apply(this.seats[i], g, payload));
             for (let n = 0; n < HZ / tickRate; n++) {
+                if (!g.pause) this.physics = null;
                 g.step(this.seats[0].move, this.seats[1].move);
                 if (g.cut?.finished) {
                     this.end = tick + 1;
                     break;
                 }
                 if (g.cut && !g.pause && g.cut.age < 0.24 * HZ) n++;
+            }
+            // Rapier normalizes pending removals when a snapshot is loaded.
+            // Both peers must cross that boundary after a cut, even when
+            // only one peer rewinds into the hit pause.
+            const injuries = [...g.wounds, g.cut];
+            if (injuries.some((w, i) => w !== before[i])) {
+                this.physics = g.world.takeSnapshot();
+                g.restore(this.physics, g.capture(), injuries);
             }
         }
         this.boundary = tick + 1;
