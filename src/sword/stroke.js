@@ -7,6 +7,7 @@ export class Stroke {
     // Outer edge of the direction marks in the player's guard plane (metres).
     static reach = 0.78;
     static guardSpan = 0.68;
+    static markWidth = 0.1;
     static guardDepth = 0.36;
     static outside(pose) {
         return pose.lengthSq() > Stroke.reach ** 2;

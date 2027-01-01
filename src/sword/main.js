@@ -139,7 +139,14 @@ class CutTrail {
 const trails = [new CutTrail(0x66ffef), new CutTrail(0xff833b)];
 const marks = directionNames.map((_, i) => {
     const arc = new T.Mesh(
-        new T.RingGeometry(Stroke.reach - 0.035, Stroke.reach, 20, 1, Math.PI - (i * Math.PI) / 2 - 0.42, 0.84),
+        new T.RingGeometry(
+            Stroke.reach - Stroke.markWidth,
+            Stroke.reach,
+            20,
+            1,
+            Math.PI - (i * Math.PI) / 2 - 0.42,
+            0.84,
+        ),
         new T.MeshBasicMaterial({ transparent: true, depthTest: false }),
     );
     arc.renderOrder = 6;
@@ -198,10 +205,6 @@ let state,
     lastId = 0,
     flash = 0,
     ready = false;
-function select(mode) {
-    for (const key of ['tip', 'center']) document.getElementById(key).setAttribute('aria-pressed', key === mode);
-    send('mode', mode);
-}
 function stop() {
     keys.clear();
     send('blade', { kind: 'cancel' });
@@ -215,7 +218,6 @@ function reset() {
     lastId = 0;
     flash = 0;
 }
-for (const key of ['tip', 'center']) document.getElementById(key).onclick = () => select(key);
 document.querySelector('#reset').onclick = reset;
 spar.onclick = () => {
     const enabled = spar.getAttribute('aria-pressed') !== 'true';
@@ -234,7 +236,6 @@ window.onkeydown = window.onkeyup = (e) => {
     if (e.repeat) return;
     const down = e.type === 'keydown';
     if (down && e.code === 'KeyR') reset();
-    if (down && ['Digit1', 'Digit2'].includes(e.code)) select(e.code === 'Digit1' ? 'tip' : 'center');
     if (down) keys.add(e.code);
     else keys.delete(e.code);
     send('move', new V(keys.has('KeyD') - keys.has('KeyA'), 0, keys.has('KeyS') - keys.has('KeyW')));
@@ -398,7 +399,7 @@ function frame() {
         mark.material.opacity = lit ? 1 : selected ? (state.outside ? 0.88 : 0.49) : 0.28;
         mark.material.blending = lit ? T.AdditiveBlending : T.NormalBlending;
         mark.children[0].visible = Boolean(warning);
-        mark.children[0].scale.setScalar(1.16 + 0.04 * Math.sin(now * 0.021));
+        mark.children[0].material.opacity = 0.75 + 0.25 * Math.sin(now * 0.021);
     });
     score.hidden = !rival;
     const values = [
