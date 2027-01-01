@@ -26,7 +26,7 @@ class Blade {
         this.sign = sign;
         this.side = sign === 1 ? 'right' : 'left';
         this.lane = sign;
-        this.pose.x = sign;
+        this.pose.x = sign * Stroke.guardSpan;
         this.reach = 0.9;
         this.height = 0;
         this.command = this.vector(0.1, 0.95, 0.32 * sign);
@@ -128,6 +128,9 @@ class Blade {
             ratio: this.control / LENGTH,
             target: this.attack?.stroke && !this.attack.stroke.active ? undefined : this.attack?.target,
             pose: this.pose,
+            mark: Stroke.mark(this.pose),
+            outside: this.attack?.stroke?.outside ?? Stroke.outside(this.pose),
+            cutting: !!this.attack?.stroke?.active && !this.attack.hit,
             phase: this.attack?.stroke?.phase,
             kind: this.attack?.stroke?.kind,
             lane: this.lane,
@@ -186,6 +189,7 @@ class Blade {
     input(kind, value) {
         if (kind === 'cancel') {
             this.cursor = null;
+            this.pose.set(this.lane * Stroke.guardSpan, this.lane ? 0 : Stroke.guardSpan, 0);
             return;
         }
         if (kind === 'light' || kind === 'heavy') {
@@ -202,25 +206,25 @@ class Blade {
         this.pose.lerp(this.cursor, 0.24);
         if (this.pose.lengthSq() < 0.0001) this.pose.set(0.01 * this.lane || 0.01, 0, 0);
         this.lane = y > Math.abs(x) * 1.15 ? 0 : x < 0 ? -1 : 1;
-        if (this.defending) {
+        if (!Stroke.outside(this.pose)) {
             // Keep the hand behind the blade. Blend into a hanging
             // high guard or an upright side guard near the marked arcs.
-            const side = clip(x / 0.68, -1, 1),
-                high = clip((y - Math.abs(x) * 0.65) / 0.68, 0, 1);
+            const side = clip(x / Stroke.guardSpan, -1, 1),
+                high = clip((y - Math.abs(x) * 0.65) / Stroke.guardSpan, 0, 1);
             const lean = Math.abs(side) * (1 - high);
             const dir = new V(
                 0.82 - 0.7 * Math.max(high, lean),
                 clip(y * 0.86, -0.95, 0.6) * (1 - lean) * (1 - high) + lean * 0.94 + high * 0.28,
                 side * 0.5 - high * 0.94,
             ).normalize();
-            const wrist = new V(0.36, y - dir.y * this.control, x - dir.z * this.control);
+            const wrist = new V(Stroke.guardDepth, y - dir.y * this.control, x - dir.z * this.control);
             wrist.y = clip(wrist.y, -0.44, 0.5);
             wrist.z = clip(wrist.z, -0.46, 0.46);
             this.offset.lerp(wrist.clampLength(0, 0.65), 0.3);
             this.command = this.vector(dir.x, dir.y, dir.z);
             return;
         }
-        const goal = point(this.foe.bodies[1]).add(this.vector(0, y, x));
+        const goal = point(this.owner.bodies[1]).add(this.vector(Stroke.guardDepth, y, x));
         const local = goal.clone().sub(this.pivot);
         const span = local.dot(this.lateral);
         const reach = clip(0.61 - 0.16 * Math.hypot(span, local.y) + (LENGTH - this.control) * 0.18, 0.31, 0.65);
@@ -380,6 +384,9 @@ export class SwordLab {
                 (x) => x.attack && !x.attack.hit && (!x.attack.stroke || x.attack.stroke.active),
             );
             if (!attacks.length || attacks.every((x) => !x.attack.stroke && x.attack.age < duration * 0.32)) return;
+            // Outside the guard a live counter-cut can clash, but simply
+            // leaving the sword extended cannot earn a block.
+            if (attacks.length === 1 && attacks[0] === b && (a.attack?.stroke || Stroke.outside(a.pose))) return;
             this.pause = Math.round(0.086 * HZ);
             this.warning = null;
             const parry = attacks.length === 2 || this.blades.some((x) => !x.attack && x.guardSpeed > 3.5);
@@ -470,7 +477,11 @@ export class SwordLab {
             }
         }
         if (finished) {
-            if (!a.hit && !i) this.result = { id: ++this.serial, label: '빗나감' };
+            if (!a.hit && !i)
+                this.result = {
+                    id: ++this.serial,
+                    label: a.stroke && !a.stroke.outside ? '거리 부족 · 표시 밖에서 시작' : '빗나감',
+                };
             blade.attack = null;
         }
     }
@@ -498,7 +509,7 @@ export class SwordLab {
         const ai = this.opponent();
         this.clock++;
         this.blades[0].mode = this.mode;
-        this.blades[0].defending = !!(this.warning || this.blades[1]?.attack);
+
         for (const blade of this.blades) {
             blade.drive();
             blade.motor();

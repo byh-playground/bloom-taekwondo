@@ -1,3 +1,4 @@
+import { Stroke } from '../src/sword/stroke.js';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { SwordLab, READY, HZ } from '../src/sword/sim.js';
@@ -291,7 +292,7 @@ for (const mode of ['tip', 'center']) {
         duel.input('light');
         for (let t = 0; t < 100; t++) duel.step();
         assert.ok(!duel.cut && !duel.wounds[1]);
-        assert.match(duel.result.label, /스침|빗나감/);
+        assert.match(duel.result.label, /거리 부족/);
         duel.world.free();
     }
     for (const [cycle, side] of [-1, 1, 0].entries()) {
@@ -317,3 +318,50 @@ for (const kind of ['light', 'heavy']) {
     duel.world.free();
 }
 console.log('Pose-locked clicks, windup, recovery, compact guard, blocks and heavy cuts passed.');
+
+for (const [mark, [x, y]] of [
+    [-1, 0],
+    [0, 1],
+    [1, 0],
+    [0, -1],
+].entries()) {
+    const v = new Vector3(x, y, 0);
+    assert.equal(Stroke.mark(v), mark);
+    assert.equal(Stroke.outside(v.clone().multiplyScalar(Stroke.reach)), false);
+    assert.equal(Stroke.outside(v.clone().multiplyScalar(Stroke.reach + 0.001)), true);
+    for (const kind of ['light', 'heavy']) {
+        const lab = new SwordLab({ sparring: false });
+        lab.input('hover', v.clone().multiplyScalar(Stroke.reach - 0.001));
+        for (let t = 0; t < 90; t++) lab.step();
+        const blade = lab.blades[0];
+        assert.equal(blade.snapshot().outside, false);
+        lab.input(kind);
+        lab.input('hover', v);
+        let swung = false;
+        for (let t = 0; t < 160 && blade.attack; t++) {
+            lab.step();
+            const snap = blade.snapshot();
+            swung ||= snap.phase === 'swing';
+            assert.equal(snap.cutting, false);
+            assert.equal(snap.target, undefined);
+        }
+        assert.ok(swung && !lab.cut && !lab.wounds[1]);
+        assert.deepEqual(lab.score, [0, 0]);
+        assert.match(lab.result.label, /거리 부족/);
+        lab.world.free();
+    }
+}
+
+// Staying extended in the correct lane cannot passively block.
+for (const [cycle, side] of [-1, 1, 0].entries()) {
+    const duel = new SwordLab();
+    assert.equal(duel.blades[0].snapshot().outside, false);
+    duel.clock = cycle * 2 * HZ;
+    for (let t = 0; t < 265; t++) {
+        if (t === 42) duel.input('hover', { x: side * 1.2, y: side ? 0 : 1.2 });
+        duel.step();
+    }
+    assert.deepEqual(duel.score, [0, 1]);
+    duel.world.free();
+}
+console.log('Four guard boundaries, locked swing origins and extended guard vulnerability passed.');
