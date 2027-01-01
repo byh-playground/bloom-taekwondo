@@ -220,7 +220,11 @@ try {
     assert.deepEqual(a, b);
     assert.equal(a.match.reason, 'time');
     assert.equal(a.match.remaining, 0);
-    assert.equal(peers[0].resultConfirmed, true);
+    assert.equal(a.match.winner, 'draw');
+    for (const peer of peers) {
+        assert.equal(peer.resultConfirmed, true);
+        assert.equal(peer.adapter.takeReplay(peer.adapter.frame.match), null, 'no replay after a timed draw');
+    }
     assert.equal(DuelPerspective.view(b, true).match.playerHealth, a.match.opponentHealth);
     console.log(
         'One latest edge on its historical tick; strict stale/clear/release; real both-confirmed timed match and opposite seating.',

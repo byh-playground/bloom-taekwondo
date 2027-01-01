@@ -81,7 +81,23 @@ GameKit [input](https://github.com/byh-playground/bloom-gamekit/tree/main/module
 
 [게임 페이지](https://byh-playground.github.io/bloom-taekwondo/)에서 설치를 지원하는 브라우저는 첫 화면에 **게임 설치** 버튼을 표시한다. iPhone에서는 Safari 공유 메뉴에서 **홈 화면에 추가**를 선택한다. 처음에는 인터넷에 연결한 채 게임을 열어 로딩을 마친다. 오프라인에서는 도장깨기, 자유 연습과 AI 겨루기를 할 수 있고 온라인 1대1은 다시 연결하면 사용할 수 있다.
 
-Node 24에서 npm ci 후 npm run build를 실행한다. 앱 아이콘과 공유 썸네일은 assets의 PNG 원본에서 GameKit으로 생성한다. 빌드에는 Chrome 또는 Playwright Chromium이 필요하다. Chrome이 없으면 npx playwright install chromium을 먼저 실행한다. 브라우저 경로를 직접 지정하려면 CHROMIUM_EXECUTABLE_PATH를 설정한다. portable.html은 파일로 직접 열 수 있다. 루트 index.html은 빌드 입력이다. Pages는 GameKit 공통 빌드와 로더를 거쳐 site에 생성된 파일만 검증 후 게시한다. npm test는 물리 회귀를 검사한다. npx playwright install chromium 후 npm run test:browser로 site의 로딩 실패, 재시도, 데스크톱 및 터치 조작을 검사한다.
+Node 24에서 npm ci 후 npm run build를 실행한다. 앱 아이콘과 공유 썸네일은 assets의 PNG 원본에서 GameKit으로 생성한다. 빌드에는 Chrome 또는 Playwright Chromium이 필요하다. Chrome이 없으면 npx playwright install chromium을 먼저 실행한다. 브라우저 경로를 직접 지정하려면 CHROMIUM_EXECUTABLE_PATH를 설정한다. portable.html은 파일로 직접 열 수 있다. 루트 index.html은 빌드 입력이다. Pages는 GameKit 공통 빌드와 로더를 거쳐 site에 생성된 파일만 검증 후 게시한다.
+
+### 변경 범위에 맞춘 검사
+
+브라우저 검사는 마지막으로 빌드한 `site/`를 사용한다. 게임을 수정했다면 먼저 `npm run build`를 실행한다.
+
+| 명령                           | 검사 범위                                                                                                                                                                                                |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm test`                     | 전체 물리와 게임 규칙, 리플레이 선택, 롤백과 재대결을 검사한다. 60초 무승부는 두 물리 월드의 틱을 직접 진행한다.                                                                                         |
+| `npm run test:browser`         | WebGL 화면 출력, PC 겨루기에서 키보드 이동, 모바일 연습에서 터치 타격을 확인한다.                                                                                                                        |
+| `npm run test:browser:changed` | 기본 검사에 [변경 파일과 관련된 시나리오](tests/verification-plan.mjs)를 추가한다. 기본 비교 대상은 origin/main의 공통 조상이다. BASE_SHA로 기준 커밋을 정할 수 있다. 커밋 전 변경과 새 파일도 포함한다. |
+| `npm run test:browser:full`    | 기본 검사와 기존 11개 브라우저 시나리오를 모두 실행한다. PC와 터치의 긴 대련 과정과 온라인 60초 무승부를 실제로 재현한다.                                                                                |
+| `npm run bench:footwork`       | 발놀림 검사에 물리 스텝 비용 측정을 추가한다.                                                                                                                                                            |
+
+PR에서는 전체 로직과 변경 범위에 맞춘 브라우저 검사를 실행한다. 예를 들어 사운드 수정은 효과 검사를, 리플레이 수정은 두 좌석의 장외·건너뛰기·재대결을 추가한다. 온라인 재대결 검사 파일 자체를 수정하면 해당 시나리오의 60초 무승부도 재현한다. 학습 코드와 물리 입력, 모델, SDK, 의존성이 달라지면 모델을 다시 생성해 비교한다. 버전 번호만 바뀌면 재학습을 생략한다.
+
+main에 병합하면 게시할 파일을 새로 빌드하고 전체 로직, 기본 브라우저 검사와 GameKit 산출물 검증을 거쳐 게시한다. 전체 검사는 GitHub Actions의 **Verify and publish dojang → Run workflow**에서도 실행할 수 있다. 수동 실행은 모델 재생성까지 포함하며 main에서 게시 옵션을 켠 경우에만 다시 게시한다.
 
 ## 발차기 영상에서 학습 후보 만들기
 

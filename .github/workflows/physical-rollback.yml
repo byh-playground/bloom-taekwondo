@@ -16,8 +16,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium firefox
       - run: node tests/rollback-ci.mjs
-      - run: node tests/duel-rollback.mjs
-      - run: node tests/duel-input.mjs
+      # npm test already runs the two Node duel suites on every PR.
       - run: node tests/authority-math.mjs
       - if: contains(github.event.pull_request.body, '[preserve-gameplay]')
         run: |
