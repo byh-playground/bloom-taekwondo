@@ -507,3 +507,4 @@ console.log('shake spam ok');
 }
 await import('./grip-depth.mjs');
 console.log('judo mockup tests passed');
+await import('./foot-entry.mjs');
