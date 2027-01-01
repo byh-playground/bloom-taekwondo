@@ -22,6 +22,7 @@
                 -webkit-user-select: none;
             }
             #view {
+                cursor: crosshair;
                 width: 100%;
                 height: 100%;
                 display: block;
@@ -151,7 +152,7 @@
                 }
                 #hud {
                     top: auto;
-                    bottom: 150px;
+                    bottom: 206px;
                     right: 12px;
                     font-size: 12px;
                 }
@@ -194,11 +195,11 @@
             <h1>BLOOM 유도</h1>
             <p>
                 <span class="desktop"
-                    >WASD 이동 · 가까이 가면 자동으로 잡는다<br />좌클릭 왼발 / 우클릭 오른발 들기 — 든 채 마우스를 휙
-                    휘두르면 허리가 돌며 발이 걸린다</span
+                    >WASD 이동 · 가까이 가면 자동으로 잡는다<br />좌클릭은 왼발 · 우클릭은 오른발<br />누른 채 발목을
+                    쓸거나 허벅지 안쪽으로 끌어 올리세요</span
                 >
                 <span class="mobile"
-                    >왼쪽 스틱 이동 · 가까이 가면 자동으로 잡는다<br />발 버튼 누른 채 휙 끌면 발이 걸린다</span
+                    >왼쪽 스틱 이동 · 가까이 가면 자동으로 잡는다<br />발 버튼을 누른 채 쓸거나 위로 끌어 올리세요</span
                 >
             </p>
         </div>
@@ -208,7 +209,6 @@
         <div class="foot" id="foot-left">왼발<small>누른 채 끌기</small></div>
         <div class="foot" id="foot-right">오른발<small>누른 채 끌기</small></div>
         <div class="bar">
-            <button id="mode">발 제어 B · 스윙 (T)</button>
             <button id="reset">초기화 (R)</button>
         </div>
         <script type="module" src="./src/judo/main.js"></script>

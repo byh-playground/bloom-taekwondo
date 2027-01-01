@@ -10,8 +10,6 @@ const idle = {
     move: new Vector3(),
     lift: { left: false, right: false },
     swing: { x: 0, y: 0 },
-    swingDelta: { x: 0, y: 0 },
-    mode: 'B',
 };
 function run(seconds, commandAt, opts) {
     const m = new JudoMatch(opts);
@@ -46,7 +44,7 @@ function run(seconds, commandAt, opts) {
     assert.equal(m.opponent.falls, 0, 'push/pull alone should not guarantee a fall');
     console.log('push-pull ok, opponent min hip', minO.toFixed(2));
 }
-// Foot lift + whip swing (mode B) hooks the leg and topples the opponent.
+// Foot lift + whip swing hooks the leg and topples the opponent.
 {
     const { m, maxLift } = run(14, (t, match) => {
         const cycle = t % 2.2;
@@ -62,19 +60,24 @@ function run(seconds, commandAt, opts) {
     assert.equal(m.player.falls, 0, 'attacker should stay up on a clean sweep');
     console.log('lift+swing throw ok');
 }
-// Mode A (position) moves the lifted foot without the waist whip.
-{
-    const { m } = run(6, (t, match) => ({
-        ...idle,
-        mode: 'A',
-        move: new Vector3(match.gripped ? 0 : 1.6, 0, 0),
-        lift: { left: true, right: false },
-        swingDelta: match.gripped ? { x: 14, y: 6 } : { x: 0, y: 0 },
-    }));
-    assert.ok(m.player.lift.left > 0.9);
-    assert.ok(m.player.hipHeight() > 0.6, 'mode A repositioning should stay balanced');
-    console.log('mode A ok');
+// Guide the right foot between the legs, then drive forward and sweep up.
+for (const speed of [0, 0.55]) {
+    const { m } = run(2, (t, match) => {
+        const held = match.gripped && t > 0.4 && t < 1.5;
+        const progress = (t - 0.75) / 0.21;
+        const arc = Math.max(0, Math.min(1, progress));
+        const target = match.player.root.clone().add(new Vector3(0.52 + 0.84 * arc, 0.12 + 0.77 * arc, 0));
+        return {
+            move: new Vector3(match.gripped ? speed : 1.6, 0, 0),
+            lift: { left: false, right: held },
+            aim: { left: null, right: held ? target : null },
+            swing: held && progress >= 0 && progress < 1 ? { x: 800, y: -160 / 0.21 } : idle.swing,
+        };
+    });
+    assert.equal(m.player.falls, 0);
+    assert.equal(m.opponent.falls, speed ? 1 : 0, 'the same arc needs the right entry distance');
 }
+console.log('aimed rising sweep ok');
 // Mouse-shake spam is not a dominant strategy.
 {
     const { m } = run(12, (t, match) => ({

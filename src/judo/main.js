@@ -141,22 +141,17 @@ for (let i = 0; i < 4; i++) {
     gripLines.push(line);
 }
 
-// ---- Input: WASD + left/right click only (R reset, T mode toggle). ----
+// ---- Input: WASD + left/right click only (R reset). ----
 // Mobile mirrors the same structure: hold a foot button to lift that foot,
 // then drag the same finger without releasing to swing; release to plant.
 // Every pointer is tracked separately so the stick, either foot button, or
 // both foot buttons can be held at once without stealing each other's drag.
 const keys = new Set();
 const buttons = { left: false, right: false };
-let mode = 'B';
 let mouseVel = { x: 0, y: 0 };
-let mouseDelta = { x: 0, y: 0 };
 
-// One drag sample into the shared swing velocity (px/s) and travel (px).
 // A slow drag only repositions the lifted foot; a fast flick whips it.
 function feedSwing(dx, dy, dt) {
-    mouseDelta.x += dx;
-    mouseDelta.y += dy;
     const clampVel = (v) => Math.max(-3500, Math.min(3500, v));
     mouseVel.x = mouseVel.x * 0.45 + clampVel(dx / dt) * 0.55;
     mouseVel.y = mouseVel.y * 0.45 + clampVel(dy / dt) * 0.55;
@@ -185,27 +180,36 @@ function feedDrag(track, e) {
 
 addEventListener('keydown', (e) => {
     keys.add(e.code);
-    if (e.code === 'KeyR') match.reset();
-    if (e.code === 'KeyT') toggleMode();
+    if (e.code === 'KeyR') reset();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 let mouseTrack = null;
+function trackMouse(e) {
+    buttons.left = Boolean(e.buttons & 1);
+    buttons.right = Boolean(e.buttons & 2);
+    if (!buttons.left && !buttons.right) {
+        mouseTrack = null;
+        mouseVel = { x: 0, y: 0 };
+    } else if (mouseTrack) {
+        feedDrag(mouseTrack, e);
+    } else {
+        mouseTrack = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+    }
+}
 canvas.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'mouse') return;
-    if (e.button === 0) buttons.left = true;
-    if (e.button === 2) buttons.right = true;
-    mouseTrack = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+    if (e.pointerType !== 'mouse' || !(e.buttons & 3)) return;
+    canvas.setPointerCapture(e.pointerId);
+    trackMouse(e);
 });
-addEventListener('pointerup', (e) => {
-    if (e.pointerType !== 'mouse') return;
-    if (e.button === 0) buttons.left = false;
-    if (e.button === 2) buttons.right = false;
-    if (!buttons.left && !buttons.right) mouseTrack = null;
-});
-addEventListener('pointermove', (e) => {
-    if (e.pointerType !== 'mouse' || !mouseTrack) return;
-    feedDrag(mouseTrack, e);
+for (const event of ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(event, (e) => {
+        if (e.pointerType === 'mouse' && mouseTrack) trackMouse(event === 'pointermove' ? e : { buttons: 0 });
+    });
+}
+addEventListener('blur', () => {
+    keys.clear();
+    if (mouseTrack) trackMouse({ buttons: 0 });
 });
 
 // Mobile: virtual stick (left thumb), foot buttons (right thumb).
@@ -301,13 +305,41 @@ for (const [id, side] of [
     el.addEventListener('pointercancel', off);
 }
 
-const modeEl = document.querySelector('#mode');
-function toggleMode() {
-    mode = mode === 'B' ? 'A' : 'B';
-    modeEl.textContent = mode === 'B' ? '발 제어 B · 스윙 (T)' : '발 제어 A · 위치 (T)';
+// Project onto the vertical plane through both fighters. At end-on angles
+// keep the plane facing the camera so a sideways drag still has finite reach.
+const ray = new THREE.Raycaster();
+const plane = new THREE.Plane();
+function footAim(side) {
+    if (!buttons[side]) return null;
+    const drag = footDrag[side];
+    const { player, opponent } = match;
+    const forward = opponent.root.clone().sub(player.root).setY(0).normalize();
+    const center = player.root.clone().addScaledVector(forward, 0.5);
+    const normal = new THREE.Vector3(-forward.z, 0, forward.x);
+    if (normal.z < 0) normal.negate();
+    if (normal.z < 0.65) normal.set(0, 0, 1);
+    plane.setFromNormalAndCoplanarPoint(normal, center);
+    let ndc;
+    if (drag) {
+        // Thumb movement starts at the hook, independent of button position.
+        ndc = center.setY(0.15).project(camera);
+        ndc.x += ((drag.x - drag.ox) * 2) / innerWidth;
+        ndc.y -= ((drag.y - drag.oy) * 2) / innerHeight;
+    } else {
+        ndc = new THREE.Vector2((2 * mouseTrack.x) / innerWidth - 1, 1 - (2 * mouseTrack.y) / innerHeight);
+    }
+    ray.setFromCamera(ndc, camera);
+    const point = ray.ray.intersectPlane(plane, new THREE.Vector3()) ?? ray.ray.at(5, new THREE.Vector3());
+    point.y = THREE.MathUtils.clamp(point.y, 0.07, 1.25);
+    return point;
 }
-modeEl.addEventListener('click', toggleMode);
-document.querySelector('#reset').addEventListener('click', () => match.reset());
+
+function reset() {
+    match.reset();
+    toastUntil = 0;
+    prevFalls = { p: 0, o: 0 };
+}
+document.querySelector('#reset').addEventListener('click', reset);
 
 const match = new JudoMatch();
 const hud = document.querySelector('#hud');
@@ -327,10 +359,9 @@ function command() {
     move.multiplyScalar(match.gripped ? TUNING.gripSpeed + 0.45 : TUNING.walkSpeed);
     return {
         move,
+        aim: { left: footAim('left'), right: footAim('right') },
         lift: { left: buttons.left, right: buttons.right },
         swing: { ...mouseVel },
-        swingDelta: { ...mouseDelta },
-        mode,
     };
 }
 
@@ -359,10 +390,7 @@ function frame(now) {
         snap = match.step(cmd);
         accumulator -= 1 / HZ;
         steps++;
-        // Mouse travel is consumed by the first tick of the frame.
-        cmd.swingDelta = { x: 0, y: 0 };
     }
-    mouseDelta = { x: 0, y: 0 };
     mouseVel.x *= 0.72;
     mouseVel.y *= 0.72;
 
