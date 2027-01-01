@@ -5,8 +5,7 @@ READY.then(() => {
     const move = new Vector3();
     self.onmessage = ({ data: { type, value } }) => {
         if (type === 'mode') lab.mode = value;
-        if (type === 'pose') lab.place(value);
-        if (type === 'attack') lab.strike(value);
+        if (type === 'blade') lab.input(value.kind, value.point);
         if (type === 'move') move.copy(value);
         if (type === 'reset' || type === 'spar') {
             const mode = lab.mode;
