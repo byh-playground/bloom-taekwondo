@@ -143,10 +143,45 @@ for (let i = 0; i < 4; i++) {
 
 // Keep turning independent of stepping and foot aim.
 const keys = new Set();
-const buttons = { left: false, right: false };
-function feedDrag(track, e) {
-    track.x = e.clientX;
-    track.y = e.clientY;
+const sides = ['left', 'right'];
+const aim = { left: null, right: null };
+let pendingKick = null;
+const ray = new THREE.Raycaster();
+const tatami = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const markers = {};
+for (const side of sides) {
+    const marker = new THREE.Mesh(
+        new THREE.RingGeometry(0.095, 0.118, 48),
+        new THREE.MeshBasicMaterial({
+            color: 0xffdf74,
+            depthTest: false,
+            depthWrite: false,
+            transparent: true,
+            opacity: 0.9,
+        }),
+    );
+    marker.rotation.x = -Math.PI / 2;
+    marker.renderOrder = 2;
+    marker.visible = false;
+    scene.add(marker);
+    markers[side] = marker;
+}
+
+// Cache the mat point on input, so the tracking camera never drags a planted foot.
+function reachable(point) {
+    const root = match.player.root;
+    return point.clone().sub(root).setY(0).clampLength(0, TUNING.stepReach).add(root);
+}
+function groundPoint(e) {
+    const ndc = new THREE.Vector2((2 * e.clientX) / innerWidth - 1, 1 - (2 * e.clientY) / innerHeight);
+    ray.setFromCamera(ndc, camera);
+    // Rays above the horizon still indicate a step toward the far edge.
+    const point = ray.ray.intersectPlane(tatami, new THREE.Vector3()) ?? ray.ray.at(30, new THREE.Vector3());
+    return reachable(point);
+}
+function releaseFoot(side, kick) {
+    if (kick && aim[side]) pendingKick ??= side;
+    aim[side] = null;
 }
 
 addEventListener('keydown', (e) => {
@@ -156,31 +191,45 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-let mouseTrack = null;
+let mouseButtons = 0;
 function trackMouse(e) {
-    buttons.left = Boolean(e.buttons & 1);
-    buttons.right = Boolean(e.buttons & 2);
-    if (!buttons.left && !buttons.right) {
-        mouseTrack = null;
-    } else if (mouseTrack) {
-        feedDrag(mouseTrack, e);
-    } else {
-        mouseTrack = { x: e.clientX, y: e.clientY };
+    const pressed = e.buttons & 3;
+    const point = pressed ? groundPoint(e) : null;
+    for (const [i, side] of sides.entries()) {
+        const bit = 1 << i;
+        if (pressed & bit) aim[side] = point;
+        else if (mouseButtons & bit) {
+            const inside = e.clientX >= 0 && e.clientX < innerWidth && e.clientY >= 0 && e.clientY < innerHeight;
+            releaseFoot(side, inside);
+        }
     }
+    mouseButtons = pressed;
 }
 canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'mouse' || !(e.buttons & 3)) return;
     canvas.setPointerCapture(e.pointerId);
     trackMouse(e);
 });
-for (const event of ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) {
+// Additional mouse buttons change e.buttons on pointermove, without another down.
+for (const event of ['pointermove', 'pointerup']) {
     canvas.addEventListener(event, (e) => {
-        if (e.pointerType === 'mouse' && mouseTrack) trackMouse(event === 'pointermove' ? e : { buttons: 0 });
+        if (e.pointerType === 'mouse' && mouseButtons) trackMouse(e);
+    });
+}
+function cancelMouse() {
+    if (mouseButtons & 1) releaseFoot('left', false);
+    if (mouseButtons & 2) releaseFoot('right', false);
+    mouseButtons = 0;
+}
+for (const event of ['pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(event, (e) => {
+        if (e.pointerType === 'mouse') cancelMouse();
     });
 }
 addEventListener('blur', () => {
     keys.clear();
-    if (mouseTrack) trackMouse({ buttons: 0 });
+    cancelMouse();
+    pendingKick = null;
 });
 
 // The turn pad also steers when dragged, leaving the other thumb free to aim.
@@ -235,91 +284,49 @@ for (const pad of [stickEl, turnEl]) {
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(event, release);
 }
 
-// Foot buttons: press lifts the foot, dragging the held finger swings it,
-// release plants it back into automatic gait/balance. Pointer capture keeps
-// the drag alive after the finger leaves the button; the button itself
-// follows the finger (clamped) so the held state stays visible mid-drag.
+// A thumb moves the marker along the mat from the foot's current position.
 const footDrag = { left: null, right: null };
-for (const [id, side] of [
-    ['#foot-left', 'left'],
-    ['#foot-right', 'right'],
-]) {
-    const el = document.querySelector(id);
+for (const side of sides) {
+    const el = document.querySelector('#foot-' + side);
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
         if (footDrag[side]) return;
         e.preventDefault();
-        try {
-            el.setPointerCapture(e.pointerId);
-        } catch {
-            // Synthetic pointers have nothing to capture; tracking still works.
-        }
-        footDrag[side] = {
-            id: e.pointerId,
-            x: e.clientX,
-            y: e.clientY,
-            ox: e.clientX,
-            oy: e.clientY,
-        };
-        buttons[side] = true;
+        el.setPointerCapture(e.pointerId);
+        const start = new THREE.Vector3().copy(match.player.footPosition(side)).setY(0);
+        footDrag[side] = { id: e.pointerId, x: e.clientX, y: e.clientY, start };
+        aim[side] = reachable(start);
         el.classList.add('on');
     });
     el.addEventListener('pointermove', (e) => {
         const drag = footDrag[side];
         if (!drag || e.pointerId !== drag.id) return;
-        feedDrag(drag, e);
-        let dx = e.clientX - drag.ox;
-        let dy = e.clientY - drag.oy;
-        const len = Math.hypot(dx, dy);
-        if (len > 38) {
-            dx = (dx / len) * 38;
-            dy = (dy / len) * 38;
-        }
-        el.style.transform = `translate(${dx}px, ${dy}px)`;
+        const delta = new THREE.Vector3(e.clientX - drag.x, 0, e.clientY - drag.y);
+        const direction = camera.getWorldDirection(new THREE.Vector3());
+        const offset = delta.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-direction.x, -direction.z));
+        aim[side] = reachable(drag.start.clone().addScaledVector(offset, TUNING.stepReach / 68));
+        delta.clampLength(0, 38);
+        el.style.transform = 'translate(' + delta.x + 'px,' + delta.z + 'px)';
     });
     const off = (e) => {
         if (!footDrag[side] || (e.type !== 'blur' && e.pointerId !== footDrag[side].id)) return;
         footDrag[side] = null;
-        buttons[side] = false;
+        releaseFoot(side, e.type === 'pointerup');
         el.classList.remove('on');
         el.style.transform = '';
     };
-    el.addEventListener('pointerup', off);
-    el.addEventListener('pointercancel', off);
-    el.addEventListener('lostpointercapture', off);
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(event, off);
     addEventListener('blur', off);
 }
 
-// Project onto the vertical plane through both fighters. At end-on angles
-// keep the plane facing the camera so a sideways drag still has finite reach.
-const ray = new THREE.Raycaster();
-const plane = new THREE.Plane();
-function footAim(side) {
-    if (!buttons[side]) return null;
-    const drag = footDrag[side];
-    const { player, opponent } = match;
-    const forward = opponent.root.clone().sub(player.root).setY(0).normalize();
-    const center = player.root.clone().addScaledVector(forward, 0.5);
-    const normal = new THREE.Vector3(-forward.z, 0, forward.x);
-    if (normal.z < 0) normal.negate();
-    if (normal.z < 0.65) normal.set(0, 0, 1);
-    plane.setFromNormalAndCoplanarPoint(normal, center);
-    let ndc;
-    if (drag) {
-        // Thumb movement starts at the hook, independent of button position.
-        ndc = center.setY(0.15).project(camera);
-        ndc.x += ((drag.x - drag.ox) * 2) / innerWidth;
-        ndc.y -= ((drag.y - drag.oy) * 2) / innerHeight;
-    } else {
-        ndc = new THREE.Vector2((2 * mouseTrack.x) / innerWidth - 1, 1 - (2 * mouseTrack.y) / innerHeight);
-    }
-    ray.setFromCamera(ndc, camera);
-    const point = ray.ray.intersectPlane(plane, new THREE.Vector3()) ?? ray.ray.at(5, new THREE.Vector3());
-    point.y = THREE.MathUtils.clamp(point.y, 0.07, 1.25);
-    return point;
-}
-
 function reset() {
+    cancelMouse();
+    pendingKick = null;
+    for (const side of sides) {
+        const drag = footDrag[side];
+        if (drag) document.querySelector('#foot-' + side).releasePointerCapture(drag.id);
+        releaseFoot(side, false);
+    }
     match.reset();
     toastUntil = 0;
     prevFalls = { p: 0, o: 0 };
@@ -345,8 +352,8 @@ function command() {
     return {
         move,
         turn: keys.has('Space') || turnId !== null,
-        aim: { left: footAim('left'), right: footAim('right') },
-        lift: { left: buttons.left, right: buttons.right },
+        aim: { ...aim },
+        kick: pendingKick,
     };
 }
 
@@ -373,10 +380,17 @@ function frame(now) {
     let steps = 0;
     while (accumulator >= 1 / HZ && steps < 16) {
         snap = match.step(cmd);
+        // Consume the release once, even when a frame contains several substeps.
+        pendingKick = cmd.kick = null;
         accumulator -= 1 / HZ;
         steps++;
     }
 
+    for (const side of sides) {
+        const marker = markers[side];
+        marker.visible = Boolean(aim[side]);
+        if (marker.visible) marker.position.copy(reachable(aim[side])).setY(0.025);
+    }
     playerView.update(snap.player.parts);
     opponentView.update(snap.opponent.parts);
 
@@ -419,4 +433,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Headless verification hook: lets tests drive the real match and read state.
-globalThis.__judo = { match, command, buttons, keys, stick, footDrag };
+globalThis.__judo = { match, command, keys, stick, footDrag };
