@@ -1,3 +1,4 @@
+import { Fracture } from './fracture.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 as V, Quaternion } from 'three';
 import { JudoAthlete, HZ, READY, TUNING } from '../judo/sim.js';
@@ -43,7 +44,7 @@ class Blade {
             .setRestitution(0.48)
             .setFriction(0.28);
         this.collider = world.createCollider(shape, this.body);
-        world.createImpulseJoint(
+        this.grip = world.createImpulseJoint(
             RAPIER.JointData.spherical(new V(), new V()),
             owner.bodies[sign === 1 ? 11 : 14],
             this.body,
@@ -213,7 +214,7 @@ export class SwordLab {
             RAPIER.ColliderDesc.cuboid(8, 0.05, 8)
                 .setTranslation(0, -0.05, 0)
                 .setFriction(0.2)
-                .setCollisionGroups(0x20005),
+                .setCollisionGroups(0x20015),
         );
         this.actors = [-1, 1].map(
             (sign) =>
@@ -230,10 +231,10 @@ export class SwordLab {
         if (sparring) this.blades.push(new Blade(world, this.actors[1], this.actors[0], -1));
     }
     place(p) {
-        this.blades[0].place(p);
+        if (!this.cut) this.blades[0].place(p);
     }
     strike(p) {
-        this.blades[0].strike(p);
+        if (!this.cut) this.blades[0].strike(p);
     }
     opponent() {
         const rival = this.blades[1];
@@ -306,11 +307,21 @@ export class SwordLab {
                 if (part >= 0) {
                     a.hit = true;
                     const pos = ray.pointAt(hit.timeOfImpact);
-                    body.applyImpulseAtPoint(
-                        a.center.clone().addScaledVector(a.axis, -0.8).normalize().multiplyScalar(9),
-                        pos,
-                        true,
-                    );
+                    this.cut = new Fracture(this.world, blade, part, pos, 1 - i, blade.foe.snapshot().parts);
+                    this.warning = null;
+                    this.pause = Math.round(0.09 * HZ);
+                    const dropped = this.blades[1 - i];
+                    if (dropped) {
+                        this.world.removeImpulseJoint(dropped.grip, true);
+                        dropped.collider.setCollisionGroups(0x100002);
+                        dropped.body.setGravityScale(1, true);
+                        const release = new V().copy(dropped.body.linvel()).clampLength(0, 3);
+                        release.addScaledVector(this.cut.drive, Math.min(1.4, this.cut.speed * 0.085));
+                        dropped.body.setLinvel(release, true);
+                        dropped.body.setAngvel(new V().copy(dropped.body.angvel()).clampLength(0, 8), true);
+                        dropped.attack = null;
+                    }
+                    for (const bone of blade.foe.bodies) bone.setEnabled(false);
                     this.score[i]++;
                     const area = part === 2 ? '머리' : part < 2 ? '몸통' : part < 9 ? '다리' : '팔';
                     this.result = { id: ++this.serial, pos, label: area + (i ? ' 피격' : ' 적중') };
@@ -325,6 +336,21 @@ export class SwordLab {
     step(move = new V()) {
         if (this.pause > 0) {
             this.pause--;
+            return;
+        }
+        if (this.cut) {
+            const cut = this.cut;
+            cut.age++;
+            const index = 1 - cut.victim,
+                attacker = this.actors[index],
+                blade = this.blades[index];
+            blade.drive();
+            blade.motor();
+            if (blade.attack?.age >= duration) blade.attack = null;
+            const cmd = attacker.motionCommand({ move: new V() });
+            const state = attacker.prepare({ ...cmd, face: blade.foe.root });
+            this.world.step();
+            attacker.finish(state);
             return;
         }
         const ai = this.opponent();
@@ -352,11 +378,14 @@ export class SwordLab {
         this.actors.forEach((p, i) => p.finish(states[i]));
 
         this.clash();
-        this.blades.forEach((blade, i) => this.contact(blade, i));
+        this.blades.forEach((blade, i) => {
+            if (!this.cut) this.contact(blade, i);
+        });
     }
     snapshot() {
         return {
-            players: this.actors.map((p) => p.snapshot().parts),
+            players: this.actors.map((p, i) => (this.cut?.victim === i ? this.cut.parts : p.snapshot().parts)),
+            cut: this.cut?.snapshot(),
             ...this.blades[0].snapshot(),
             opponent: this.blades[1]?.snapshot(),
             mode: this.mode,
