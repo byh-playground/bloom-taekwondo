@@ -388,7 +388,10 @@ export class PhysicalAthlete {
         }
         this.#turn += clamp((turning ? 1 : 0) - this.#turn, -DT * 2.5, DT * 2.5);
         const turn = this.#turn ** 2 * (3 - 2 * this.#turn);
-        const heading = this.#yaw + this.#turnSide * turn * Math.PI;
+        // A two-foot shoulder entry folds at the hips. Step both feet
+        // under the moving chest and keep the sleeve close while turning.
+        const bend = command.bend ?? 0;
+        const heading = (command.pivotYaw ?? this.#yaw) + this.#turnSide * turn * Math.PI;
 
         // Blend from walking to a directly aimed foot; both use the same motors.
         for (const side of ['left', 'right']) {
@@ -447,7 +450,7 @@ export class PhysicalAthlete {
         this.#pull.lerp(reach, 16 * DT);
         const drag = this.#pull.clone().applyQuaternion(local);
         shift.addScaledVector(drag, 0.22);
-        channels[3] -= shift.x + turn * 0.46 + sweep * 0.83;
+        channels[3] -= shift.x + turn * 0.46 + bend * 0.7 + sweep * 0.83;
         channels[4] += swing * this.#turnSide * (0.82 - 0.6 * sweep) - drag.z * 0.3;
         const steps = [1, -1].map((sign) =>
             STRIDE([
@@ -476,7 +479,7 @@ export class PhysicalAthlete {
             const side = sign === 1 ? 'right' : 'left';
             const [sx, sz, liftStep] = steps[index];
             const stance = new Vector3(
-                0.135 * sign + sx + capture.x,
+                0.135 * sign + sx + capture.x + bend * 0.34,
                 0.065 + Math.max(0, liftStep) + drop,
                 0.158 * sign + sz + capture.z,
             );
@@ -536,6 +539,7 @@ export class PhysicalAthlete {
             p.center.y -= 0.016 + drop + this.#recovery.lowering + lifted * 0.03;
             p.rotation.premultiply(rot);
         }
+        shift.x += bend * 0.03;
         const lean = shift.applyQuaternion(rot);
         parts[1].center.addScaledVector(lean, 0.5);
         parts[2].center.add(lean);
@@ -551,7 +555,7 @@ export class PhysicalAthlete {
             const sleeve = side === 'left';
             const target = this.holds[side]
                 ? new Vector3(
-                      0.32 + 0.35 * carry,
+                      0.32 + 0.35 * carry - bend * 0.19,
                       pivot ? 1.22 + gather * 0.7 - sweep * (sleeve ? 0.65 : 0.4) : 1.22,
                       (sleeve ? -0.24 : 0.24) + carry * this.#turnSide * 0.36,
                   )
@@ -566,6 +570,8 @@ export class PhysicalAthlete {
                 const deep = sleeve ? new Vector3(0.23, 1.28, -0.32) : new Vector3(0.51, 1.49, 0.21);
                 target.lerp(deep.applyQuaternion(rot).add(origin), depth);
             }
+            if (bend && this.holds[side]) target.y -= 0.32 * bend;
+            if (bend && this.holds[side] && this.gripTargets[side]) target.lerp(this.gripTargets[side], bend);
             if (this.holds[side]) target.addScaledVector(this.#pull, 0.42);
             const w = this.holds[side] ? 1 : this.reachWeight;
             parts[base + 2].center.lerp(target, w);

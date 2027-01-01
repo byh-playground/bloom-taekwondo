@@ -308,6 +308,10 @@ function frame(now) {
                     : snap.gripWeight > 0.25
                       ? ' · 손을 뻗는 중'
                       : ' · 다가가면 자동 잡기');
+    if (lesson.stage === null && match.shoulderReady)
+        hud.textContent = lesson.mobile.matches
+            ? '메치기 · 도복을 화살표 쪽으로 끌어요'
+            : '메치기 · 왼쪽 버튼으로 도복을 화살표 쪽으로 끌어요';
     renderer.render(scene, camera);
     gestures.draw(lesson.stage);
     lesson.draw(gestures, snap);

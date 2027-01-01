@@ -136,6 +136,50 @@ async function exercise(width, height, mobile) {
     assert.equal(await stage(), null);
     return view;
 }
+async function shoulderThrow() {
+    await page.reload();
+    await page.waitForFunction(() => globalThis.__judo, null, { polling: 50 });
+    await page.evaluate(() => window.frameStep(0.00012));
+    const advance = (ticks) =>
+        page.evaluate((ticks) => {
+            for (let i = 0; i < ticks; i += 4) window.frameStep(4);
+        }, ticks);
+    await page.keyboard.down('d');
+    await advance(100);
+    await page.keyboard.up('d');
+    const start = await page.evaluate(() => globalThis.__judo.match.player.root.x);
+    await page.keyboard.down('Space');
+    await advance(64);
+    const p = await page.evaluate(() => globalThis.__judo.gestures.point('chest'));
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.move(p.x - 110, p.y);
+    const over = await page.evaluate(() => {
+        let height = 0,
+            crossed = false;
+        for (let i = 0; i < 17; i++) {
+            window.frameStep(4);
+            const { match: m, command } = globalThis.__judo;
+            if (m.hooked || command().kick || command().hook) throw Error('unexpected leg action');
+            const b = m.opponent;
+            height = Math.max(height, Math.min(b.footPosition('left').y, b.footPosition('right').y));
+            if (b.hipHeight() > m.player.hipHeight() + 0.14 && b.root.distanceTo(m.player.root) < 0.46) crossed = true;
+        }
+        return { height, crossed };
+    });
+    await page.mouse.up();
+    await advance(4);
+    await page.keyboard.up('Space');
+    await advance(92);
+    const finish = await page.evaluate(() => {
+        const m = globalThis.__judo.match;
+        return [m.player.falls, m.opponent.falls, m.opponent.root.x, m.player.root.x];
+    });
+    console.log('Shoulder entry', start, over, finish);
+    assert.ok(over.crossed && over.height > 0.35);
+    assert.deepEqual(finish.slice(0, 2), [0, 1]);
+    assert.ok(finish[2] < Math.min(start, finish[3]) - 0.3);
+}
 async function freeThrow() {
     // A fixed clock only. Both competitors, grip and score use the real match.
     await page.locator('#reset').click({ force: true });
@@ -195,6 +239,7 @@ async function freeThrow() {
 try {
     await exercise(1280, 800, false);
     await freeThrow();
+    await shoulderThrow();
     await exercise(844, 390, true);
     await exercise(390, 844, true);
     assert.deepEqual(errors, []);

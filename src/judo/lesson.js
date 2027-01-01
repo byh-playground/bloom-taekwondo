@@ -90,8 +90,8 @@ export class Lesson {
         }
         if (this.stage === 4) {
             return (
-                (mobile ? '‘등 돌리기’를 누르고' : '스페이스바로 등을 돌리고') +
-                ' 발목을 위로 끌면 들어 올릴 수도 있어요.'
+                (mobile ? '‘등 돌리기’를 누른 채' : 'Space를 누른 채') +
+                ' 파란 도복을 내 쪽으로 끌면 어깨 너머로 메쳐요.'
             );
         }
         if (this.stage === 3) {

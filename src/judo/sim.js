@@ -157,6 +157,27 @@ export class JudoMatch {
     #ai = new JudoOpponent();
     #opponentMode;
     #links = [];
+    #pivot = null;
+    #entry = null;
+    get shoulderReady() {
+        const a = this.#player,
+            b = this.#opponent;
+        return (
+            !!this.#pivot &&
+            !this.#pivot.dir &&
+            a.turnProgress >= 0.9 &&
+            !!(a.holds.left || a.holds.right) &&
+            a.root.distanceTo(b.root) < 0.72 &&
+            this.#time - this.#pivot.support < 0.16 &&
+            a.bodies[1].translation().y - a.hipHeight() < 0.227 &&
+            a.upright() &&
+            !b.recovering &&
+            !b.onMat
+        );
+    }
+    get throwDirection() {
+        return this.#entry?.clone();
+    }
     #hook = null;
     #broken = null;
     get hooked() {
@@ -227,6 +248,7 @@ export class JudoMatch {
     reset() {
         // Rebuild bodies in place: simplest reliable quick reset.
         const fresh = new JudoMatch({ opponentMode: this.#opponentMode });
+        this.#entry = this.#pivot = null;
         this.#world.free();
         this.#hook = this.#broken = null;
         this.#world = fresh.#world;
@@ -317,7 +339,14 @@ export class JudoMatch {
             // anchor. Only the Rapier joint transmits it to the cloth.
             const tension = link.joint ? TUNING.gripStiffness * (gap - link.rest) + TUNING.gripDamping * separating : 0;
             if (link.joint) {
-                if (tension > TUNING.gripStrength || from.onMat || to.onMat || from.recovering || to.recovering) {
+                if (
+                    (this.#pivot?.dir && (from === b || this.#time - this.#pivot.launch > 0.11)) ||
+                    tension > TUNING.gripStrength * (this.#pivot && from === a ? 1.2 : 1) ||
+                    from.onMat ||
+                    to.onMat ||
+                    from.recovering ||
+                    to.recovering
+                ) {
                     this.#world.removeImpulseJoint(link.joint, true);
                     link.joint = null;
                     link.retract = true;
@@ -331,6 +360,7 @@ export class JudoMatch {
                 from.gripTargets[hand] = home;
                 if (home.distanceTo(palm.translation()) < 0.18 || !standing) link.retract = false;
             } else if (
+                !this.#pivot?.dir &&
                 canCatch &&
                 gap < TUNING.gripReach &&
                 separating <= 0 &&
@@ -398,6 +428,48 @@ export class JudoMatch {
         }
     }
 
+    #shoulder(cmd) {
+        const p = this.#pivot,
+            a = this.#player,
+            b = this.#opponent;
+        if (!p || p.done) return;
+        if (!p.dir) {
+            if (!this.shoulderReady || !cmd.pull || cmd.pull.dot(this.#entry) < 0.23 || cmd.pull.length() < 0.5) return;
+            p.yaw = a.yaw;
+            p.dir = cmd.pull.clone().normalize();
+            p.launch = this.#time;
+        }
+        // Draw the jacket over the back, extend the knees, then follow through.
+        // Limit the assist to the close exchange. Both bodies receive the reaction.
+        const age = this.#time - p.launch;
+        if (age > 0.32 || a.root.distanceTo(b.root) > 1.18 || a.onMat || b.onMat || b.recovering) {
+            p.done = true;
+            return;
+        }
+        const hip = b.bodies[0],
+            chest = b.bodies[1];
+        const v = new Vector3().copy(hip.linvel()).lerp(chest.linvel(), 0.5);
+        const dir = p.dir;
+        const progress = b.root.clone().sub(a.root).dot(dir);
+        const side = b.root.clone().sub(a.root).addScaledVector(dir, -progress);
+        const target = dir
+            .clone()
+            .multiplyScalar(age < 0.12 ? 2.1 : 3.1)
+            .addScaledVector(side, -6);
+        target.y = age < 0.14 ? 3.2 : age < 0.22 ? 0.65 : -2.6;
+        const impulse = target.sub(v).multiplyScalar(430).clampLength(0, 1850).multiplyScalar(DT);
+        const rotation = dir
+            .clone()
+            .multiplyScalar(DT * clamp((chest.translation().y - hip.translation().y + 0.1) * 1800, 0, 520));
+        hip.applyImpulse(impulse.clone().multiplyScalar(0.55).sub(rotation), true);
+        chest.applyImpulseAtPoint(
+            impulse.clone().multiplyScalar(0.45).add(rotation),
+            new Vector3().copy(chest.translation()).add(new Vector3(0, 0.2, 0)),
+            true,
+        );
+        a.bodies[0].applyImpulse(impulse.negate(), true);
+        if (age > 0.09 && !b.grounded()) b.loseSupport();
+    }
     #reap(cmd) {
         const a = this.#player,
             b = this.#opponent,
@@ -484,8 +556,28 @@ export class JudoMatch {
             : this.#opponentMode === 'ai'
               ? this.#ai.command(this.#opponent, this.#player, this.gripped)
               : this.#opponent.motionCommand({ move: new Vector3() });
+        if (
+            !controls.turn ||
+            this.#player.recovering ||
+            playerCommand.hook ||
+            controls.aim.left ||
+            controls.aim.right ||
+            this.#player.kicking
+        ) {
+            this.#entry = null;
+            this.#pivot = null;
+        } else if (this.#player.turnProgress < 0.55) {
+            this.#entry ??= this.#player.root.clone().sub(this.#opponent.root).normalize();
+        } else if (!this.#entry) this.#pivot = null;
+        else {
+            this.#pivot ??= { start: this.#time, support: -Infinity };
+            if (this.#player.grounded()) this.#pivot.support = this.#time;
+            controls.bend = clamp((this.#time - this.#pivot.start) / 0.15, 0, 1);
+            if (this.#pivot.dir) controls.pivotYaw = this.#pivot.yaw;
+        }
         const a = this.#player.prepare({ ...controls, face: this.#opponent.root });
         const b = this.#opponent.prepare({ ...other, face: this.#player.root });
+        this.#shoulder(playerCommand);
         this.#reap(playerCommand);
         const incoming = athletes.map((a) => -a.bodies[1].linvel().y);
         this.#world.step();
