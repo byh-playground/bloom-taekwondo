@@ -78,12 +78,11 @@ for (const axis of ['x', 'z'])
     assert.ok(facing() > 0.8, 'return to face the opponent');
     assert.equal(m.player.falls + m.opponent.falls, 0);
 }
-// A floor target moves the sole in X/Z, even if a caller supplies a
-// spurious height. On release, a single kick finishes without a pointer.
+// Low targets stay planted and a press launches one kick.
 for (const side of ['left', 'right']) {
     const m = new JudoMatch({ opponentMode: 'still' });
     const p = m.player;
-    const point = p.root.clone().add(new Vector3(0.27, 0.9, side === 'left' ? -0.15 : 0.15));
+    const point = p.root.clone().add(new Vector3(0.27, 0, side === 'left' ? -0.15 : 0.15));
     for (let i = 0; i < 45; i++) m.step({ ...idle, aim: { [side]: point } });
     const foot = new Vector3().copy(p.footPosition(side));
     assert.ok(foot.y < 0.12 && p.lift[side] === 0);
@@ -99,6 +98,28 @@ for (const side of ['left', 'right']) {
 }
 console.log('ground aim, one-shot kick and landing ok');
 
+// Raising the target extends the leg before any kick. Kicking must
+// start at the actual elevated foot, not pull it down to the mat first.
+for (const side of ['left', 'right']) {
+    const m = new JudoMatch({ opponentMode: 'still' });
+    const p = m.player;
+    const point = p.root.clone().add(new Vector3(0.81, 0.65, side === 'left' ? -0.14 : 0.14));
+    for (let i = 0; i < 42; i++) m.step({ ...idle, aim: { [side]: point } });
+    const foot = p.footPosition(side);
+    assert.ok(foot.y > 0.5 && foot.x - p.root.x > 0.62, 'manual placement reaches beyond a grounded step');
+    assert.equal(p.lift[side], 0);
+    let highest = 0;
+    for (let i = 0; i < 35; i++) {
+        m.step({ ...idle, kick: i === 0 ? side : null });
+        const y = p.footPosition(side).y;
+        if (i < 8) assert.ok(y >= foot.y - 0.05, 'no dip before the upswing');
+        highest = Math.max(highest, y);
+    }
+    assert.ok(highest > foot.y + 0.28);
+    for (let i = 0; i < 70; i++) m.step(idle);
+    assert.ok(p.footPosition(side).y < 0.18);
+}
+console.log('raised placement and immediate upswing ok');
 // Reap the same ankle from the inside and outside without turning.
 // Compare continued pressure, a miss, a held placement, and a low kick.
 for (const offset of [-0.14, 0.17]) {

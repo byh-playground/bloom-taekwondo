@@ -27,7 +27,9 @@ export const TUNING = Object.freeze({
     walkSpeed: 1.85,
     gripSpeed: 1.85,
     liftRate: 5.2, // foot lift ease per second
-    stepReach: 0.48, // horizontal reach from the pelvis on the mat
+    stepReach: 0.48,
+    raisedReach: 0.96,
+    aimHeight: 1.1,
     reapStep: 0.19, // return the reaping foot to the gait
     kickRise: 0.23,
     kickDuration: 0.55,
@@ -39,6 +41,13 @@ export const TUNING = Object.freeze({
     traction: 11,
     stepCapture: 0.09, // balance stepping toward the fall direction
 });
+
+// Give the leg more horizontal room as the ankle comes up. The rig's
+// two-bone solver still limits the actual reach from the moving hip.
+export function footReach(y) {
+    const height = clamp((y - 0.065) / 0.58, 0, 1);
+    return TUNING.stepReach + (TUNING.raisedReach - TUNING.stepReach) * height * (2 - height);
+}
 
 // Same motor family as the taekwondo ACTIVE_RIG, with stronger arms/hands
 // for holding a grip and stronger legs so a lifted foot can hook and sweep.
@@ -243,8 +252,7 @@ export class JudoAthlete {
         return REACTION([x, y, d, 0]);
     }
 
-    // The mat only specifies X/Z. Capture the real foot at takeoff so a
-    // missed step cannot turn into a distant strike or steer in midair.
+    // Launch from the physical foot even if contact blocked the aimed position.
     groundCommand({ move, turn, aim, kick }) {
         const targets = {};
         const lift = { left: false, right: false };
@@ -270,14 +278,14 @@ export class JudoAthlete {
                 .clone()
                 .sub(this.#root)
                 .setY(0)
-                .clampLength(0, TUNING.stepReach)
+                .clampLength(0, footReach(point.y))
                 .add(this.#root)
-                .setY(0.065);
+                .setY(clamp(point.y, 0.065, TUNING.aimHeight));
         }
         if (!this.#kick && (kick === 'left' || kick === 'right')) {
             const foot = this.#bodies[LEG[kick] + 2];
             const origin = new Vector3().copy(foot.translation());
-            this.#kick = { side: kick, origin, elapsed: 0 };
+            this.#kick = { side: kick, origin, elapsed: 0, raised: this.#control[kick] > 0 && origin.y > 0.18 };
             if (this.gripped) {
                 const forward = new Vector3(1, 0, 0).applyQuaternion(this.#bodies[0].rotation()).setY(0).normalize();
                 const plant = this.#bodies[LEG[kick === 'left' ? 'right' : 'left'] + 2];
@@ -307,7 +315,11 @@ export class JudoAthlete {
                     ? elapsed / TUNING.kickRise
                     : (TUNING.kickDuration - elapsed) / (TUNING.kickDuration - TUNING.kickRise);
             const height = Math.sin((phase * Math.PI) / 2);
-            targets[side] = origin.clone().setY(0.065 + height * 0.98);
+            // A raised foot starts its upswing here, without first dropping
+            // back to the mat. Keep the ground launch unchanged.
+            const start = this.#kick.raised && elapsed < TUNING.kickRise ? origin.y : 0.065;
+            const peak = this.#kick.raised ? Math.max(1.045, Math.min(1.53, origin.y + 0.65)) : 1.045;
+            targets[side] = origin.clone().setY(start + height * (peak - start));
             if (this.#kick.reap) {
                 // Curl around the ankle instead of lifting straight through it.
                 const arc = clamp(elapsed / 0.18, 0, 1);
@@ -675,7 +687,7 @@ export class JudoAthlete {
         const last = this.#step;
         this.#step = null;
         const side = command.aim.left ? 'left' : command.aim.right ? 'right' : null;
-        if (side && command.mat?.[side] && !this.#kick && !command.lift[side]) {
+        if (side && command.mat?.[side]?.y <= 0.16 && !this.#kick && !command.lift[side]) {
             const point = command.mat[side];
             const delta = last?.side === side ? point.clone().sub(last.point).setY(0) : new Vector3();
             // Pointer events are less frequent than the physics clock.
