@@ -50,13 +50,6 @@
                 padding-left: 14px;
                 margin-left: 12px;
             }
-            nav {
-                background: #14232df0;
-                display: flex;
-                border: 1px solid #ffffff30;
-                border-radius: 12px;
-                padding: 4px;
-            }
             button {
                 pointer-events: auto;
                 cursor: pointer;
@@ -67,10 +60,6 @@
                 padding: 11px 16px;
                 font: inherit;
                 font-weight: bold;
-            }
-            nav button {
-                background: none;
-                border: none;
             }
             button[aria-pressed='true'] {
                 color: #102830;
@@ -194,9 +183,6 @@
                 strong {
                     display: none;
                 }
-                nav {
-                    margin: auto;
-                }
                 #tools {
                     margin: auto;
                 }
@@ -276,10 +262,9 @@
             }
             @media (max-height: 540px) and (min-width: 560px) {
                 header {
-                    justify-content: space-between;
+                    justify-content: flex-end;
                     padding: 8px 3vw;
                 }
-                nav,
                 #tools {
                     margin: 0;
                 }
@@ -293,10 +278,6 @@
         <canvas id="view"></canvas>
         <header>
             <strong>BLOOM<span>검술 연습장</span></strong>
-            <nav>
-                <button id="tip" aria-pressed="true">1 검끝</button
-                ><button id="center" aria-pressed="false">2 검날 중심</button>
-            </nav>
             <div id="tools">
                 <button id="spar" aria-pressed="true">대련</button
                 ><button id="reset" aria-label="다시 배치" title="다시 배치 (R)">↺</button>
@@ -307,7 +288,7 @@
         <div id="attacks"><button id="light">베기</button><button id="heavy">강베기</button></div>
         <div id="status" role="status">선수 불러오는 중…</div>
         <footer>
-            <span><b>마우스 이동</b>검 자세</span
+            <span><b>마우스 이동</b>검날 중심</span
             ><span>안쪽 막기　<b>바깥 베기</b>　<b style="color: #ffab77">주황</b>상대 공격</span
             ><span><b>좌클릭</b>베기　<b>우클릭</b>강베기</span><span><b>WASD</b>이동</span>
         </footer>

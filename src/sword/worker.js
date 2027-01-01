@@ -4,16 +4,13 @@ READY.then(() => {
     let lab = new SwordLab();
     const move = new Vector3();
     self.onmessage = ({ data: { type, value } }) => {
-        if (type === 'mode') lab.mode = value;
         if (type === 'blade') lab.input(value.kind, value.point);
         if (type === 'move') move.copy(value);
         if (type === 'reset' || type === 'spar') {
-            const mode = lab.mode;
             const sparring = type === 'spar' ? value : lab.blades.length === 2;
             lab.world.free();
             sent = new WeakSet();
             lab = new SwordLab({ sparring });
-            lab.mode = mode;
             move.setScalar(0);
         }
     };
@@ -28,7 +25,6 @@ READY.then(() => {
         while (credit >= 1) {
             if (lab.cut?.finished) {
                 const next = new SwordLab({ sparring: lab.blades.length === 2 });
-                next.mode = lab.mode;
                 next.score = lab.score;
                 next.serial = lab.serial;
                 next.clock = (Math.floor(lab.clock / (HZ * 2)) + 1) * HZ * 2;

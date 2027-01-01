@@ -6,7 +6,8 @@ import { Vector3 as V, Quaternion } from 'three';
 import { JudoAthlete, HZ, READY, TUNING } from '../judo/sim.js';
 export { HZ, READY };
 export const LENGTH = 1.06,
-    GUARD = 0.1;
+    GUARD = 0.1,
+    BLADE_CENTER = (GUARD + LENGTH) / 2;
 const clip = (n, l, h) => Math.min(h, Math.max(n, l));
 const point = (b) => new V().copy(b.translation());
 const duration = Math.round(0.48 * HZ);
@@ -14,7 +15,6 @@ const lanes = ['왼쪽', '상단', '오른쪽'];
 const up = new V(0, 1, 0);
 const X = new V(1, 0, 0);
 class Blade {
-    mode = 'tip';
     offset = new V(0.39, -0.08, 0);
 
     attack = null;
@@ -125,7 +125,7 @@ class Blade {
         return {
             hand,
             tip: hand.clone().addScaledVector(this.direction(), LENGTH),
-            ratio: this.control / LENGTH,
+            ratio: BLADE_CENTER / LENGTH,
             target: this.attack?.stroke && !this.attack.stroke.active ? undefined : this.attack?.target,
             pose: this.pose,
             mark: Stroke.mark(this.pose),
@@ -137,9 +137,6 @@ class Blade {
             side: this.side,
             stun: this.stun,
         };
-    }
-    get control() {
-        return this.mode === 'tip' ? LENGTH : (GUARD + LENGTH) / 2;
     }
 
     get pivot() {
@@ -206,6 +203,7 @@ class Blade {
         this.pose.lerp(this.cursor, 0.24);
         if (this.pose.lengthSq() < 0.0001) this.pose.set(0.01 * this.lane || 0.01, 0, 0);
         this.lane = y > Math.abs(x) * 1.15 ? 0 : x < 0 ? -1 : 1;
+        const goal = point(this.owner.bodies[1]).add(this.vector(Stroke.guardDepth, y, x));
         if (!Stroke.outside(this.pose)) {
             // Keep the hand behind the blade. Blend into a hanging
             // high guard or an upright side guard near the marked arcs.
@@ -217,23 +215,37 @@ class Blade {
                 clip(y * 0.86, -0.95, 0.6) * (1 - lean) * (1 - high) + lean * 0.94 + high * 0.28,
                 side * 0.5 - high * 0.94,
             ).normalize();
-            const wrist = new V(Stroke.guardDepth, y - dir.y * this.control, x - dir.z * this.control);
+            const low = Stroke.mark(this.pose) === 3;
+            if (low) dir.set(0.18, -0.38, -0.91).normalize();
+            const wrist = new V(Stroke.guardDepth, y - dir.y * BLADE_CENTER, x - dir.z * BLADE_CENTER);
+            if (low) wrist.z = 0.32 + x * 0.36;
             wrist.y = clip(wrist.y, -0.44, 0.5);
             wrist.z = clip(wrist.z, -0.46, 0.46);
             this.offset.lerp(wrist.clampLength(0, 0.65), 0.3);
-            this.command = this.vector(dir.x, dir.y, dir.z);
+            const guard = this.vector(dir.x, dir.y, dir.z);
+            // Keep the low guard across the legs. Tilting it toward the
+            // pointer here exposes the wrist to a rising cut.
+            if (low) {
+                this.command = guard;
+                return;
+            }
+            const aim = goal.sub(this.hand);
+            const ray = this.vector(-1, this.rayY ?? 0, this.rayX ?? 0).normalize();
+            // Correct the projected midpoint while preserving the blocking angle.
+            const error = aim.addScaledVector(guard, -BLADE_CENTER);
+            error.addScaledVector(ray, -error.dot(ray)).clampLength(0, 0.23);
+            this.command = guard.multiplyScalar(BLADE_CENTER).add(error).normalize();
             return;
         }
-        const goal = point(this.owner.bodies[1]).add(this.vector(Stroke.guardDepth, y, x));
         const local = goal.clone().sub(this.pivot);
         const span = local.dot(this.lateral);
-        const reach = clip(0.61 - 0.16 * Math.hypot(span, local.y) + (LENGTH - this.control) * 0.18, 0.31, 0.65);
+        const reach = clip(0.61 - 0.16 * Math.hypot(span, local.y) + (LENGTH - BLADE_CENTER) * 0.18, 0.31, 0.65);
         const wrist = new V(reach, clip(local.y * 0.38, -0.44, 0.48), clip(span * 0.36, -0.46, 0.46)).clampLength(
             0,
             0.68,
         );
         this.offset.lerp(wrist, 0.39);
-        const depth = clip(local.dot(this.forward) - wrist.x, 0.46, this.control);
+        const depth = clip(local.dot(this.forward) - wrist.x, 0.46, BLADE_CENTER);
         this.command = this.vector(depth, local.y - wrist.y, span - wrist.z).normalize();
 
         // Project the cursor onto the blade's reachable sphere. These
@@ -241,13 +253,13 @@ class Blade {
         const ray = this.vector(-1, this.rayY ?? 0, this.rayX ?? 0).normalize();
         const d = goal.sub(this.hand);
         const t = -d.dot(ray);
-        const sq = this.control ** 2 - d.lengthSq() + t * t;
+        const sq = BLADE_CENTER ** 2 - d.lengthSq() + t * t;
         if (sq >= 0) this.command = d.addScaledVector(ray, t - Math.sqrt(sq)).normalize();
     }
     guard() {
-        // The wrist compensates for the selected point along the blade.
+        // The idle guard uses a fixed stance without a pointer target.
         const side = this.lane;
-        const c = this.control;
+        const c = LENGTH;
         const high = !side;
         const tilt = clip((this.reach - 0.32) / c, 0.17, 0.62);
         const dir = high ? new V(0.12, 0.28, -0.95) : new V(0.1, 1, side * tilt);
@@ -302,7 +314,6 @@ class Blade {
 export class SwordLab {
     anchors = [];
     world = new RAPIER.World(new V(0, -9.81, 0));
-    mode = 'tip';
     score = [0, 0];
     wounds = [null, null];
     clock = 0;
@@ -508,7 +519,6 @@ export class SwordLab {
         }
         const ai = this.opponent();
         this.clock++;
-        this.blades[0].mode = this.mode;
 
         for (const blade of this.blades) {
             blade.drive();
@@ -543,7 +553,6 @@ export class SwordLab {
             wounds: this.wounds.map((w, i) => (w && this.cut?.victim !== i ? w.snapshot() : null)),
             ...this.blades[0].snapshot(),
             opponent: this.blades[1]?.snapshot(),
-            mode: this.mode,
             result: this.result,
             score: [...this.score],
             warning: this.warning,
