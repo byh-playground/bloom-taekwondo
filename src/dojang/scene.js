@@ -352,6 +352,47 @@ class ContactBlink {
 export class DojangScene {
     response;
     #renderer;
+    #fallback;
+    #overruns = 0;
+    #lastOnline = 0;
+    // Some software WebGL implementations block the UI even at minimum
+    // resolution. Reuse the existing canvas path until the round finishes.
+    #draw(online) {
+        const gl = this.#renderer;
+        const now = performance.now();
+        if (!online) {
+            this.#overruns = this.#lastOnline = 0;
+            if (this.#fallback) {
+                this.#fallback.layer.remove();
+                this.#fallback = null;
+            }
+        } else if (gl.isWebGLRenderer && !this.#fallback) {
+            if (this.#lastOnline && now - this.#lastOnline > 65) this.#overruns++;
+            else this.#overruns = Math.max(0, this.#overruns - 1);
+            this.#lastOnline = now;
+            if (this.#overruns >= 3) {
+                const layer = document.createElement('canvas');
+                layer.dataset.fallback = 'online';
+                layer.setAttribute('aria-hidden', 'true');
+                layer.style.cssText = 'position:absolute;inset:0;pointer-events:none';
+                const renderer = new CanvasMeshRenderer(layer);
+                renderer.bindGarment(this.#uniforms[0], this.#parts);
+                renderer.bindGarment(this.#uniforms[1], this.#opponent);
+                gl.domElement.after(layer);
+                this.#fallback = { layer, renderer, drawn: -Infinity };
+            }
+        }
+        if (this.#fallback) {
+            const { layer, renderer, drawn } = this.#fallback;
+            if (now - drawn < 40) return;
+            if (layer.width !== innerWidth || layer.height !== innerHeight) renderer.setSize(innerWidth, innerHeight);
+            this.#fallback.drawn = now;
+            renderer.render(this.#scene, this.#display);
+        } else if (this.response.available(gl, online)) {
+            gl.render(this.#scene, this.#display);
+            if (online) this.response.submitted();
+        }
+    }
     #scene;
     #camera;
     #bag;
@@ -776,9 +817,7 @@ export class DojangScene {
             this.#display.updateMatrixWorld();
         }
         const online = !!f.net && !replay;
-        if (!this.response.available(this.#renderer, online)) return;
-        this.#renderer.render(this.#scene, this.#display);
-        if (online) this.response.submitted();
+        this.#draw(online);
         const loss = f.match?.ring?.loss;
         if (loss !== 'player' && loss !== 'opponent') {
             this.#fall = undefined;
@@ -807,7 +846,7 @@ export class DojangScene {
         const rise = Math.min(fall.remaining, dt * 1.8);
         this.#display.translateY((rise * this.#cameraHeight) / this.#display.zoom);
         this.#display.updateMatrixWorld();
-        this.#renderer.render(this.#scene, this.#display);
+        this.#draw(!!this.#fallback);
         fall.remaining -= rise;
         if (fall.remaining <= 0) fall.outAt = performance.now();
     }

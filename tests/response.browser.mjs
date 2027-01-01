@@ -29,7 +29,7 @@ function observe() {
                 (data.type === 'blade' && data.value.kind === 'light') ||
                 (data.command?.type === 'online-input' && data.command.command?.attack)
             ) {
-                window.pending = { start: performance.now() };
+                window.pending = { start: performance.now(), prior: window.attackId };
                 window.results.push(window.pending);
             }
             if (data.channel || data.command?.channel) window.route.push('transfer');
@@ -54,8 +54,8 @@ function observe() {
                 if (!frame?.net) return;
                 window.net = frame.net;
                 const self = document.body.dataset.seat === 'red' ? frame.opponent : frame;
-                window.active = self.phase;
-                if (window.pending && self.phase) {
+                window.attackId = self.predictedId;
+                if (window.pending && self.phase && (data.local || self.predictedId !== window.pending.prior)) {
                     const row = window.pending;
                     row.ms = performance.now() - row.start;
                     window.pending = null;
@@ -108,6 +108,7 @@ async function match(game, rtt) {
                 net: window.net,
                 rows: window.results,
                 route: window.route,
+                fallback: !!document.querySelector('[data-fallback=online]'),
             }));
             const stats = (key) => {
                 const v = result.rows
@@ -126,6 +127,7 @@ async function match(game, rtt) {
                     raf: stats('raf'),
                     sent: result.rows.length,
                     route: result.route,
+                    fallback: result.fallback,
                     net: result.net,
                 }),
             );

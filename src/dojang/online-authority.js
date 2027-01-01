@@ -53,6 +53,7 @@ export class OnlineAuthority {
         if (command.attack || command.jump) this.#clock.pending = true;
         this.#duel.input(InputTiming.arrive(command, performance.timeOrigin + now), now);
         this.#event({ type: 'input-ack', lane: command.lane });
+        if (this.#clock.pending && !this.#ended) this.tick(now);
     }
     fail(error) {
         if (this.#closed) return;
@@ -62,6 +63,7 @@ export class OnlineAuthority {
     static #decorate(body, hud) {
         return {
             ...body,
+            predictedId: body.last?.id ?? 0,
             last: hud.last,
             hits: hud.hits,
             poise: hud.poise,
