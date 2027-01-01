@@ -417,7 +417,8 @@ function command() {
     // Once the player walks beyond a planted step, return it to the gait.
     if (
         placement &&
-        (match.player.down ||
+        (match.player.stepConsumed ||
+            match.player.down ||
             match.player.recovering ||
             (!dragSide && !footDrag && placement.point.distanceTo(match.player.root) > TUNING.stepReach + 0.18))
     ) {
