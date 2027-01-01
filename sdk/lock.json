@@ -10,7 +10,7 @@
         "browser-loader.js": "fa121a276a8804d54c6995df0fd156051403b77597d94b89963d1968caaf1e44",
         "navigation.js": "ad27dc03067677c7eb89558bb4134caa61f91fcca4f33f408fa63a1367d16a8c",
         "scenario.js": "8183bb4ed71e1d32f76fdb0060c91d966aa579b10366b55d888847951e3242ab",
-        "transport.js": "3035a85bfb25ba7f698323b5fc67664230094a225987980f055f7dcda9f58a30",
+        "transport.js": "3181263fd525d222ae5b491bd4b41eb3821424e3b73abcb4eb2f0cfd4f0da5ea",
         "interpolation.js": "23c5b6acf57e759447f8c68360a1e20ec6d082545860bd79fa5b5154b0db1618",
         "deterministic.js": "a71297486a84dd489be59dd7ad532831bb9f55c902e0a384b694ff237fb48df6",
         "rollback.js": "67810ce421bf5440394cbae1ee0b171c82ac8faf84f99297bdc6958c69799224",
@@ -40,6 +40,12 @@
             "tag": "v0.87.6",
             "source": "fd7b6f99da3c45017589530a9b21b27d687785b7",
             "dist": "e2c168887a1ade35c26a9c6be487b1352d68646f"
+        },
+        "transport.js": {
+            "version": "0.87.7",
+            "tag": "v0.87.7",
+            "source": "941944580305f66d98500a239df628bcd90bd35c",
+            "dist": "a261c0307ab52413b21b545d966a024e71501abd"
         }
     }
 }

@@ -9,7 +9,7 @@
         "browser-loader": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@0.86.1/browser-loader.js",
         "navigation": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@0.86.1/navigation.js",
         "scenario": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@0.86.1/scenario.js",
-        "transport": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@0.86.1/transport.js",
+        "transport": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@0.87.7/transport.js",
         "interpolation": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@0.86.1/interpolation.js",
         "deterministic": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@0.86.1/deterministic.js",
         "rollback": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@0.86.1/rollback.js",
@@ -26,6 +26,7 @@
         "particles": "https://cdn.jsdelivr.net/gh/byh-playground/bloom-gamekit@0.87.6/particles.js"
     },
     "overrides": {
-        "particles": "0.87.6"
+        "particles": "0.87.6",
+        "transport": "0.87.7"
     }
 }
