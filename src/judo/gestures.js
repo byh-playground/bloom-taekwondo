@@ -109,12 +109,15 @@ export class Gestures {
         return cmd;
     }
     draw(stage) {
+        const ready = this.match.shoulderReady && !this.leg;
         const selected = this.leg?.hook.targetSide;
         for (const key of ['chest', ...sides]) {
             const el = ring(key);
             const active = key === 'chest' ? !!this.hand : selected === key;
             const hint =
-                key === 'chest' ? stage === 1 : !selected && (stage === 2 || stage === 3 || this.hover === key);
+                key === 'chest'
+                    ? stage === 1 || ready
+                    : !selected && (stage === 2 || stage === 3 || this.hover === key);
             el.hidden = !(active || hint);
             if (el.hidden) continue;
             position(el, this.point(key));
@@ -123,6 +126,16 @@ export class Gestures {
         }
         const arrow = ring('direction');
         const g = this.leg ?? this.hand;
+        if (ready && (!g || Math.hypot(g.dx, g.dy) < 10)) {
+            const dir = this.match.throwDirection.applyQuaternion(this.camera.quaternion.clone().invert());
+            const angle = Math.atan2(-dir.y, dir.x);
+            const p = this.point('chest');
+            arrow.hidden = false;
+            position(arrow, { x: p.x + 20 * Math.cos(angle), y: p.y + 20 * Math.sin(angle) });
+            arrow.style.width = '68px';
+            arrow.style.transform = 'rotate(' + angle + 'rad)';
+            return;
+        }
         if (this.match.hooked && this.leg?.sign && Math.hypot(g.dx, g.dy) < 10) {
             arrow.hidden = false;
             const p = this.point(selected);
