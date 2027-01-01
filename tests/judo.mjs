@@ -291,6 +291,28 @@ console.log('shake spam ok');
     assert.ok(stepped.m.player.falls <= still.m.player.falls, 'stepping away should not hurt');
     console.log('defensive step ok');
 }
+// Both judoka used to stop accepting input at the mat edge. Their hips
+// settled below 0.87 m, and the automatic grip reattached during the rise.
+{
+    const m = new JudoMatch();
+    const { player, opponent } = m;
+    const push = { ...idle, move: new Vector3(1.85, 0, 0) };
+    let bothFell = false;
+    for (let i = 0; i < 996; i++) {
+        m.step(push);
+        bothFell ||= player.recovering && opponent.recovering;
+        if (player.recovering || opponent.recovering) assert.ok(!m.gripped, 'do not grip during get-up');
+    }
+    assert.ok(bothFell && player.falls === 1 && opponent.falls === 1);
+    assert.ok(m.player === player && m.opponent === opponent, 'recover without resetting the match');
+    assert.ok(!player.recovering && !opponent.recovering && m.gripped, 'both regain control and grip');
+    const start = player.root.z;
+    for (let i = 0; i < 60; i++) m.step({ ...idle, move: new Vector3(0, 0, -1.85) });
+    assert.ok(player.root.z < start - 0.15, 'step away after rising');
+    for (let i = 0; i < 25; i++) m.step({ ...idle, move: new Vector3(0, 0, -1.85), kick: i === 0 ? 'right' : null });
+    assert.ok(player.footPosition('right').y > 0.45, 'kick after rising');
+    console.log('double fall, regrip, walk and kick ok');
+}
 // Quick reset restores a clean exchange.
 {
     const m = new JudoMatch();
