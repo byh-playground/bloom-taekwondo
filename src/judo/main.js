@@ -144,29 +144,24 @@ for (let i = 0; i < 4; i++) {
 
 // Keep turning independent of stepping and foot aim.
 const keys = new Set();
-const sides = ['left', 'right'];
-const aim = { left: null, right: null };
+let placement = null;
 let pendingKick = null;
 const ray = new THREE.Raycaster();
 const tatami = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-const markers = {};
-for (const side of sides) {
-    const marker = new THREE.Mesh(
-        new THREE.RingGeometry(0.095, 0.118, 48),
-        new THREE.MeshBasicMaterial({
-            color: 0xffdf74,
-            depthTest: false,
-            depthWrite: false,
-            transparent: true,
-            opacity: 0.9,
-        }),
-    );
-    marker.rotation.x = -Math.PI / 2;
-    marker.renderOrder = 2;
-    marker.visible = false;
-    scene.add(marker);
-    markers[side] = marker;
-}
+const marker = new THREE.Mesh(
+    new THREE.RingGeometry(0.095, 0.118, 48),
+    new THREE.MeshBasicMaterial({
+        color: 0xffdf74,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        opacity: 0.9,
+    }),
+);
+marker.rotation.x = -Math.PI / 2;
+marker.renderOrder = 2;
+marker.visible = false;
+scene.add(marker);
 
 // Cache the mat point on input, so the tracking camera never drags a planted foot.
 function reachable(point) {
@@ -180,9 +175,22 @@ function groundPoint(e) {
     const point = ray.ray.intersectPlane(tatami, new THREE.Vector3()) ?? ray.ray.at(30, new THREE.Vector3());
     return reachable(point);
 }
-function releaseFoot(side, kick) {
-    if (kick && aim[side]) pendingKick ??= side;
-    aim[side] = null;
+// Compare actual soles, including during a pivot. Prefer to keep the
+// better grounded foot planted when the two paths are nearly equal.
+function chooseFoot(point) {
+    const cost = (side) => {
+        const foot = match.player.footPosition(side);
+        return Math.hypot(foot.x - point.x, foot.z - point.z) - Math.min(0.12, Math.max(0, foot.y - 0.07));
+    };
+    return cost('left') < cost('right') ? 'left' : 'right';
+}
+function place(point, side = chooseFoot(point)) {
+    placement = { point, side };
+}
+function kick(point) {
+    if (pendingKick || match.player.down || match.player.recovering) return;
+    pendingKick = placement?.side ?? chooseFoot(point);
+    placement = null;
 }
 
 addEventListener('keydown', (e) => {
@@ -193,18 +201,26 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 let mouseButtons = 0;
+let dragSide = null;
 function trackMouse(e) {
-    const pressed = e.buttons & 3;
-    const point = pressed ? groundPoint(e) : null;
-    for (const [i, side] of sides.entries()) {
-        const bit = 1 << i;
-        if (pressed & bit) aim[side] = point;
-        else if (mouseButtons & bit) {
-            const inside = e.clientX >= 0 && e.clientX < innerWidth && e.clientY >= 0 && e.clientY < innerHeight;
-            releaseFoot(side, inside);
-        }
+    const buttons = e.buttons & 3;
+    const pressed = buttons & ~mouseButtons;
+    mouseButtons = buttons;
+    if (pressed & 2) {
+        // Consume the placement, even if the primary button is still held.
+        kick(groundPoint(e));
+        dragSide = null;
+        return;
     }
-    mouseButtons = pressed;
+    if (!(buttons & 1)) {
+        dragSide = null;
+        return;
+    }
+    if (pressed & 1 || dragSide) {
+        const point = groundPoint(e);
+        dragSide ??= chooseFoot(point);
+        place(point, dragSide);
+    }
 }
 canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'mouse' || !(e.buttons & 3)) return;
@@ -217,20 +233,25 @@ for (const event of ['pointermove', 'pointerup']) {
         if (e.pointerType === 'mouse' && mouseButtons) trackMouse(e);
     });
 }
-function cancelMouse() {
-    if (mouseButtons & 1) releaseFoot('left', false);
-    if (mouseButtons & 2) releaseFoot('right', false);
+function clearFeet() {
     mouseButtons = 0;
+    dragSide = null;
+    placement = null;
+    pendingKick = null;
+    footDrag = null;
+    kickId = null;
+    placeEl.style.transform = '';
+    placeEl.classList.remove('on');
+    kickEl.classList.remove('on');
 }
 for (const event of ['pointercancel', 'lostpointercapture']) {
     canvas.addEventListener(event, (e) => {
-        if (e.pointerType === 'mouse') cancelMouse();
+        if (e.pointerType === 'mouse' && mouseButtons) clearFeet();
     });
 }
 addEventListener('blur', () => {
     keys.clear();
-    cancelMouse();
-    pendingKick = null;
+    clearFeet();
 });
 
 // The turn pad also steers when dragged, leaving the other thumb free to aim.
@@ -285,49 +306,64 @@ for (const pad of [stickEl, turnEl]) {
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(event, release);
 }
 
-// A thumb moves the marker along the mat from the foot's current position.
-const footDrag = { left: null, right: null };
-for (const side of sides) {
-    const el = document.querySelector('#foot-' + side);
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
-    el.addEventListener('pointerdown', (e) => {
-        if (footDrag[side]) return;
+// One thumb can place, let go, then tap to kick. The other thumb is
+// free to walk or pivot throughout. A drag owns one foot until it ends.
+const placeEl = document.querySelector('#foot-place');
+const kickEl = document.querySelector('#foot-kick');
+let footDrag = null;
+let kickId = null;
+function frontStep() {
+    const { player, opponent } = match;
+    const toward = opponent.root.clone().sub(player.root).setY(0).normalize();
+    return player.root.clone().addScaledVector(toward, 0.28);
+}
+for (const pad of [placeEl, kickEl]) {
+    pad.addEventListener('contextmenu', (e) => e.preventDefault());
+    pad.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        el.setPointerCapture(e.pointerId);
-        const start = new THREE.Vector3().copy(match.player.footPosition(side)).setY(0);
-        footDrag[side] = { id: e.pointerId, x: e.clientX, y: e.clientY, start };
-        aim[side] = reachable(start);
-        el.classList.add('on');
-    });
-    el.addEventListener('pointermove', (e) => {
-        const drag = footDrag[side];
-        if (!drag || e.pointerId !== drag.id) return;
-        const delta = new THREE.Vector3(e.clientX - drag.x, 0, e.clientY - drag.y);
-        const direction = camera.getWorldDirection(new THREE.Vector3());
-        const offset = delta.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-direction.x, -direction.z));
-        aim[side] = reachable(drag.start.clone().addScaledVector(offset, TUNING.stepReach / 68));
-        delta.clampLength(0, 38);
-        el.style.transform = 'translate(' + delta.x + 'px,' + delta.z + 'px)';
+        if (pad === placeEl) {
+            if (footDrag) return;
+            const point = placement?.point ?? frontStep();
+            footDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: point, side: null };
+            place(point, placement?.side);
+        } else {
+            if (kickId !== null) return;
+            kickId = e.pointerId;
+            kick(frontStep());
+            if (footDrag) footDrag.consumed = true;
+        }
+        pad.setPointerCapture(e.pointerId);
+        pad.classList.add('on');
     });
     const off = (e) => {
-        if (!footDrag[side] || (e.type !== 'blur' && e.pointerId !== footDrag[side].id)) return;
-        footDrag[side] = null;
-        releaseFoot(side, e.type === 'pointerup');
-        el.classList.remove('on');
-        el.style.transform = '';
+        if (pad === placeEl) {
+            if (footDrag?.id !== e.pointerId) return;
+            if (e.type !== 'pointerup') placement = null;
+            footDrag = null;
+            pad.style.transform = '';
+        } else {
+            if (kickId !== e.pointerId) return;
+            kickId = null;
+        }
+        pad.classList.remove('on');
     };
-    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(event, off);
-    addEventListener('blur', off);
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(event, off);
 }
+placeEl.addEventListener('pointermove', (e) => {
+    const drag = footDrag;
+    if (!drag || drag.id !== e.pointerId || drag.consumed) return;
+    const delta = new THREE.Vector3(e.clientX - drag.x, 0, e.clientY - drag.y);
+    const direction = camera.getWorldDirection(new THREE.Vector3());
+    const offset = delta.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-direction.x, -direction.z));
+    const point = reachable(drag.start.clone().addScaledVector(offset, TUNING.stepReach / 68));
+    if (delta.length() >= 10) drag.side ??= chooseFoot(point);
+    place(point, drag.side ?? placement?.side);
+    delta.clampLength(0, 28);
+    placeEl.style.transform = 'translate(' + delta.x + 'px,' + delta.z + 'px)';
+});
 
 function reset() {
-    cancelMouse();
-    pendingKick = null;
-    for (const side of sides) {
-        const drag = footDrag[side];
-        if (drag) document.querySelector('#foot-' + side).releasePointerCapture(drag.id);
-        releaseFoot(side, false);
-    }
+    clearFeet();
     match.reset();
     matSound.stopAll();
     lastIppon = 0;
@@ -378,10 +414,21 @@ function command() {
     move.z += stick.y;
     if (move.lengthSq() > 1) move.normalize();
     move.multiplyScalar(match.gripped ? TUNING.gripSpeed : TUNING.walkSpeed);
+    // Once the player walks beyond a planted step, return it to the gait.
+    if (
+        placement &&
+        (match.player.down ||
+            match.player.recovering ||
+            (!dragSide && !footDrag && placement.point.distanceTo(match.player.root) > TUNING.stepReach + 0.18))
+    ) {
+        placement = null;
+    }
+    const aim = { left: null, right: null };
+    if (placement) aim[placement.side] = placement.point;
     return {
         move,
         turn: keys.has('Space') || turnId !== null,
-        aim: { ...aim },
+        aim,
         kick: pendingKick,
     };
 }
@@ -419,17 +466,14 @@ function frame(now) {
         }
         lastPlayerIppon = snap.ippons;
         lastIppon = snap.ippons + snap.opponentIppons;
-        // Consume the release once, even when a frame contains several substeps.
+        // Consume the press once, even when a frame contains several substeps.
         pendingKick = cmd.kick = null;
         accumulator -= 1 / HZ;
         steps++;
     }
 
-    for (const side of sides) {
-        const marker = markers[side];
-        marker.visible = Boolean(aim[side]);
-        if (marker.visible) marker.position.copy(reachable(aim[side])).setY(0.025);
-    }
+    marker.visible = !!placement;
+    if (placement) marker.position.copy(reachable(placement.point)).setY(0.025);
     // Freeze only the exact landing pose. Fixed steps and input continue.
     const age = now - impactAt;
     if (age >= 50 || reducedMotion.matches) impactPose = null;
@@ -476,4 +520,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Headless verification hook: lets tests drive the real match and read state.
-globalThis.__judo = { match, command, keys, stick, footDrag };
+globalThis.__judo = { match, command, keys, stick };
