@@ -3,8 +3,9 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 // Game tuning in metres and seconds. A deeper pass through a thicker
 // capsule needs more edge speed. None of the three gates can be skipped.
-export function canSever({ speed, alignment, incidence, depth, radius }) {
+export function canSever({ speed, alignment, incidence, depth, radius, runup }) {
     return (
+        (runup === undefined || runup >= 0.94) &&
         speed >= 5.5 &&
         alignment >= 0.68 &&
         incidence >= 0.42 &&
@@ -83,6 +84,11 @@ export class EdgeSweep {
                         part,
                         radius,
                         speed,
+                        // Arc travelled by the actual point of contact since
+                        // reversal. Freeze at entry so pushing deeper cannot charge it.
+                        runup: attack.stroke
+                            ? attack.stroke.start.angleTo(dir) * (this.guard + t * (this.length - this.guard))
+                            : undefined,
                         alignment,
                         incidence,
                         drive,

@@ -1,60 +1,72 @@
 import { Vector3 as V } from 'three';
 
-// Coordinates are metres across and above the rival's chest, sampled
-// on the camera ray. Consume the polyline at a finite speed, even if
-// the whole swipe arrives between physics steps.
+// Seconds, radians. Both attacks commit to the plane of the held pose.
+// A compact central guard gives the light cut less room to accelerate.
 export class Stroke {
-    points = [];
-    released = false;
-    idle = 0;
-    ready = false;
-    tangent = new V();
-    constructor(start) {
-        this.cursor = start.clone();
+    phase = 'draw';
+    ticks = 0;
+    active = false;
+    constructor(kind, pose, hz) {
+        this.kind = kind;
+        this.hz = hz;
+        const heavy = kind === 'heavy';
+        const extension = Math.min(1, pose.length() / 0.78);
+        this.extension = extension;
+        this.angle = heavy ? 1.85 : 0.56 + 0.93 * extension;
+        this.draw = Math.round(hz * (heavy ? 0.31 : 0.16));
+        this.swing = Math.round(hz * (heavy ? 0.29 : 0.255));
+        this.recover = Math.round(hz * (heavy ? 0.36 : 0.16));
+        this.speed = heavy ? 21 : 3 + 12 * extension ** 2;
+        this.pose = pose.clone().normalize();
     }
-    append(p) {
-        if (this.released) return;
-        const last = this.points.at(-1) ?? this.cursor;
-        if (last.distanceToSquared(p) < 1e-6) return;
-        this.points.push(p);
-        // Discard stale bends after frantic backtracking. A release
-        // should not replay seconds of mouse history.
-        let remaining = 4;
-        for (let i = this.points.length - 1; i > 0; i--) {
-            remaining -= this.points[i].distanceTo(this.points[i - 1]);
-            if (remaining < 0) {
-                this.points.splice(0, i);
-                break;
-            }
+    step(blade, a) {
+        a.age++;
+        this.ticks++;
+        const axis = a.axis,
+            center = a.center;
+        const arc = (theta) =>
+            center.clone().multiplyScalar(Math.cos(theta)).addScaledVector(axis, Math.sin(theta)).normalize();
+        const grip = (reach, spread) =>
+            new V(
+                reach,
+                center.y * 0.5 + spread * this.pose.y,
+                center.dot(blade.lateral) * 0.5 + spread * this.pose.x,
+            ).clampLength(0, 0.68);
+        if (this.phase === 'draw') {
+            const t = Math.min(1, this.ticks / this.draw);
+            const wind = arc(this.angle);
+            const blend = t * t * (3 - 2 * t);
+            blade.command = a.start.clone().lerp(wind, blend).normalize();
+            blade.offset.copy(a.origin).lerp(grip(0.19, 0.38), blend);
+            // A blocked draw cannot turn into a damaging swing on timeout.
+            const dir = blade.direction();
+            if (t === 1 && dir.dot(wind) > 0.971 && new V().copy(blade.body.angvel()).length() < 5) {
+                this.start = dir;
+                this.phase = 'swing';
+                this.ticks = 0;
+            } else if (this.ticks > this.draw + 0.2 * this.hz) this.recovery(blade);
+        } else if (this.phase === 'swing') {
+            const u = this.ticks / this.swing;
+            const theta = this.angle * (1 - 2 * u * u * (3 - 2 * u));
+            blade.command = arc(theta);
+            const reach = 0.19 + (this.kind === 'heavy' ? 0.49 : 0.14 + 0.28 * this.extension) * Math.sin(Math.PI * u);
+            blade.offset.copy(grip(reach, 0.38 * Math.cos(Math.PI * u)));
+            // Count only travel after the actual reversal, relative to the wrist.
+            this.active =
+                this.start.dot(blade.direction()) < 0.965 && this.start.dot(axis) > blade.direction().dot(axis);
+            if (this.ticks >= this.swing) this.recovery(blade);
+        } else {
+            blade.command = this.finish;
+            blade.offset.lerp(new V(0.32, -0.09, 0), 0.12);
         }
-        // Bound pending motion on noisy high-polling mice. Preserve
-        // endpoints and thin intermediate samples instead of queuing cuts.
-        if (this.points.length > 64) this.points = this.points.filter((_, i) => i % 2 === 0);
     }
-    advance(hz) {
-        let budget = 15 / hz;
-        const old = this.cursor.clone();
-        while (this.points.length && budget > 0) {
-            const next = this.points[0],
-                distance = this.cursor.distanceTo(next);
-            if (distance > budget) {
-                this.cursor.lerp(next, budget / distance);
-                break;
-            }
-            this.cursor.copy(next);
-            budget -= distance;
-            this.points.shift();
-        }
-        const delta = this.cursor.clone().sub(old);
-        if (delta.lengthSq() > 1e-10) {
-            this.tangent.copy(delta).normalize();
-            this.idle = 0;
-        } else this.idle++;
+    recovery(blade) {
+        this.finish = blade.direction();
+        this.phase = 'recover';
+        this.active = false;
+        this.ticks = 0;
     }
-    moving(hz) {
-        return !!this.tangent.lengthSq() && this.idle < Math.round(0.09 * hz);
-    }
-    done(hz) {
-        return this.released && this.idle >= Math.round(0.065 * hz);
+    done() {
+        return this.phase === 'recover' && this.ticks >= this.recover;
     }
 }
