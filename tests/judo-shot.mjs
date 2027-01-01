@@ -90,23 +90,27 @@ await page.mouse.down();
 await page.mouse.move(688, 531);
 assert.equal(chosen(await input(page)), 'left');
 await page.keyboard.down('Space');
-await advance(20);
+await advance(26);
+await page.keyboard.up('KeyD');
+await advance(4);
 await page.mouse.down({ button: 'right' });
 assert.equal((await input(page)).kick, 'left');
-await advance(5);
-await page.keyboard.up('KeyD');
-await advance(20);
+await advance(25);
 await page.mouse.up({ button: 'right' });
 await page.mouse.up();
 assert.equal((await input(page)).kick, null, 'releasing both buttons should not kick');
 await page.keyboard.up('Space');
-let air = 0;
+// A roll after landing can raise the feet again. Only sample the throw.
+let air = 0,
+    landed = false;
 for (let n = 0; n < 20; n++) {
     await advance(6);
-    const clearance = await page.evaluate(() => {
+    const { clearance, onMat } = await page.evaluate(() => {
         const o = globalThis.__judo.match.opponent;
-        return Math.min(o.footPosition('left').y, o.footPosition('right').y);
+        return { clearance: Math.min(o.footPosition('left').y, o.footPosition('right').y), onMat: o.onMat };
     });
+    landed ||= onMat;
+    if (landed) continue;
     if (clearance > 0.45 && air <= 0.45) await shot(page, 'throw-air');
     air = Math.max(air, clearance);
 }
@@ -121,7 +125,7 @@ assert.ok(air > 0.45, 'both feet should visibly clear the mat');
 assert.deepEqual(falls, [0, 1]);
 
 // Replay the scoring exchange from tests/judo.mjs. The defender takes
-// a diagonal step. Both athletes receive normal commands at 120 Hz.
+// a step to the right. Both athletes receive normal commands at 120 Hz.
 await page.keyboard.press('KeyR');
 const exchange = await page.evaluate(() => {
     const m = globalThis.__judo.match;
@@ -130,15 +134,15 @@ const exchange = await page.evaluate(() => {
     for (let i = 0; i < 386; i++) {
         if (i === 145) {
             const dir = m.opponent.root.clone().sub(m.player.root).normalize();
-            point = m.player.root.clone().addScaledVector(dir, 0.15);
+            point = m.player.root.clone().addScaledVector(dir, 0.44);
         }
         const white = {
-            move: vec(i < 185 ? 1.85 : 0, 0, 0),
-            turn: i >= 140 && i < 210,
-            aim: { left: i >= 145 && i < 165 ? point : null },
-            kick: i === 165 ? 'left' : null,
+            move: vec(i < 200 ? 1.85 : 0, 0, 0),
+            turn: i >= 160 && i < 220,
+            aim: { left: i >= 145 && i < 180 ? point : null },
+            kick: i === 180 ? 'left' : null,
         };
-        const blue = i >= 225 ? { move: vec(1, 0, 1).normalize().multiplyScalar(1.85), aim: {} } : undefined;
+        const blue = i >= 275 ? { move: vec(1.85, 0, 0), aim: {} } : undefined;
         const snap = m.step(white, blue);
         if (snap.ippons) return { tick: i, impact: snap.impact[1], upright: m.player.upright() };
     }
