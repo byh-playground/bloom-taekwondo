@@ -1,48 +1,6 @@
 import assert from 'node:assert/strict';
-import { localRelay, peerPage } from './online-fixture.mjs';
-const relay = localRelay();
-const joins = [],
-    waiting = new Map();
-const send = (ws, frame) => ws.send(JSON.stringify(frame));
-function signal(ws) {
-    if (new URL(ws.url()).pathname !== '/matchmaking') return relay(ws);
-    let assignment;
-    const cancel = () => waiting.delete(ws);
-    ws.onClose(cancel);
-    ws.onMessage((payload) => {
-        const msg = JSON.parse(payload);
-        if (msg.type === 'cancel') return cancel();
-        if (msg.type === 'accept') {
-            assert.equal(assignment.id, msg.matchId);
-            assignment.accepted.add(ws);
-            if (assignment.accepted.size === 2)
-                for (const socket of assignment.accepted) send(socket, { type: 'start', matchId: assignment.id });
-            return;
-        }
-        assert.equal(msg.type, 'join');
-        assert.equal(msg.gameCode, 'taekwondo');
-        assert.equal(msg.mode, 'sword');
-        joins.push(msg.mode);
-        send(ws, { type: 'queued' });
-        const key = JSON.stringify([msg.gameCode, msg.version, msg.mode]);
-        const peer = [...waiting.values()].find((entry) => entry.key === key);
-        const pair = (match, role) => {
-            assignment = match;
-            send(ws, {
-                type: 'matched',
-                matchId: match.id,
-                roomCode: '7421',
-                namespace: msg.gameCode + ':match:' + match.id,
-                role,
-            });
-        };
-        if (!peer) return waiting.set(ws, { key, pair, ws });
-        waiting.delete(peer.ws);
-        const match = { id: 'test-' + joins.length, accepted: new Set() };
-        peer.pair(match, 'host');
-        pair(match, 'join');
-    });
-}
+import { peerPage } from './online-fixture.mjs';
+import { signal, delayNetwork } from './duel-network.mjs';
 import { chromium } from 'playwright';
 for (const rtt of [0, 50, 100, 200]) await exercise(rtt === 50 || rtt === 200, rtt);
 async function exercise(invite, rtt) {
@@ -71,15 +29,8 @@ async function exercise(invite, rtt) {
                     route.fulfill({ path: 'site/sword/index.html', contentType: 'text/html; charset=utf-8' }),
                 );
                 page.on('pageerror', (e) => console.error(e.message.slice(0, 220)));
-                await page.addInitScript((rtt) => {
-                    const raw = RTCDataChannel.prototype.send;
-                    if (rtt)
-                        RTCDataChannel.prototype.send = function (bytes) {
-                            const copy = bytes.slice(0);
-                            setTimeout(() => {
-                                if (this.readyState === 'open') raw.call(this, copy);
-                            }, rtt / 2);
-                        };
+                await page.addInitScript(delayNetwork, rtt);
+                await page.addInitScript(() => {
                     window.responses = [];
                     window.events = [];
 
@@ -116,7 +67,7 @@ async function exercise(invite, rtt) {
                             });
                         }
                     };
-                }, rtt);
+                });
                 await page.goto(url);
                 await page.waitForFunction(() => !document.getElementById('match-start').disabled);
                 return page;
