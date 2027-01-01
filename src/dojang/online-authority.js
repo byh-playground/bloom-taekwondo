@@ -94,11 +94,9 @@ export class OnlineAuthority {
         // A burst of packets may confirm the entire trip from the warning
         // zone to the drop at once. Preserve each distinct transition in order.
         if (s.confirmedBoundary > this.#confirmedThrough) {
-            if (stable.match.ring) {
-                for (let tick = this.#confirmedThrough + 1; tick < s.confirmedBoundary; tick++) {
-                    const prior = d.adapter.confirmedView(tick);
-                    if (prior) this.#confirmed(prior, tick);
-                }
+            for (let tick = this.#confirmedThrough + 1; tick < s.confirmedBoundary; tick++) {
+                const prior = d.adapter.confirmedView(tick);
+                if (prior && (stable.match.ring || prior.contactPose)) this.#confirmed(prior, tick);
             }
             this.#confirmed(stable, s.confirmedBoundary);
             this.#confirmedThrough = s.confirmedBoundary;

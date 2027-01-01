@@ -104,6 +104,8 @@ try {
     });
     const hit = await until(() => confirmations.find((e) => e.epoch === 6 && e.stable.hits === 1));
     assert.ok(hit.stable.targetPoise.value > 0);
+    assert.equal(hit.stable.contactPose.parts.length, 15);
+    assert.ok(hit.stable.contactPose.clock > old.clock);
     const visible = [];
     const view = new LocalDojang(
         { send: () => true },

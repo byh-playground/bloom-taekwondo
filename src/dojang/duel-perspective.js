@@ -44,9 +44,16 @@ export class DuelPerspective {
     }
     static confirmed(stable, away) {
         if (!away) return stable;
-        const { opponent, match, ...own } = stable;
+        const { opponent, match, contactPose, ...own } = stable;
         return {
             ...opponent,
+            ...(contactPose && {
+                contactPose: {
+                    ...this.#body(contactPose.opponent),
+                    clock: contactPose.clock,
+                    opponent: this.#body(contactPose),
+                },
+            }),
             last: this.#last(opponent.last),
             opponent: { ...own, last: this.#last(own.last) },
             match: this.#match(match),

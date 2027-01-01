@@ -98,6 +98,7 @@ export class PhysicalDuelAdapter {
         });
         this.#rows.set(tick + 1, {
             ...stats(this.frame),
+            ...(this.#game.contactPose && { contactPose: this.#game.contactPose }),
             opponent: stats(this.frame.opponent),
             match: this.frame.match,
         });

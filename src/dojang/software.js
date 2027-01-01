@@ -45,6 +45,23 @@ export class CanvasMeshRenderer {
     }
     #view = new Matrix4();
     #matrix = new Matrix4();
+    #blinks = new Map();
+    #contact = new Vector3();
+    #blink(pulse) {
+        if (!pulse?.w) return null;
+        if (!this.#blinks.has(pulse)) {
+            const p = this.#contact.copy(pulse).applyMatrix4(this.#view);
+            const x = ((1 + p.x) * this.#canvas.width) / 2;
+            const y = ((1 - p.y) * this.#canvas.height) / 2;
+            const e = this.#view.elements;
+            const unit = (Math.hypot(e[1], e[5], e[9]) * this.#canvas.height) / 2;
+            const brush = this.#ctx.createRadialGradient(x, y, unit * 0.05, x, y, unit * 0.3);
+            brush.addColorStop(0, `rgba(255, 239, 190, ${0.93 * pulse.w})`);
+            brush.addColorStop(1, 'rgba(255, 239, 190, 0)');
+            this.#blinks.set(pulse, brush);
+        }
+        return this.#blinks.get(pulse);
+    }
     #ratio = 1;
     constructor(canvas) {
         this.#canvas = canvas;
@@ -113,6 +130,7 @@ export class CanvasMeshRenderer {
     }
     #mesh(m) {
         const g = m.geometry;
+        const blink = this.#blink(m.material.userData.blink);
         if (!this.#cache.has(g)) this.#cache.set(g, this.#shape(g));
         const data = this.#cache.get(g);
         this.#matrix.multiplyMatrices(this.#view, m.matrixWorld);
@@ -144,6 +162,12 @@ export class CanvasMeshRenderer {
             );
             this.#ctx.fillStyle = m.material.color.getStyle();
             this.#ctx.fill();
+            if (blink) {
+                this.#ctx.fillStyle = this.#ctx.strokeStyle = blink;
+                this.#ctx.fill();
+                this.#ctx.lineWidth = this.#ratio * 1.2;
+                this.#ctx.stroke();
+            }
             return;
         }
         const points = data.points.map(project);
@@ -189,6 +213,12 @@ export class CanvasMeshRenderer {
                     this.#ctx.lineWidth = 0.75;
                     this.#ctx.stroke();
                 }
+                // Reuse the visible face path so neither the eyes nor an
+                // occluding foreground foot are washed out by the highlight.
+                if (blink) {
+                    this.#ctx.fillStyle = blink;
+                    this.#ctx.fill();
+                }
             }
         }
         this.#ctx.globalAlpha = 1;
@@ -202,6 +232,7 @@ export class CanvasMeshRenderer {
     }
     render(scene, cam) {
         scene.updateMatrixWorld();
+        this.#blinks.clear();
         this.#view.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
         this.#ctx.fillStyle = scene.background.getStyle();
         this.#ctx.fillRect(0, 0, this.#canvas.width, this.#canvas.height);

@@ -125,6 +125,7 @@ try {
                 point: { x: 0, y: 0, z: 0 },
                 clock: 0,
                 speed: 7,
+                holdMs: 40,
                 kind: 'heavy',
                 incoming: { x: 1, y: 0, z: 0 },
                 ...flags,
@@ -144,9 +145,13 @@ try {
         };
         return {
             main: measure({}, 0.016),
+            head: measure({ head: true }, 0),
+            push: measure({ technique: 'short' }, 0),
+            secondary: measure({ counter: true, secondary: true }, 0.016),
             break: measure({ broken: true }, 0.016),
             late: measure({ broken: true }, 0.15),
             counter: measure({ counter: true }, 0.016),
+            finish: measure({ ko: true, holdMs: 75 }, 0.05),
             ko: measure({ ko: true }, 0.2),
             reduced: measure({ ko: true }, 0.016, true),
             clear: measure({ ko: true }, 0.6),
@@ -154,7 +159,11 @@ try {
     });
     assert.ok(samples.main.ink > samples.reduced.ink && samples.reduced.ink > 0);
     assert.ok(samples.break.ink > samples.main.ink && samples.counter.ink > samples.main.ink);
-    assert.ok(samples.main.core > 0 && samples.late.core === 0 && samples.ko.core === 0);
+    for (const [name, sample] of Object.entries(samples)) {
+        assert.equal(sample.core, 0, name + ' must keep the contact point clear');
+        if (name !== 'clear') assert.ok(sample.ink > 0, name + ' must show contact');
+    }
+    assert.ok(samples.secondary.ink < samples.counter.ink, 'no second focus on simultaneous hits');
     assert.ok(samples.ko.ink > 0 && samples.clear.ink === 0);
     console.log('Impact coverage and clear centre', samples);
 } finally {

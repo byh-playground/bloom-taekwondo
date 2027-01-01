@@ -1,10 +1,15 @@
+import { Vector3 } from 'three';
+import { CLIPS } from '../clips.js';
+
 // World-space samples keep the brush on the kicking foot even while the camera punches in.
 const TAU = Math.PI * 2;
 const SKY = ['#1161df', '#39dfff', '#c0fbff'];
 const FIRE = ['#e43321', '#ff892d', '#ffebb0'];
-const SWEEP = { life: 0.156, width: 0.106, bend: 0.24 };
-const THRUST = { life: 0.11, width: 0.068, bend: 0.025 };
-const CHOP = { life: 0.145, width: 0.115, bend: -0.14 };
+const SWEEP = { lifeMs: 70, shin: 0.81 };
+const THRUST = { lifeMs: 68, shin: 0.53 };
+const CHOP = { lifeMs: 64, shin: 0.6 };
+const CONTACT_MS = 30;
+const HALF_SHIN = 0.235; // RigPose and DobokGeometry place knee/ankle on the shin's local Y axis.
 const STYLES = {
     short: THRUST,
     double: THRUST,
@@ -24,13 +29,19 @@ const DUST = {
 };
 
 export class KickTrace {
-    #samples = Array.from({ length: 20 }, () => ({ x: 0, y: 0, z: 0, time: 0 }));
-    #path = Array.from({ length: 21 }, () => ({ x: 0, y: 0, nx: 0, ny: 0, d: 0 }));
+    #samples = Array.from({ length: 20 }, () => ({
+        boot: new Vector3(),
+        knee: new Vector3(),
+        ankle: new Vector3(),
+        time: 0,
+    }));
+    #path = Array.from({ length: 21 }, () => ({ x: 0, y: 0, knee: {}, ankle: {}, nx: 0, ny: 0, d: 0 }));
     #count = 0;
     #next = 0;
     #id;
     #foot;
     #heavy;
+    #contact;
     #style = THRUST;
     #airborne;
     #down;
@@ -42,7 +53,7 @@ export class KickTrace {
     #boot = {};
 
     reset() {
-        this.#id = this.#airborne = this.#down = this.#step = this.#clock = undefined;
+        this.#id = this.#airborne = this.#down = this.#step = this.#clock = this.#contact = undefined;
         this.#count = 0;
         this.#landing.time = -Infinity;
     }
@@ -81,23 +92,34 @@ export class KickTrace {
         this.#airborne = body.airborne;
         const { last, phase } = body;
         const foot = last?.side === 1 ? 5 : 8;
-        if (last?.id !== this.#id || foot !== this.#foot || body.recovery) this.#count = 0;
-        this.#id = last?.id;
-        this.#foot = foot;
+        if (last?.id !== this.#id || foot !== this.#foot || rewind) {
+            this.#count = 0;
+            this.#contact = undefined;
+            this.#id = last?.id;
+            this.#foot = foot;
+            this.#heavy = last?.kind === 'heavy';
+            const technique = last?.technique ?? CLIPS.find((clip) => clip.label === last?.label)?.id;
+            this.#style = STYLES[technique] ?? THRUST;
+        }
+        // Leave the chamber clean. A confirmed impact cuts off the stroke,
+        // even when a frozen contact pose keeps arriving with a new clock.
+        if (last?.hit) this.#contact ??= clock;
+        const extending = last && phase >= 0.28 && phase <= 0.72 && !body.recovery;
+        if (!extending || (this.#contact !== undefined && (clock - this.#contact) * 1000 >= CONTACT_MS))
+            this.#count = 0;
         const buffer = this.#samples;
         const prev = buffer[(this.#next + buffer.length - 1) % buffer.length];
         const dt = clock - prev.time;
-        if (dt > this.#style.life) this.#count = 0;
-        if (last && phase > 0.14 && phase < 0.76 && !body.recovery && (!this.#count || dt > 0)) {
+        if (dt * 1000 > this.#style.lifeMs) this.#count = 0;
+        if (extending && this.#contact === undefined && (!this.#count || dt > 0)) {
             const p = body.parts[foot][0];
-            if (this.#count && Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z) > 0.1 + dt * 17) this.#count = 0;
+            if (this.#count && prev.boot.distanceTo(p) > 0.1 + dt * 17) this.#count = 0;
             const s = buffer[this.#next];
-            s.x = p.x;
-            s.y = p.y;
-            s.z = p.z;
+            const [shin, rotation] = body.parts[foot - 1];
+            s.boot.copy(p);
+            s.knee.set(0, -HALF_SHIN, 0).applyQuaternion(rotation).add(shin);
+            s.ankle.set(0, HALF_SHIN, 0).applyQuaternion(rotation).add(shin);
             s.time = clock;
-            this.#heavy = last.kind === 'heavy';
-            this.#style = STYLES[last.technique] ?? (this.#heavy ? SWEEP : THRUST);
             this.#next = (this.#next + 1) % buffer.length;
             this.#count = Math.min(this.#count + 1, buffer.length);
         }
@@ -170,14 +192,20 @@ export class KickTrace {
         let n = 0;
         for (let i = 0; i < this.#count; i++) {
             const s = buffer[(this.#next + buffer.length - 1 - i) % buffer.length];
-            if (clock - s.time >= this.#style.life) break;
-            const q = scene.worldToScreenInto(s.x, s.y, s.z, path[n]);
+            if ((clock - s.time) * 1000 > this.#style.lifeMs) break;
+            const q = scene.worldToScreenInto(s.boot.x, s.boot.y, s.boot.z, path[n]);
             if (n) {
                 const prev = path[n - 1];
                 const ds = Math.hypot(q.x - prev.x, q.y - prev.y);
                 if (ds < unit * 0.008) continue;
+                // A withdrawing foot can't pull the previous sweep through the target.
+                if (n > 1 && (q.x - prev.x) * (prev.x - path[n - 2].x) + (q.y - prev.y) * (prev.y - path[n - 2].y) < 0)
+                    break;
                 q.d = prev.d + ds;
             } else q.d = 0;
+            q.time = s.time;
+            scene.worldToScreenInto(s.ankle.x, s.ankle.y, s.ankle.z, q.ankle);
+            scene.worldToScreenInto(s.knee.x, s.knee.y, s.knee.z, q.knee);
             n++;
         }
         if (n < 2 || path[n - 1].d < unit * 0.095) return 0;
@@ -189,6 +217,13 @@ export class KickTrace {
             end.x = b.x;
             end.y = b.y;
             end.d = b.d;
+            end.time = b.time;
+            for (const joint of ['knee', 'ankle']) {
+                end[joint].x = b[joint].x;
+                end[joint].y = b[joint].y;
+                b[joint].x = (a[joint].x + b[joint].x) * 0.5;
+                b[joint].y = (a[joint].y + b[joint].y) * 0.5;
+            }
             b.x = (a.x + b.x) / 2;
             b.y = (a.y + b.y) / 2;
             b.d *= 0.5;
@@ -207,7 +242,7 @@ export class KickTrace {
         return n;
     }
 
-    #ribbon(ctx, n, width, bend, offset, weight, color, opacity) {
+    #ribbon(ctx, n, outer, inner, color, opacity) {
         const path = this.#path,
             distance = path[n - 1].d;
         ctx.fillStyle = color;
@@ -220,7 +255,7 @@ export class KickTrace {
                 const p = path[side === 1 ? j : n - 1 - j];
                 const t = p.d / distance;
                 const curve = 4 * t * (1 - t);
-                const w = curve * (bend + width * (offset * (0.52 + t) + side * weight * (1.45 - t)));
+                const w = curve * (p.edge + (side === 1 ? outer : inner) * p.span);
                 const px = p.x + p.nx * w,
                     py = p.y + p.ny * w;
                 if (j === 0) ctx.lineTo(px, py);
@@ -239,19 +274,38 @@ export class KickTrace {
         if (this.#count < 2) return;
         const n = this.#project(scene, clock, unit);
         if (!n) return;
-        const samples = this.#samples;
-        const age = clock - samples[(this.#next + samples.length - 1) % samples.length].time;
-        const length = this.#path[n - 1].d;
-        const power = Math.min(1, Math.max(0, (length / unit - 0.095) / 0.4));
-        const fade = (1 - age / this.#style.life) * power;
-        const width = unit * this.#style.width * (this.#heavy ? 1.15 : 0.88) * (0.55 + 0.45 * power);
-        const bend = Math.min(length, unit * 0.67) * this.#style.bend;
+        const tip = this.#path[0],
+            tail = this.#path[n - 1];
+        const speed = tail.d / (unit * (tip.time - tail.time));
+        if (speed < 2.4) return;
+        const power = Math.min(1, (speed - 2.4) / 2.8, (tail.d / unit - 0.095) / 0.12);
+        const fade = power * (this.#heavy ? 1 : 0.83) * (1 - ((clock - tip.time) * 1000) / this.#style.lifeMs);
+        // Span the silhouette swept by the shin, not a fixed-width tube.
+        // Side-on rotations reveal more cloth. A thrust viewed end-on stays narrow.
+        const side = (tip.knee.x - tip.x) * tip.nx + (tip.knee.y - tip.y) * tip.ny < 0 ? -1 : 1;
+        for (let i = 0; i < n; i++) {
+            const p = this.#path[i];
+            const ankle = (p.ankle.x - p.x) * p.nx + (p.ankle.y - p.y) * p.ny;
+            const shin = (p.knee.x - p.ankle.x) * p.nx + (p.knee.y - p.ankle.y) * p.ny;
+            const t = p.d / tail.d;
+            const taper = this.#style === CHOP ? 0.7 + t : 1.36 - 0.82 * t;
+            const reach = Math.max(unit * 0.15, side * (ankle + this.#style.shin * shin));
+            // For straight kicks the boot and shin overlap in projection.
+            // Leave an exposed, curved leading edge one boot width outside the cloth.
+            p.edge = -side * unit * (0.11 + 0.085 * t) * power;
+            p.span = side * (unit * 0.16 + reach) * taper * (0.68 + 0.32 * power);
+        }
+        const cloth = ctx.createLinearGradient(tip.x, tip.y, tail.x, tail.y);
+        cloth.addColorStop(0, '#fffbed00');
+        cloth.addColorStop(0.22, '#fffef4ff');
+        cloth.addColorStop(0.6, '#fff9dfad');
+        cloth.addColorStop(1, '#fffbed00');
         const [deep, bright, hot] = red ? FIRE : SKY;
-        this.#ribbon(ctx, n, width, bend, 0, 1.28, deep, 0.4 * fade);
-        this.#ribbon(ctx, n, width, bend, 0, 0.85, bright, 0.88 * fade);
-        this.#ribbon(ctx, n, width, bend, 0.28, 0.36, hot, fade);
-        this.#ribbon(ctx, n, width, bend, 0.44, 0.17, '#ffffff', fade);
-        this.#ribbon(ctx, n, width, bend, 1.52, 0.115, bright, 0.94 * fade);
-        if (this.#heavy || this.#style === SWEEP) this.#ribbon(ctx, n, width, bend, -1.34, 0.09, hot, 0.89 * fade);
+        this.#ribbon(ctx, n, 0, 1, cloth, fade);
+        this.#ribbon(ctx, n, 0.24, 0.41, cloth, fade);
+        this.#ribbon(ctx, n, -0.14, 0.12, deep, 0.85 * fade);
+        this.#ribbon(ctx, n, -0.07, 0.11, bright, fade);
+        this.#ribbon(ctx, n, 0.08, 0.16, hot, fade);
+        this.#ribbon(ctx, n, -0.3, -0.255, bright, 0.9 * fade);
     }
 }

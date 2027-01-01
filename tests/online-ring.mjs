@@ -52,6 +52,8 @@ function kick(delay) {
     const [a, b] = pair;
     try {
         let t = 0;
+        let verifiedThrough = 0;
+        let contacts = 0;
         for (let step = 0; step < 1500; step++) {
             net.poll();
             for (const p of pair) {
@@ -59,6 +61,18 @@ function kick(delay) {
                 assert.equal(p.session.failure, null);
             }
             if (!pair.every((p) => p.session.ready) || step % 5) continue;
+            const through = Math.min(a.session.confirmedBoundary, b.session.confirmedBoundary);
+            while (verifiedThrough < through) {
+                const tick = ++verifiedThrough;
+                const row = a.adapter.confirmedView(tick);
+                if (!row?.contactPose) continue;
+                const guest = DuelPerspective.confirmed(b.adapter.confirmedView(tick), true);
+                const foot = guest.last.side === 1 ? 5 : 8;
+                const p = row.contactPose.opponent.parts[foot][0];
+                assert.deepEqual(guest.contactPose.parts[foot][0], { x: -p.x, y: p.y, z: -p.z });
+                assert.equal(guest.contactPose.clock, row.contactPose.clock);
+                contacts++;
+            }
             if (pair.every((p) => p.resultConfirmed)) {
                 if (pair.every((p) => p.session.confirmedBoundary === t)) break;
                 continue;
@@ -95,6 +109,7 @@ function kick(delay) {
             t++;
         }
         assert.ok(pair.every((p) => p.resultConfirmed));
+        assert.equal(contacts, b.adapter.frame.opponent.hits, 'each confirmed red strike has one contact pose');
         assert.ok(a.session.metrics.rollbacks > 0);
         assert.equal(a.session.getStateHash(), b.session.getStateHash());
         assert.deepEqual(a.adapter.frame, b.adapter.frame);
