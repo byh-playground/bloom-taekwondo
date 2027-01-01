@@ -28,7 +28,18 @@ for (let i = 0; i < 12; i++) {
                 opponent: attacker === 'player' ? target : source,
             };
         });
-        const camera = new ReplayCamera({ frames, ring, attacker, hit: 1, finish: ring ? 1.65 : 1, end: 2, impact });
+        const camera = new ReplayCamera({
+            frames,
+            ring,
+            attacker,
+            hit: 1,
+            finish: ring ? 1.65 : 1,
+            start: 0.28,
+            wideEnd: 1.33,
+            closeStart: 0.64,
+            end: 2,
+            impact,
+        });
         const eye = new Vector3(),
             focus = new Vector3();
         for (const aspect of [390 / 844, 844 / 390, 1280 / 720]) {

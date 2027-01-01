@@ -87,7 +87,7 @@ class DojangApplication {
             { play() {}, stop() {} },
             this.#reducedMotion,
         );
-        this.#replay = new FinishReplay(this.#element('replay'), this.#showcase, this.#sound, () => {
+        this.#replay = new FinishReplay(this.#element('replay'), this.#showcase, this.#sound, this.#scene, () => {
             this.#feel.finish(this.#state.match);
             this.#updateModal();
         });

@@ -5,6 +5,7 @@ import { MathUtils, Vector3 } from 'three';
 export class ReplayCamera {
     #shots;
     #edge;
+    #lockAt;
     #foot;
     #opponentAttacks;
     #relative = new Vector3();
@@ -27,6 +28,9 @@ export class ReplayCamera {
         if (clip.ring) {
             const fall = this.#target(nearest(finish));
             this.#edge = new Vector3().copy(fall.parts[0][0]).setY(0).setLength(contact.match.ring.radius);
+            // Let the athlete fall past the ledge. Chasing the pelvis all the
+            // way down continually widens the shot and prevents a clean exit.
+            this.#lockAt = finish + 0.14;
         }
         const normal = new Vector3(-axis.z, 0, axis.x);
         const approach = this.#source(nearest(hit - 0.08)).parts[this.#foot][0];
@@ -51,12 +55,12 @@ export class ReplayCamera {
         const best = candidates.reduce((a, b) => (a.score > b.score ? a : b));
         this.#shots = [best.wide, best.close];
         for (const [cut, shot] of this.#shots.entries()) {
-            const lead = cut ? 250 : 650;
-            const tail = cut ? (clip.end - hit) * 1000 : 150;
+            const from = cut ? clip.closeStart : clip.start;
+            const to = cut ? Math.min(clip.end, (this.#lockAt ?? Infinity) + 0.24) : clip.wideEnd;
             // Keep the wide establishing view locked. Window the second shot
             // around each recorded pose so the pan anticipates a fast fall.
             shot.keys = frames
-                .filter((f) => (f.clock - hit) * 1000 >= -lead - 1 && (f.clock - hit) * 1000 <= tail + 1)
+                .filter((f) => f.clock >= from - 0.001 && f.clock <= to + 0.001)
                 .map((f) => this.#bounds(f, shot, cut, (f.clock - hit) * 1000, point));
         }
     }
@@ -120,6 +124,7 @@ export class ReplayCamera {
         return { clock: f.clock, x: (left + right) / 2, y: (top + bottom) / 2, w: right - left, h: top - bottom };
     }
     frame(clock, cut, aspect, focus, offset) {
+        if (cut && this.#edge) clock = Math.min(clock, this.#lockAt);
         const { eye, right, up, keys } = this.#shots[cut];
         let x = 0,
             y = 0,
