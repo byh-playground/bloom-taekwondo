@@ -1,5 +1,4 @@
 import { Vector3 } from 'three';
-import { startHook, hookCommand } from './foot-aim.js';
 
 const sides = ['left', 'right'];
 const movement = ['D', 'D + S', 'S', 'S + A', 'A', 'A + W', 'W', 'W + D'];
@@ -21,13 +20,14 @@ function position(el, p) {
 
 // Use the same projected landmarks for touch selection, highlights and mouse aim.
 export class Gestures {
-    constructor(canvas, match, camera) {
-        this.match = match;
+    constructor(canvas, camera, enabled) {
+        this.enabled = enabled;
         this.camera = camera;
         this.mobile = matchMedia('(pointer:coarse)');
         this.clear();
         canvas.addEventListener('contextmenu', (e) => e.preventDefault());
         canvas.addEventListener('pointerdown', (e) => {
+            if (!this.match || !this.enabled()) return;
             if (e.pointerType === 'mouse' && !(e.buttons & 3)) return;
             e.preventDefault();
             canvas.setPointerCapture(e.pointerId);
@@ -53,15 +53,16 @@ export class Gestures {
         if (key === 'inside') return gapPoint(this.point('left'), this.point('right'));
         const blue = this.match.opponent;
         if (key === 'player') {
-            const p = new Vector3().copy(this.match.player.bodies[1].translation()).project(this.camera);
+            const p = new Vector3().copy(this.match.player.parts[1][0]).project(this.camera);
             return { x: ((1 + p.x) * innerWidth) / 2, y: ((1 - p.y) * innerHeight) / 2 };
         }
-        const p = new Vector3().copy(key === 'chest' ? blue.bodies[1].translation() : blue.footPosition(key));
-        if (key !== 'chest') p.lerp(blue.bodies[key === 'right' ? 4 : 7].translation(), 0.38);
+        const p = new Vector3().copy(key === 'chest' ? blue.parts[1][0] : blue.parts[key === 'right' ? 5 : 8][0]);
+        if (key !== 'chest') p.lerp(blue.parts[key === 'right' ? 4 : 7][0], 0.38);
         p.project(this.camera);
         return { x: ((1 + p.x) * innerWidth) / 2, y: ((1 - p.y) * innerHeight) / 2 };
     }
     track(e, down) {
+        if (!this.match || !this.enabled()) return;
         const mouse = e.pointerType === 'mouse';
         const x = e.clientX,
             y = e.clientY,
@@ -91,7 +92,8 @@ export class Gestures {
         if (!wantsHand && this.hand?.id === id) this.hand = null;
         const origin = { x, y, id, dx: 0, dy: 0 };
         if (wantsHand && !this.hand) this.hand = { ...origin };
-        if (wantsLeg && !this.leg) this.leg = { ...origin, hook: startHook(this.match, target, inside) };
+        if (wantsLeg && !this.leg)
+            this.leg = { ...origin, hook: { targetSide: target, inside, start: this.match.time } };
         // With both mouse buttons down, keep the arm load while steering the leg.
         const g = this.leg?.id === id ? this.leg : this.hand?.id === id ? this.hand : null;
         if (g) {
@@ -99,27 +101,31 @@ export class Gestures {
             g.dy = y - g.y;
         }
     }
-    tick(move, turn) {
-        const { player } = this.match;
-        if (player.down || player.recovering) this.clear();
+    sample(move, turn, sign) {
         const scale = Math.min(110, innerHeight * 0.16, innerWidth * 0.18);
         const view = this.camera.getWorldDirection(new Vector3());
         const yaw = Math.atan2(-view.x, -view.z);
         const vector = (x, z) => new Vector3(x, 0, z).divideScalar(scale).applyAxisAngle(new Vector3(0, 1, 0), yaw);
         const pull = this.hand ? vector(this.hand.dx, this.hand.dy).clampLength(0, 1) : null;
-        const cmd = { move, turn, pull, aim: {}, kick: null };
+        const cmd = {
+            x: sign * move.x,
+            z: sign * move.z,
+            turn,
+            px: sign * (pull?.x ?? 0),
+            pz: sign * (pull?.z ?? 0),
+            leg: 0,
+            dx: 0,
+            dy: 0,
+            dz: 0,
+        };
         if (this.leg) {
             const g = this.leg;
             const drag = vector(g.dx, Math.max(0, g.dy)).multiplyScalar(0.55).clampLength(0, 0.65);
             drag.y = Math.min(0.85, Math.max(0, (-g.dy / scale) * 0.55));
-            g.hook.pivot = turn;
-            const result = hookCommand(this.match, g.hook, drag);
-            // The entry step positions a foot. Only deliberate player movement
-            // can supply a push against the blocked leg.
-            if (result.reap) result.reap.drive = move.clone();
-            if (!move.lengthSq() && result.step) move.copy(result.step);
-            if (this.match.hooked) g.wasHooked = true;
-            Object.assign(cmd, result);
+            cmd.leg = (g.hook.inside ? 2 : 0) + (g.hook.targetSide === 'left' ? 1 : 2);
+            cmd.dx = drag.x * sign;
+            cmd.dy = drag.y;
+            cmd.dz = drag.z * sign;
         }
         return cmd;
     }
@@ -132,7 +138,7 @@ export class Gestures {
         label.hidden =
             (this.leg?.wasHooked &&
                 !block &&
-                (!this.match.opponent.upright() || this.match.opponent.onMat || this.match.opponent.recovering)) ||
+                (!this.match.opponent.upright || this.match.opponent.onMat || this.match.opponent.recovering)) ||
             !(hook || suggest) ||
             !!hook?.fired ||
             (lesson && stage !== 2 && stage !== 3);
@@ -155,7 +161,18 @@ export class Gestures {
         }
         if (label.textContent !== message) label.textContent = message;
     }
-    draw(stage) {
+    hide() {
+        this.clear();
+        this.match = null;
+        for (const id of ['chest', 'left', 'right', 'inside', 'direction', 'leg-guide']) ring(id).hidden = true;
+    }
+    draw(stage, frame) {
+        this.match = frame;
+        if (frame.player.down || frame.player.recovering) this.clear();
+        if (this.leg) {
+            this.leg.hook.fired = frame.fired;
+            this.leg.wasHooked ||= frame.hooked;
+        }
         const ready = this.match.shoulderReady && !this.leg;
         const selected = this.match.opponent.onMat || this.match.opponent.recovering ? null : this.leg?.hook.targetSide;
         this.legGuide(stage, ready);
@@ -182,7 +199,9 @@ export class Gestures {
         const arrow = ring('direction');
         const g = selected ? this.leg : this.hand;
         if (ready && (!g || Math.hypot(g.dx, g.dy) < 10)) {
-            const dir = this.match.throwDirection.applyQuaternion(this.camera.quaternion.clone().invert());
+            const dir = new Vector3()
+                .copy(this.match.throwDirection)
+                .applyQuaternion(this.camera.quaternion.clone().invert());
             const angle = Math.atan2(-dir.y, dir.x);
             const p = this.point('chest');
             arrow.hidden = false;
@@ -192,7 +211,9 @@ export class Gestures {
             return;
         }
         if (selected && this.match.hooked && this.match.blockDirection) {
-            const dir = this.match.blockDirection.clone().applyQuaternion(this.camera.quaternion.clone().invert());
+            const dir = new Vector3()
+                .copy(this.match.blockDirection)
+                .applyQuaternion(this.camera.quaternion.clone().invert());
             const angle = Math.atan2(-dir.y, dir.x);
             const p = this.point('chest');
             arrow.hidden = false;

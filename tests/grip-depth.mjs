@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Vector3, Quaternion } from 'three';
-import { JudoMatch, READY, HZ, TUNING } from '../src/judo/sim.js';
+import { JudoMatch, READY, HZ, TUNING } from '../src/judo/simulation/world.js';
 
 await READY;
 const local = (point, body) =>

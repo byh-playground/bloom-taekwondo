@@ -134,32 +134,10 @@ await stageBrowserRelease({ outDir });
 await rm('site/entry.js');
 await verifyBrowserRelease({ outDir });
 
-// BLOOM Judo mockup: separate entry, bundled standalone into the same site
-// so it deploys beside the taekwondo game without touching its runtime.
-const judoBundle = await build({
-    entryPoints: ['src/judo/main.js'],
-    bundle: true,
-    minify: true,
-    format: 'esm',
-    target: 'es2022',
-    write: false,
-});
-const judoHtml = (await readFile('judo.html', 'utf8'))
-    .replace(/<script type="importmap">[\s\S]*?<\/script>/, '')
-    .replace(
-        /<script type="module" src="\.\/src\/judo\/main\.js"><\/script>/,
-        () =>
-            '<script type="module">' +
-            judoBundle.outputFiles[0].text.replace(/<\/script/gi, '<\\/script') +
-            '</script>',
-    );
-await writeFile('site/judo.html', judoHtml);
-await writeFile('judo-portable.html', judoHtml);
-
 // Keep the lab playable from file:// as well as Pages.
-async function bundleSword(file, define = {}) {
+async function bundleGame(game, file, define = {}) {
     const output = await build({
-        entryPoints: ['src/sword/' + file + '.js'],
+        entryPoints: ['src/' + game + '/' + file + '.js'],
         bundle: true,
         minify: true,
         write: false,
@@ -170,13 +148,16 @@ async function bundleSword(file, define = {}) {
     });
     return output.outputFiles[0].text;
 }
-const swordMain = await bundleSword('main', {
-    GAME_VERSION: JSON.stringify(pkg.version),
-    WORKER_CODE: JSON.stringify(await bundleSword('session/worker')),
-});
-const swordPage = (await readFile('src/sword/index.html', 'utf8')).replace(
-    '<script type="module"></script>',
-    () => '<script type="module">' + swordMain.replace(/<\/script/gi, '<\\/script') + '</script>',
-);
-await mkdir('site/sword', { recursive: true });
-await writeFile('site/sword/index.html', swordPage);
+for (const game of ['sword', 'judo']) {
+    const main = await bundleGame(game, 'main', {
+        GAME_VERSION: JSON.stringify(pkg.version),
+        WORKER_CODE: JSON.stringify(await bundleGame(game, 'session/worker')),
+    });
+    const html = (await readFile('src/' + game + '/index.html', 'utf8')).replace(
+        '<script type="module"></script>',
+        () => '<script type="module">' + main.replace(/<\/script/gi, '<\\/script') + '</script>',
+    );
+    await mkdir('site/' + game, { recursive: true });
+    await writeFile('site/' + game + '/index.html', html);
+    if (game === 'judo') await writeFile('judo-portable.html', html);
+}
