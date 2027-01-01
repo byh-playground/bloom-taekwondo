@@ -274,6 +274,14 @@ export class MatchFeel {
         this.#scene.paint(frame, this, this.#view);
         this.#effects.paint(frame, this.#motion.matches);
     }
+    paintReplay(pose, clip, cut) {
+        this.#scene.paintReplay(pose, clip, cut);
+        this.#effects.paintReplay(pose, clip, cut, this.#motion.matches);
+    }
+    endReplay() {
+        this.#effects.reset();
+        this.#scene.endReplay();
+    }
     finish(match, stage) {
         if (this.#finished || match.phase !== 'result') return;
         this.#finished = true;

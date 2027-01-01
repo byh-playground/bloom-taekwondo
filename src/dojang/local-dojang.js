@@ -1,3 +1,4 @@
+import { DojangFrameCodec } from './frame-codec.js';
 import { DojangInputMailbox } from './input-mailbox.js';
 
 // Window-side local scene lifecycle. No display ACK controls its simulation.
@@ -83,7 +84,7 @@ export class LocalDojang {
         if (event.type === 'local-ack') {
             if (event.revision === this.#revision) this.#mailbox?.ack(event.lane, performance.now());
         } else if (event.type === 'local-confirmed') {
-            this.#critical = event;
+            this.#critical = DojangFrameCodec.scoreOnly(event);
             if (event.stable.match?.phase === 'result' || event.stable.boards?.arcade?.ended) this.#phase = 'ended';
             this.#confirm(event.stable);
         } else if (event.type === 'local-error') this.#error(event.error);
@@ -103,5 +104,6 @@ export class LocalDojang {
         this.#host.send({ type: 'local-close', epoch: this.#epoch });
         this.#phase = 'idle';
         this.#mailbox = null;
+        this.#critical = null;
     }
 }

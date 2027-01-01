@@ -137,6 +137,8 @@ export class OnlineAuthority {
         ]);
         if (key === this.#critical) return;
         this.#critical = key;
+        const replay = match.phase === 'result' && this.#duel.adapter.takeReplay(match);
+        if (replay) stable = { ...stable, match: { ...match, replay } };
         this.#event({ type: 'duel-confirmed', confirmed, stable });
     }
     close() {

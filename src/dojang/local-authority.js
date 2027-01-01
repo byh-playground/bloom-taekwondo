@@ -1,6 +1,7 @@
 import { createDeadlineScheduler } from '../../sdk/simloop.js';
 import { AttackBuffer, ATTACK_BUFFER_SECONDS } from './combat.js';
 import { Dojang } from './simulation.js';
+import { ReplayHistory } from './replay-history.js';
 import { InputTiming } from './input-timing.js';
 import { LobbyScenario } from './lobby-scenario.js';
 import { Demonstration } from './showcase.js';
@@ -31,6 +32,7 @@ export class LocalAuthority {
     #push = null;
     #show = false;
     #critical = null;
+    #history;
     constructor({ mode, paused, publish, event, nextDemo, tourStage, best }) {
         this.#nextDemo = nextDemo;
         this.#mode = mode;
@@ -42,7 +44,8 @@ export class LocalAuthority {
             this.#lobby = new LobbyScenario();
             this.#frame = this.#lobby.step();
         } else {
-            this.#game = new Dojang({ mode, tourStage, best });
+            if (mode === 'ring' || (mode === 'match' && tourStage === undefined)) this.#history = new ReplayHistory();
+            this.#game = new Dojang({ mode, tourStage, best, history: this.#history });
             this.#frame = this.#game.advance({ dt: STEP, x: 0, z: 0 });
         }
         this.#scheduler = createDeadlineScheduler({
@@ -184,6 +187,7 @@ export class LocalAuthority {
         ]);
         if (key === this.#critical) return;
         this.#critical = key;
+        const replay = match?.phase === 'result' && this.#history?.take(match);
         const stats = (body) => ({ last: body.last, hits: body.hits, poise: body.poise });
         this.#event({
             type: 'local-confirmed',
@@ -193,7 +197,7 @@ export class LocalAuthority {
                 ...(f.boards ? { boards: f.boards } : {}),
                 ...(f.opponent ? { opponent: stats(f.opponent) } : {}),
                 targetPoise: f.targetPoise,
-                match,
+                match: replay ? { ...match, replay } : match,
             },
         });
     }

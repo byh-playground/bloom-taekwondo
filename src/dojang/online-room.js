@@ -1,4 +1,5 @@
 import { DuelPerspective } from './duel-perspective.js';
+import { DojangFrameCodec } from './frame-codec.js';
 import { DojangInputMailbox } from './input-mailbox.js';
 import { connectInvite, connectOneToOneMatch } from '../../sdk/transport.js';
 import { bindSimulationPacketTransport } from '../../sdk/simulation-host.js';
@@ -336,7 +337,7 @@ export class OnlineDuel {
         if (!this.#generation || event.generation !== this.#generation) return;
         if (event.type === 'input-ack') this.#mailbox?.ack(event.lane, performance.now());
         if (event.type === 'duel-confirmed' && event.confirmed > this.#confirmed) {
-            this.#critical = event;
+            this.#critical = this.#phase === 'active' ? DojangFrameCodec.scoreOnly(event) : event;
             if (this.#phase === 'active') {
                 this.#confirmed = event.confirmed;
                 const stable = DuelPerspective.confirmed(event.stable, this.guest);
@@ -367,7 +368,11 @@ export class OnlineDuel {
                 targetPoise: opponent.poise,
                 net: { ...frame.net, confirmed },
             };
+        } else if (this.#critical?.stable.match?.replay && frame.match?.phase === 'result') {
+            // The result arrived during warm-up, before the first live pose.
+            frame = { ...frame, match: this.#critical.stable.match };
         }
+        if (this.#critical?.stable.match?.replay) this.#critical = DojangFrameCodec.scoreOnly(this.#critical);
         this.#confirmed = Math.max(this.#confirmed, frame.net.confirmed);
         const view = DuelPerspective.view(frame, this.guest);
         this.#recordResult(view.match);
