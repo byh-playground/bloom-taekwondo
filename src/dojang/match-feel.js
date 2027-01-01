@@ -57,6 +57,7 @@ class FighterCues {
         return {
             ...response,
             clock,
+            id: last.id,
             kind: last.kind,
             point: last.impact,
             speed: last.speed,
@@ -230,7 +231,7 @@ export class MatchFeel {
         const hits = [a, b].filter(Boolean).sort((x, y) => y.weight - x.weight);
         this.#pending = { hits, duel, cliff: !!frame.match?.ring, pose: frame.contactPose };
     }
-    #strike(clock) {
+    #strike(clock, motionClock, away) {
         const { hits, duel, cliff, pose } = this.#pending;
         this.#pending = null;
         const [lead, second] = hits;
@@ -250,7 +251,7 @@ export class MatchFeel {
             if (!hit.secondary && hit.broken && !hit.ko) this.#sound.play('break', 0.5, pan);
             else if (!hit.secondary && cliff && hit.weight >= RESPONSE.heavy.weight)
                 this.#sound.play('rush', 0.42, pan);
-            this.#effects.hit(hit);
+            this.#effects.hit(hit, motionClock, away, this.#motion.matches);
         }
         if (this.#motion.matches) return;
         const direction = new Vector3().copy(lead.incoming ?? { x: 0, y: 0, z: 0 });
@@ -297,7 +298,8 @@ export class MatchFeel {
             if (frame.match.phase === 'fighting') this.#sound.play('bell', 0.7);
         }
         this.#camera.setEnabled(!this.#motion.matches);
-        if (this.#pending && clock >= (this.#pending.pose?.clock ?? clock) - 1e-6) this.#strike(clock);
+        if (this.#pending && clock >= (this.#pending.pose?.clock ?? clock) - 1e-6)
+            this.#strike(clock, replay?.contactTime ?? frame.clock, !!frame.redSeat);
         const left = frame.redSeat ? this.red : this.blue;
         const right = frame.redSeat ? this.blue : this.red;
         left.paint(frame, clock, this.#sound, this.#pan(frame.parts[1][0]), this.#motion.matches);
@@ -362,7 +364,7 @@ export class MatchFeel {
             const contactPose = { ...contact, clock: elapsed };
             this.confirmed({ ...contact, contactPose }, elapsed, contact.redSeat);
         }
-        this.present(pose, { clip, cut, elapsed });
+        this.present(pose, { clip, cut, elapsed, contactTime: contact?.clock });
     }
     endReplay() {
         this.reset();

@@ -8,6 +8,7 @@ assert.deepEqual(
     Plan.browser('smoke').map((s) => s.file),
     basic,
 );
+assert.deepEqual(names('sdk/particles.js', 'src/dojang/impact-particles.js'), [...basic, 'feedback.browser.mjs']);
 assert.deepEqual(names('README.md', 'package.json'), basic);
 assert.deepEqual(names('src/dojang/sound.js', 'assets/flower-step.mp3'), [...basic, 'feedback.browser.mjs']);
 assert.deepEqual(names('src/dojang/boards.js', 'src/dojang/tour.js'), [
