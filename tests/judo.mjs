@@ -101,30 +101,60 @@ console.log('ground aim, one-shot kick and landing ok');
 
 // Hold a single mat coordinate during the pivot. Repeat the same entry
 // without each component to distinguish a sweep from an automatic throw.
-for (const omit of ['turn', 'placement', 'kick', null]) {
+for (const [omit, release] of [
+    ['turn', 171],
+    ['placement', 171],
+    ['kick', 171],
+    ['headFirst', 166],
+    [null, 169],
+    [null, 171],
+    [null, 175],
+    ['earlyReturn', 171],
+]) {
     const m = new JudoMatch();
     let released = false;
+    let scored = false;
+    let clearance = 0;
+    const clean = !omit || omit === 'earlyReturn';
     let point;
     for (let i = 0; i < 4 * HZ; i++) {
-        const turn = omit !== 'turn' && i >= 125 && i < 286;
+        const turn = omit !== 'turn' && i >= 125 && i < (omit === 'earlyReturn' ? release : 286);
         if (i === 145) {
             const dir = m.opponent.root.clone().sub(m.player.root).normalize();
             point = m.player.root.clone().addScaledVector(dir, 0.44);
         }
-        const right = omit !== 'placement' && i >= 145 && i < 171 ? point : null;
+        const right = omit !== 'placement' && i >= 145 && i < release ? point : null;
         const move =
             i < 56 || (i >= 125 && i < 175)
                 ? new Vector3(1.85, 0, 0)
                 : i < 96
                   ? new Vector3()
                   : new Vector3(0, 0, 1.85);
-        m.step({ move, turn, kick: omit !== 'kick' && i === 171 ? 'right' : null, aim: { right } });
+        const snap = m.step({ move, turn, kick: omit !== 'kick' && i === release ? 'right' : null, aim: { right } });
+        const opponent = m.opponent;
+        if (i >= release) {
+            clearance = Math.max(
+                clearance,
+                Math.min(opponent.footPosition('left').y, opponent.footPosition('right').y),
+            );
+            if (!scored && snap.ippons) {
+                const torso = opponent.bodies[1];
+                const face = new Vector3(1, 0, 0).applyQuaternion(torso.rotation());
+                assert.ok(face.y > 0.64 && torso.translation().y < 0.3, 'land on the back');
+                assert.ok(i - release < HZ && m.player.upright(), 'controlled landing in the same action');
+                scored = true;
+            }
+        }
         if (m.opponent.falls && !m.gripped) released = true;
     }
-    assert.equal(m.opponent.falls, omit ? 0 : 1);
-    if (!omit) {
+    assert.equal(m.snapshot().ippons, clean ? 1 : 0, `landing: ${omit} at ${release}`);
+    if (clean) {
+        assert.ok(clearance > 0.6, 'both feet should leave the mat');
+        assert.equal(m.opponent.falls, 1);
         assert.equal(m.player.falls, 0);
         assert.ok(released, 'release grip after the fall');
+        m.reset();
+        assert.equal(m.snapshot().ippons, 0);
     }
 }
 console.log('pivot, sweep and release ok');

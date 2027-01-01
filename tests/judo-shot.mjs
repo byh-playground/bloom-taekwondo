@@ -38,8 +38,15 @@ page.on('console', (m) => {
 async function openMatch(view) {
     await view.addInitScript(() => {
         let clock = 0;
+        let queue = [];
         performance.now = () => clock;
-        window.requestAnimationFrame = (callback) => (window.frameStep = () => callback((clock += 1000 / 30)));
+        window.requestAnimationFrame = (callback) => queue.push(callback);
+        window.frameStep = (ticks = 4) => {
+            const callbacks = queue;
+            queue = [];
+            clock += (ticks * 1000) / 120;
+            for (const callback of callbacks) callback(clock);
+        };
     });
     await view.goto(`http://localhost:${port}/judo.html`);
     await view.waitForFunction(() => globalThis.__judo, null, { polling: 50, timeout: 20000 });
@@ -55,11 +62,54 @@ function sample(view, frames, side = 'right') {
         [frames, side],
     );
 }
+// Reproduce the entry with browser input alone. Stop the test clock
+// between gestures so the result is independent of WebGL throughput.
 await openMatch(page);
+async function advance(ticks) {
+    return page.evaluate((n) => {
+        while (n > 0) {
+            const count = Math.min(12, n);
+            window.frameStep(count);
+            n -= count;
+        }
+        return Math.round(globalThis.__judo.match.time * 120);
+    }, ticks);
+}
+await page.keyboard.down('KeyD');
+await advance(56);
+await page.keyboard.up('KeyD');
+await advance(40);
+await page.keyboard.down('KeyS');
+await advance(29);
+await page.keyboard.up('KeyS');
+await page.keyboard.down('Space');
+await page.keyboard.down('KeyD');
+assert.equal(await advance(20), 145);
+await page.mouse.move(657, 547);
+await page.mouse.down({ button: 'right' });
+console.log('placement', await page.evaluate(() => globalThis.__judo.command().aim.right));
+await advance(26);
+await page.mouse.up({ button: 'right' });
+await advance(4);
+await page.keyboard.up('KeyD');
+await page.keyboard.down('KeyS');
+await advance(40);
+await shot(page, 'ippon-air');
+await advance(55);
+await shot(page, 'ippon-landing');
+assert.equal(await page.evaluate(() => globalThis.__judo.match.snapshot().ippons), 1);
+assert.equal(await page.locator('#toast').innerText(), '한판!');
+await page.keyboard.up('Space');
+await page.keyboard.up('KeyS');
+await page.keyboard.press('KeyR');
+assert.equal(await page.evaluate(() => globalThis.__judo.match.snapshot().ippons), 0);
+
 await page.keyboard.down('KeyD');
 await sample(page, 14);
 await page.keyboard.up('KeyD');
-assert.ok((await sample(page, 16)).grip);
+const clinch = await sample(page, 16);
+
+assert.ok(clinch.grip, 'a new grip should not inherit the previous throw’s wrist stretch');
 await page.mouse.move(635, 520);
 await page.mouse.down({ button: 'right' });
 await page.keyboard.down('Space');

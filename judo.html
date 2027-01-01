@@ -68,6 +68,17 @@
                 transition: opacity 0.25s;
                 pointer-events: none;
             }
+            #toast.ippon {
+                top: 13%;
+                color: #ffdf74;
+                font-size: clamp(36px, min(9vh, 12vw), 76px);
+                font-weight: 900;
+                letter-spacing: -0.045em;
+                text-shadow:
+                    0 3px 0 #6b3821,
+                    0 6px 18px #101a2e;
+                transition: none;
+            }
             .bar {
                 position: fixed;
                 bottom: 14px;
@@ -151,6 +162,11 @@
             #foot-right {
                 right: 22px;
             }
+            @media (orientation: portrait) {
+                #toast.ippon {
+                    top: max(118px, 22%);
+                }
+            }
             @media (max-width: 640px) {
                 #title h1 {
                     font-size: 17px;
@@ -217,12 +233,12 @@
             <h1>BLOOM 유도</h1>
             <p>
                 <span class="desktop"
-                    >WASD 이동 · 스페이스로 등 돌리기<br />좌클릭은 왼발 · 우클릭은 오른발<br />누른 채 매트에 발을
-                    놓고, 떼면 위로 쓸어 올립니다</span
+                    >WASD 이동 · 스페이스로 등 돌리기<br />좌클릭은 왼발 · 우클릭은 오른발<br />발을 넣고 버튼을 떼면
+                    메칩니다</span
                 >
                 <span class="mobile"
-                    >스틱으로 이동 · 등 돌리기도 끌어서 이동<br />발 버튼을 끌어 디딜 곳을 정하고<br />손을 떼면 위로
-                    쓸어 올립니다</span
+                    >스틱으로 이동 · 등 돌리기도 끌어서 이동<br />발 버튼을 끌어 디딜 곳을 정하고<br />손을 떼면
+                    메칩니다</span
                 >
             </p>
         </div>
@@ -230,8 +246,8 @@
         <div id="toast"></div>
         <div id="stick"><div id="knob"></div></div>
         <button class="foot" id="turn">등 돌리기<small>누른 채 이동</small></button>
-        <div class="foot" id="foot-left">왼발<small>떼면 올리기</small></div>
-        <div class="foot" id="foot-right">오른발<small>떼면 올리기</small></div>
+        <div class="foot" id="foot-left">왼발<small>떼면 메치기</small></div>
+        <div class="foot" id="foot-right">오른발<small>떼면 메치기</small></div>
         <div class="bar">
             <button id="reset">초기화 (R)</button>
         </div>
