@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
 const root = process.cwd();
-const shot = (page, name) => page.screenshot({ path: join(tmpdir(), `judo-ground-${name}.png`) });
+const shot = (page, name) => page.screenshot({ path: join(tmpdir(), `judo-place-${name}.png`) });
 const types = {
     '.html': 'text/html',
     '.js': 'text/javascript',
@@ -62,8 +62,15 @@ function sample(view, frames, side = 'right') {
         [frames, side],
     );
 }
-// Reproduce the entry with browser input alone. Stop the test clock
-// between gestures so the result is independent of WebGL throughput.
+function input(view) {
+    return view.evaluate(() => globalThis.__judo.command());
+}
+function chosen({ aim }) {
+    assert.equal(Number(Boolean(aim.left)) + Number(Boolean(aim.right)), 1, 'only one foot should be placed');
+    return aim.left ? 'left' : 'right';
+}
+// Reproduce the entry with browser input alone, including pressing the
+// secondary button while the primary button is still held.
 await openMatch(page);
 async function advance(ticks) {
     return page.evaluate((n) => {
@@ -86,11 +93,15 @@ await page.keyboard.down('Space');
 await page.keyboard.down('KeyD');
 assert.equal(await advance(20), 145);
 await page.mouse.move(657, 547);
-await page.mouse.down({ button: 'right' });
-console.log('placement', await page.evaluate(() => globalThis.__judo.command().aim.right));
+await page.mouse.down();
+assert.equal(chosen(await input(page)), 'right');
 await advance(26);
-await page.mouse.up({ button: 'right' });
+await page.mouse.down({ button: 'right' });
+assert.equal((await input(page)).kick, 'right');
 await advance(4);
+await page.mouse.up({ button: 'right' });
+await page.mouse.up();
+assert.equal((await input(page)).kick, null, 'releasing both buttons should not kick');
 await page.keyboard.up('KeyD');
 await page.keyboard.down('KeyS');
 await advance(40);
@@ -111,48 +122,69 @@ const clinch = await sample(page, 16);
 
 assert.ok(clinch.grip, 'a new grip should not inherit the previous throw’s wrist stretch');
 await page.mouse.move(635, 520);
-await page.mouse.down({ button: 'right' });
+await page.mouse.down();
 await page.keyboard.down('Space');
 await page.keyboard.down('KeyA');
-const turning = await sample(page, 15);
+const turning = await sample(page, 15, chosen(await input(page)));
 assert.ok(turning.turn && turning.aim && turning.move.x < 0);
 await shot(page, 'turn');
 await page.keyboard.up('Space');
 await page.keyboard.up('KeyA');
-await page.mouse.up({ button: 'right' });
+await page.mouse.up();
 assert.equal((await sample(page, 1)).turn, false);
-for (const button of ['left', 'right']) {
+
+// The same primary button can place either foot. A fresh right press
+// kicks the placed foot even after letting go and moving the pointer away.
+for (const [side, x, y, dy] of [
+    ['left', 455, 509, -44],
+    ['right', 513, 565, 44],
+]) {
     await page.keyboard.press('KeyR');
     await sample(page, 18);
-    await page.mouse.move(545, 532);
-    await page.mouse.down({ button });
-    const near = await sample(page, 9, button);
-    await page.mouse.move(565, 375, { steps: 4 });
-    const far = await sample(page, 10, button);
-    await shot(page, 'place-' + button);
-    const held = await sample(page, 5, button);
-    assert.deepEqual(held.aim, far.aim, 'camera movement must not change the mat point');
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    assert.equal(chosen(await input(page)), side);
+    const near = await sample(page, 4, side);
+    await page.mouse.move(x + 30, y + dy, { steps: 4 });
+    const far = await sample(page, 9, side);
     assert.equal(far.aim.y, 0);
-    assert.ok(far.aim.z < near.aim.z - 0.1, 'dragging up moves across the mat');
+    assert.ok((far.aim.z - near.aim.z) * Math.sign(dy) > 0.05, 'drag should move the target along the mat');
+    await page.mouse.up();
+    await page.mouse.move(640, 530);
+    assert.equal((await input(page)).kick, null, 'primary release must not kick');
+    const held = await sample(page, 5, side);
+    assert.deepEqual(held.aim, far.aim, 'the mat point should stay put');
     assert.ok(held.foot.y < 0.27, 'placement stays low');
-    await page.mouse.up({ button });
-    assert.equal((await sample(page, 0, button)).kick, button);
-    const high = await sample(page, 7, button);
-    await shot(page, 'kick-' + button);
-    const down = await sample(page, 17, button);
-    console.log(button, 'placement, peak, landing', held.foot.y, high.foot.y, down.foot.y);
+    await shot(page, 'place-' + side);
+    await page.mouse.down({ button: 'right' });
+    assert.equal((await input(page)).kick, side);
+    const high = await sample(page, 7, side);
+    await shot(page, 'kick-' + side);
+    await page.mouse.move(650, 520);
+    assert.equal((await input(page)).kick, null, 'held right button must not repeat');
+    const down = await sample(page, 17, side);
+    await page.mouse.up({ button: 'right' });
+    assert.equal((await input(page)).kick, null);
+    console.log(side, 'placement, peak, landing', held.foot.y, high.foot.y, down.foot.y);
     assert.ok(Math.abs(held.foot.z - held.aim.z) < 0.18, 'the foot must travel across the mat');
     assert.equal(high.aim, null);
     assert.equal(high.kick, null);
     assert.ok(high.foot.y > held.foot.y + 0.3);
     assert.ok(down.foot.y < high.foot.y - 0.25);
 }
+await page.keyboard.press('KeyR');
+await page.mouse.down({ button: 'right' });
+assert.ok(['left', 'right'].includes((await input(page)).kick), 'right click alone should kick');
+await sample(page, 1);
+await page.mouse.up({ button: 'right' });
+assert.equal((await input(page)).kick, null);
+await page.keyboard.press('KeyR');
 await page.keyboard.down('Space');
 await page.mouse.down();
 await page.evaluate(() => window.dispatchEvent(new Event('blur')));
 await page.mouse.up();
-const blurred = await sample(page, 0, 'left');
-assert.ok(!blurred.turn && !blurred.aim && !blurred.kick);
+const blurred = await input(page);
+assert.ok(!blurred.turn && !blurred.aim.left && !blurred.aim.right && !blurred.kick);
 await page.keyboard.up('Space');
 
 // Mobile viewport + touch buttons.
@@ -165,30 +197,36 @@ await openMatch(mobile);
 await sample(mobile, 18);
 await shot(mobile, '6-mobile');
 const touch = await mobile.context().newCDPSession(mobile);
-const box = await mobile.locator('#foot-right').boundingBox();
+const box = await mobile.locator('#foot-place').boundingBox();
 const x = box.x + box.width / 2;
 const y = box.y + box.height / 2;
-await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-const start = await mobile.evaluate(() => globalThis.__judo.command().aim.right);
-await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 100 }] });
-const dragged = await mobile.evaluate(() => globalThis.__judo.command());
-assert.ok(dragged.aim.right && !dragged.aim.left);
-assert.ok(dragged.aim.right.z < start.z - 0.1);
-assert.equal(dragged.aim.right.y, 0);
-const low = await sample(mobile, 9);
+const sendTouch = (type, ...touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+await sendTouch('touchStart', { x, y });
+await sendTouch('touchMove', { x, y: y - 70 });
+const dragged = await input(mobile);
+const side = chosen(dragged);
+assert.equal(dragged.aim[side].y, 0);
+await sample(mobile, 9, side);
 await shot(mobile, 'mobile-drag');
-await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-const lifted = await sample(mobile, 7);
+await sendTouch('touchEnd');
+assert.equal((await input(mobile)).kick, null);
+const low = await sample(mobile, 4, side);
+assert.deepEqual(low.aim, dragged.aim[side]);
+const kickBox = await mobile.locator('#foot-kick').boundingBox();
+await sendTouch('touchStart', { x: kickBox.x + kickBox.width / 2, y: kickBox.y + kickBox.height / 2 });
+assert.equal((await input(mobile)).kick, side);
+const lifted = await sample(mobile, 7, side);
 assert.equal(lifted.aim, null);
 assert.ok(lifted.foot.y > low.foot.y + 0.3);
-await shot(mobile, 'release');
+await shot(mobile, 'mobile-kick');
+await sendTouch('touchEnd');
+assert.equal((await input(mobile)).kick, null);
 await sample(mobile, 17);
 // Two thumbs can turn, move and aim together. Cancelling must not leave
 // the player turning, walking or balancing on one leg.
 const pad = await mobile.locator('#turn').boundingBox();
 const turn = { id: 1, x: pad.x + pad.width / 2, y: pad.y + pad.height / 2 };
 const foot = { id: 2, x, y };
-const sendTouch = (type, ...touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
 await sendTouch('touchStart', turn);
 assert.equal(await mobile.evaluate(() => globalThis.__judo.command().turn), true);
 await sendTouch('touchEnd');
@@ -196,12 +234,12 @@ assert.equal(await mobile.evaluate(() => globalThis.__judo.command().turn), fals
 await sendTouch('touchStart', turn, foot);
 await sendTouch('touchMove', { ...turn, x: turn.x + 50 }, { ...foot, y: y - 100 });
 const combined = await mobile.evaluate(() => globalThis.__judo.command());
-assert.ok(combined.turn && combined.move.x > 0 && combined.aim.right);
+assert.ok(combined.turn && combined.move.x > 0 && chosen(combined));
 await sample(mobile, 10);
 await shot(mobile, 'turn-drag');
 await sendTouch('touchCancel');
 const cancelled = await mobile.evaluate(() => globalThis.__judo.command());
-assert.ok(!cancelled.kick && !cancelled.turn && !cancelled.aim.right && cancelled.move.x === 0);
+assert.ok(!cancelled.kick && !cancelled.turn && !cancelled.aim.right && !cancelled.aim.left && cancelled.move.x === 0);
 await browser.close();
 server.close();
 console.log('done');
