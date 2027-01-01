@@ -5,6 +5,11 @@ on:
     push:
         branches: [main]
     workflow_dispatch:
+        inputs:
+            publish:
+                description: 전체 검사 통과 후 main을 Pages에 다시 게시
+                type: boolean
+                default: false
 permissions:
     contents: read
 concurrency:
@@ -29,28 +34,52 @@ jobs:
                   BASE_SHA: ${{ github.event.pull_request.base.sha }}
             - run: npm run build
             - run: npm test
-            - run: CHROMIUM_EXECUTABLE_PATH="$(which google-chrome)" npm run test:browser
+            - name: Browser checks
+              env:
+                  BASE_SHA: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  export CHROMIUM_EXECUTABLE_PATH="$(which google-chrome)"
+                  case "$GITHUB_EVENT_NAME" in
+                      pull_request) npm run test:browser:changed ;;
+                      workflow_dispatch) npm run test:browser:full ;;
+                      push) npm run test:browser ;;
+                  esac
             - run: node sdk/browser-build.mjs verify site
-            - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+            - if: (github.event_name == 'push' || inputs.publish) && github.ref == 'refs/heads/main'
               uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
               with:
                   path: site
     retrain:
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'push'
         runs-on: ubuntu-latest
         timeout-minutes: 20
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
             - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
               with:
                   node-version: 24
-            - uses: actions/setup-python@v6
+            - id: plan
+              name: Check training inputs
+              env:
+                  BASE_SHA: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  node --input-type=module <<'JS' >> "$GITHUB_OUTPUT"
+                  import { VerificationPlan } from './tests/verification-plan.mjs';
+                  const full = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+                  console.log('train=' + (full || VerificationPlan.retrain(VerificationPlan.changed())));
+                  JS
+            - if: steps.plan.outputs.train == 'true'
+              uses: actions/setup-python@v6
               with:
                   python-version: '3.12'
-            - run: pip install numpy==2.3.5
-            - run: npm ci --no-audit --no-fund
             - name: Train without existing weights and validate the Colab export
+              if: steps.plan.outputs.train == 'true'
               run: |
+                  pip install numpy==2.3.5
+                  npm ci --no-audit --no-fund
                   python training/colab_run.py numpy "$RUNNER_TEMP/bloom-export"
                   python -m zipfile -t "$RUNNER_TEMP"/bloom-export/*.zip
                   git diff --exit-code -- src/controller.json
@@ -63,8 +92,10 @@ jobs:
             channel: nightly
             commit_sha: ${{ github.sha }}
     pages:
-        needs: test
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        needs: [test, retrain]
+        if: >-
+            !cancelled() && needs.test.result == 'success' && github.ref == 'refs/heads/main' &&
+            (github.event_name == 'push' || (inputs.publish && needs.retrain.result == 'success'))
         runs-on: ubuntu-latest
         permissions:
             contents: read

@@ -185,39 +185,45 @@ try {
     await queued(touch, '장외전');
     assert.equal(joins.at(-1), 'ring');
     await press(touch, '#online-cancel');
-    await both((p) => choose(p, 'sparring'));
-    const secondPair = await start(false, 0);
-    assert.deepEqual(joins, ['ring', 'sparring', 'ring', 'ring', 'sparring', 'sparring']);
-    await pc.keyboard.down('a');
-    try {
-        await pc.waitForFunction(() => +document.querySelector('#arena').dataset.x < -2.9);
-    } finally {
-        await pc.keyboard.up('a');
+    // The fast path starts the new pair on the cliff. The full run also
+    // waits out an actual 60-second draw and switches that same pair to ring.
+    const quick = process.argv.includes('--quick');
+    const draws = quick ? 0 : 1;
+    const mode = quick ? 'ring' : 'sparring';
+    await both((p) => choose(p, mode));
+    const secondPair = await start(quick, 0);
+    assert.deepEqual(joins, ['ring', 'sparring', 'ring', 'ring', mode, mode]);
+    if (!quick) {
+        await pc.keyboard.down('a');
+        try {
+            await pc.waitForFunction(() => +document.querySelector('#arena').dataset.x < -2.9);
+        } finally {
+            await pc.keyboard.up('a');
+        }
+        await both((p) => p.waitForSelector('#arena[data-match-phase="fighting"]:not([data-ring-loss])'));
+        await both((p) => p.waitForSelector('#match-result[open]', { timeout: 90000 }));
+        await both((p) => state(p, 'available'));
+        for (const p of pages) {
+            assert.equal(await p.locator('#arena').getAttribute('data-match-reason'), 'time');
+            assert.equal(await p.locator('#arena').getAttribute('data-winner'), 'draw');
+            await score(p, 0, 1);
+        }
+        const switchMode = async (sender, receiver, ring, touchWins) => {
+            const label = ring ? '장외전' : '기본 겨루기';
+            await press(sender, '#rematch-switch');
+            await Promise.all([state(sender, 'waiting'), state(receiver, 'offered')]);
+            assert.ok((await receiver.locator('#rematch-status').textContent()).includes(label));
+            assert.equal(await receiver.locator('#rematch-switch').innerText(), label + ' 수락');
+            await both((p) => score(p, touchWins, 1));
+            await press(receiver, '#rematch-switch');
+            assert.deepEqual(await start(ring, touchWins), secondPair, 'keep the same WebRTC peer and seat');
+            assert.equal(joins.length, 6, 'switching modes should not rejoin the queue');
+        };
+        await switchMode(pc, touch, true, 0);
     }
-    await both((p) => p.waitForSelector('#arena[data-match-phase="fighting"]:not([data-ring-loss])'));
-    await both((p) => p.waitForSelector('#match-result[open]', { timeout: 90000 }));
-    await both((p) => state(p, 'available'));
-    for (const p of pages) {
-        assert.equal(await p.locator('#arena').getAttribute('data-match-reason'), 'time');
-        assert.equal(await p.locator('#arena').getAttribute('data-winner'), 'draw');
-        await score(p, 0, 1);
-    }
-    const switchMode = async (sender, receiver, ring, touchWins) => {
-        const label = ring ? '장외전' : '기본 겨루기';
-        await press(sender, '#rematch-switch');
-        await Promise.all([state(sender, 'waiting'), state(receiver, 'offered')]);
-        assert.ok((await receiver.locator('#rematch-status').textContent()).includes(label));
-        assert.equal(await receiver.locator('#rematch-switch').innerText(), label + ' 수락');
-        await both((p) => score(p, touchWins, 1));
-        await press(receiver, '#rematch-switch');
-        assert.deepEqual(await start(ring, touchWins), secondPair, 'keep the same WebRTC peer and seat');
-        assert.equal(joins.length, 6, 'switching modes should not rejoin the queue');
-    };
-    await switchMode(pc, touch, true, 0);
-    await drop(1, 1);
-    // Three unassisted falls and one time draw have no decisive kick.
+    await drop(1, draws);
     await both(async (p) => {
-        assert.deepEqual(await p.evaluate(() => window.dialogTrace), Array(4).fill('match-result'));
+        assert.deepEqual(await p.evaluate(() => window.dialogTrace), Array(3 + draws).fill('match-result'));
         await p.evaluate(() => (window.dialogTrace = []));
     });
     await press(pc, '#restart-match');
@@ -270,7 +276,7 @@ try {
     for (const p of pages) {
         assert.equal(await p.locator('#arena').getAttribute('data-match-reason'), 'ring');
         assert.equal(await p.locator('#arena').getAttribute('data-winner'), p === pc ? 'player' : 'opponent');
-        await score(p, 1, 1, 1);
+        await score(p, 1, draws, 1);
         assert.deepEqual(
             await p.evaluate(() => window.dialogTrace),
             p === pc ? ['replay', 'match-result'] : ['replay', 'second', 'match-result'],
@@ -288,7 +294,7 @@ try {
     }
     assert.deepEqual(errors, []);
     console.log(
-        'Mirrored series scores, isolated online queues, cliff falls, cancellation, mutual rematch, peer departure and sparring → cliff → sparring passed.',
+        'Mirrored series scores, isolated online queues, cliff falls, cancellation, mutual rematch, peer departure and mode switching passed.',
     );
 } finally {
     await browser.close();

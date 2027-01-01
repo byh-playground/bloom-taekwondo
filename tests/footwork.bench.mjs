@@ -10,7 +10,7 @@ const SLIDE = [],
     OFFSET = [],
     HITS = [],
     HEIGHTS = [],
-    COST = [],
+    COST = process.argv.includes('--measure') ? [] : null,
     STABLE = [];
 for (let a = 0; a < 8; a++) {
     const GAME = new Dojang();
@@ -40,7 +40,7 @@ for (let j = 0; j < 12; j++) {
     const VY = [],
         ERROR = [];
     for (let i = 0; i < 270; i++) {
-        const START = performance.now();
+        const START = COST && performance.now();
         const F = GAME.advance({
             dt: TICK,
             x: landing && i < 163 && previous.root[0] < -0.65 ? 0.55 : 0,
@@ -53,7 +53,7 @@ for (let j = 0; j < 12; j++) {
                       ? { x: 0.328, y: 1.29, z: 0 }
                       : null,
         });
-        COST.push(performance.now() - START);
+        if (COST) COST.push(performance.now() - START);
         top = Math.max(top, F.root[1]);
         if (top > 0.4 && !F.airborne && !landing) {
             landing = i;
@@ -87,7 +87,7 @@ console.log(
         stableMsBeforeNextInput: MEAN(STABLE),
         verticalRms: MEAN(SPEED),
         horizontalError: MEAN(OFFSET),
-        p95Ms: COST.sort((a, b) => a - b)[Math.floor(0.95 * COST.length)],
+        p95Ms: COST?.sort((a, b) => a - b)[Math.floor(0.95 * COST.length)],
     }),
 );
 // Step back into range after landing. Both real contacts are required.
