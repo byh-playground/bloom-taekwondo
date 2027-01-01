@@ -1,3 +1,4 @@
+import { CutView } from './cut-view.js';
 import * as T from 'three';
 import { athleteView } from '../dojang/athlete-view.js';
 /* global WORKER_CODE */
@@ -63,7 +64,10 @@ for (const y of [0.72, 2.76, 3.15]) box(25, 0.13, 0.25, wood, 0, y, -3.95);
 box(25, 4, 0.25, wood, 0, 5.16, -4);
 backdrop.add(...scene.children.slice(startWall));
 scene.add(backdrop);
-const players = [athleteView(scene, 0xfff8eb, 0x086661), athleteView(scene, 0x24304b, 0xd66943)];
+const roots = [new T.Group(), new T.Group()];
+scene.add(...roots);
+const players = [athleteView(roots[0], 0xfff8eb, 0x086661), athleteView(roots[1], 0x24304b, 0xd66943)];
+const fragments = new CutView(scene, roots);
 const sword = new T.Group();
 scene.add(sword);
 box(0.26, 0.045, 0.05, 0x151e25, -0.03, 0, 0, sword);
@@ -309,6 +313,7 @@ canvas.onmousedown = (e) => {
     if (e.button === 2 && drag) aim(e, true);
 };
 worker.onmessage = ({ data }) => {
+    if (data.cut?.surfaces || (!data.cut && state?.cut)) fragments.begin(data.cut);
     state = data;
     if (!ready) {
         ready = true;
@@ -324,11 +329,18 @@ resize();
 function frame() {
     const { players: poses, hand, tip, target: p, result, ratio } = state;
     players.forEach((v, i) => v.update(poses[i]));
+    fragments.update(state.cut);
     const a = new V().copy(poses[0][0][0]),
         b = new V().copy(poses[1][0][0]),
         mid = a.clone().lerp(b, 0.5);
     const aspect = innerWidth / innerHeight,
         h = Math.max(3.45, (a.distanceTo(b) * 0.57 + 2.55) / aspect, 2.4 + a.distanceTo(b) * 0.58);
+    if (state.cut) {
+        const t = state.cut.seconds;
+        const focus = Math.min(1, t * 6) * Math.max(0, 1 - t / 1.55);
+        mid.lerp(state.cut.point, 0.48 * focus);
+        mid.y = 1.16;
+    }
     Object.assign(camera, { top: h / 2, bottom: -h / 2, left: (-h * aspect) / 2, right: (h * aspect) / 2 });
     facing.subVectors(b, a).setY(0).normalize();
     const right = facing.clone().cross(vertical);
@@ -355,6 +367,7 @@ function frame() {
     trails[0].update(state, now);
     trails[1].update(rival, now);
     marks.forEach((mark, i) => {
+        mark.visible = !state.cut;
         const warning = state.warning === directionNames[i] || (rival?.target && rival.lane === i - 1);
         const selected = state.lane === i - 1;
         mark.position.copy(poses[1][1][0]);
@@ -369,22 +382,35 @@ function frame() {
     values.forEach((value, i) => {
         if (score.children[i].textContent !== value) score.children[i].textContent = value;
     });
-    guide.visible = drag && !p;
-    control.visible = true;
+    guide.visible = !state.cut && drag && !p;
+    control.visible = !state.cut;
     control.quaternion.copy(camera.quaternion);
     guide.quaternion.copy(camera.quaternion);
     impact.quaternion.copy(camera.quaternion);
     target.quaternion.copy(camera.quaternion);
     control.position.copy(hand).lerp(tip, ratio);
-    target.visible = !!p;
+    target.visible = !state.cut && !!p;
     if (p) target.position.copy(p);
     if (result && result.id !== lastId) {
         if (result.impulse) clang();
+        if (state.cut && audio?.state === 'running') {
+            const t = audio.currentTime,
+                tone = audio.createOscillator(),
+                gain = audio.createGain();
+            tone.type = 'triangle';
+            tone.frequency.setValueAtTime(196, t);
+            tone.frequency.exponentialRampToValueAtTime(40, t + 0.12);
+            gain.gain.setValueAtTime(0.36, t);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
+            tone.connect(gain).connect(audio.destination);
+            tone.start(t);
+            tone.stop(t + 0.2);
+        }
         lastId = result.id;
         flash = performance.now() + 850;
     }
     const remain = flash - performance.now();
-    impact.visible = !!result?.pos && remain > 530;
+    impact.visible = !state.cut && !!result?.pos && remain > 530;
     if (impact.visible) {
         impact.position.copy(result.pos);
         impact.scale.setScalar(1 + (850 - remain) / 125);
@@ -406,20 +432,22 @@ function frame() {
         mesh.scale.x = (1 - t) * 1.35;
         mesh.material.opacity = 1 - t * t;
     });
-    const incoming = state.warning || rival?.target;
-    const label = state.warning
-        ? state.warning + '에서 공격'
-        : rival?.target
-          ? '상대 공격'
-          : p
-            ? state.lane
-                ? '횡베기'
-                : '내려베기'
-            : remain > 0 && result
-              ? result.label + (result.impulse && rival?.stun && !state.stun ? ' · 반격 기회' : '')
-              : drag
-                ? '자세 조절 중'
-                : directionNames[state.lane + 1] + ' 자세';
+    const incoming = !state.cut && (state.warning || rival?.target);
+    const label = state.cut
+        ? result.label
+        : state.warning
+          ? state.warning + '에서 공격'
+          : rival?.target
+            ? '상대 공격'
+            : p
+              ? state.lane
+                  ? '횡베기'
+                  : '내려베기'
+              : remain > 0 && result
+                ? result.label + (result.impulse && rival?.stun && !state.stun ? ' · 반격 기회' : '')
+                : drag
+                  ? '자세 조절 중'
+                  : directionNames[state.lane + 1] + ' 자세';
     const tone =
         incoming || label.includes('피격')
             ? 'warning'
