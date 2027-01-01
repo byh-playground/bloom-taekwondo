@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ko">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>BLOOM 검술 연습장</title>
+        <style>
+            * {
+                box-sizing: border-box;
+            }
+            body {
+                margin: 0;
+                background: #121c24;
+                color: #faf7ec;
+                font:
+                    15px Arial,
+                    sans-serif;
+                overflow: hidden;
+            }
+            canvas {
+                display: block;
+                cursor: crosshair;
+                touch-action: none;
+                width: 100vw;
+                height: 100dvh;
+            }
+            header,
+            footer,
+            #status {
+                position: absolute;
+                display: flex;
+                align-items: center;
+                gap: 16px;
+            }
+            header {
+                inset: 0 0 auto;
+                padding: 20px 3vw;
+                background: linear-gradient(#0c1622ee, transparent);
+                pointer-events: none;
+                justify-content: space-between;
+            }
+            strong {
+                letter-spacing: 3px;
+                font: 900 18px Arial;
+            }
+            strong span {
+                font: 600 15px Arial;
+                letter-spacing: 0;
+                border-left: 1px solid #ffffff60;
+                padding-left: 14px;
+                margin-left: 12px;
+            }
+            nav {
+                background: #14232df0;
+                display: flex;
+                border: 1px solid #ffffff30;
+                border-radius: 12px;
+                padding: 4px;
+            }
+            button {
+                pointer-events: auto;
+                cursor: pointer;
+                background: #16232ed9;
+                color: #fff;
+                border: 1px solid #ffffff40;
+                border-radius: 8px;
+                padding: 11px 16px;
+                font: inherit;
+                font-weight: bold;
+            }
+            nav button {
+                background: none;
+                border: none;
+            }
+            button[aria-pressed='true'] {
+                color: #102830;
+                background: #85f5db;
+            }
+            button:hover {
+                box-shadow: inset 0 0 0 2px #ffffff80;
+            }
+            footer,
+            #status {
+                left: 50%;
+                transform: translateX(-50%);
+                white-space: nowrap;
+                background: #101e28eb;
+                border: 1px solid #ffffff25;
+                border-radius: 12px;
+                padding: 14px 22px;
+                bottom: 3%;
+                font-size: 14px;
+            }
+            b {
+                color: #85f5db;
+                margin-right: 6px;
+            }
+            #status {
+                bottom: calc(3% + 62px);
+                pointer-events: none;
+                border-radius: 60px;
+                padding: 9px 18px;
+                color: #fff6de;
+            }
+            @media (max-width: 760px), (max-height: 540px) {
+                header {
+                    padding: 8px;
+                    gap: 4px;
+                }
+                strong span {
+                    display: none;
+                }
+                button {
+                    padding: 8px;
+                    font-size: 12px;
+                }
+                footer,
+                #status {
+                    font-size: 11px;
+                    padding: 7px 9px;
+                    gap: 8px;
+                }
+                #status {
+                    bottom: calc(3% + 44px);
+                }
+                strong {
+                    font-size: 13px;
+                }
+                footer {
+                    flex-wrap: wrap;
+                    white-space: normal;
+                    width: max-content;
+                    max-width: 97vw;
+                    justify-content: center;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <canvas id="view"></canvas>
+        <header>
+            <strong>BLOOM<span>검술 연습장</span></strong>
+            <nav>
+                <button id="tip" aria-pressed="true">1　검끝</button
+                ><button id="center" aria-pressed="false">2　검날 중심</button>
+            </nav>
+            <button id="reset">↺　다시 배치　R</button>
+        </header>
+        <div id="status" role="status">선수 불러오는 중…</div>
+        <footer>
+            <span><b>좌클릭 드래그</b>검 이동</span><span><b>놓기</b>자세 유지</span><span><b>우클릭</b>목표 공격</span
+            ><span><b>WASD</b>이동</span>
+        </footer>
+        <script type="module"></script>
+    </body>
+</html>

@@ -19,10 +19,10 @@ export class ImpactArt {
         const shade = c.createRadialGradient(0, 0, height * 0.15, 0, 0, span * 0.62);
         shade.addColorStop(0, '#120b3200');
         shade.addColorStop(1, '#091329');
-        c.globalAlpha = fade * (h.ko ? 0.63 : 0.38);
+        c.globalAlpha = fade * (h.ko ? 0.43 : 0.23);
         c.fillStyle = shade;
         c.fillRect(-p.x, -p.y, w, height);
-        const count = h.ko ? 39 : 21;
+        const count = h.ko ? 16 : 8;
         for (let i = 0; i < count; i++) {
             const angle = ((i + noise(i + 9) * 0.7) * TAU) / count;
             const x = Math.cos(angle),
@@ -31,7 +31,7 @@ export class ImpactArt {
             if (edge < height * 0.43) continue;
             const end = edge * (1 - (0.09 + noise(i + 23) * 0.22) * fade);
             const width = height * (0.002 + noise(i + 31) * 0.008);
-            c.globalAlpha = fade * (i % 3 === 0 ? 0.45 : 0.23);
+            c.globalAlpha = fade * (i % 3 === 0 ? 0.29 : 0.16);
             c.fillStyle = i % 3 === 0 ? '#ffd878' : WHITE;
             c.beginPath();
             c.moveTo(x * end, y * end);

@@ -37,7 +37,7 @@ export class StrikeEffects {
         this.#clear();
     }
     hit(
-        { point, kind, speed, broken, ko, red, clock, incoming, counter, technique, id, air, secondary = false },
+        { point, kind, speed, broken, ko, red, clock, incoming, counter, technique, id, air, head, secondary = false },
         motionClock = clock,
         away = false,
         reduced = false,
@@ -54,6 +54,7 @@ export class StrikeEffects {
         hit.counter = !!counter;
         hit.id = id;
         hit.air = air;
+        hit.head = !!head;
         hit.push = technique === 'short' || technique === 'double' || technique === 'back';
         const lifeMs = ko
             ? SPLASH_MS.ko
