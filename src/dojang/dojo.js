@@ -341,6 +341,7 @@ class DojangApplication {
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 this.#replay.finish();
+                this.#feel.clearImpact();
                 this.#local.pause(true);
                 if (this.#online.active && !this.#result()) this.#online.leave('disconnected');
                 else if (this.#inGame()) this.#setMenu(true);

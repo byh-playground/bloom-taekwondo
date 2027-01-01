@@ -13,24 +13,24 @@ const noise = (i) => {
 
 export class ImpactArt {
     static focus(c, h, t, p, w, height) {
-        const fade = saturate(1 - t / (h.ko ? 0.72 : 0.46));
+        const fade = saturate(1 - t / (h.ko ? 0.52 : 0.38));
         if (!fade) return;
         const span = Math.hypot(w, height);
         const shade = c.createRadialGradient(0, 0, height * 0.15, 0, 0, span * 0.62);
         shade.addColorStop(0, '#120b3200');
         shade.addColorStop(1, '#091329');
-        c.globalAlpha = fade * (h.ko ? 0.8 : 0.48);
+        c.globalAlpha = fade * (h.ko ? 0.46 : 0.31);
         c.fillStyle = shade;
         c.fillRect(-p.x, -p.y, w, height);
-        const count = h.ko ? 52 : 26;
+        const count = h.ko ? 29 : 17;
         for (let i = 0; i < count; i++) {
             const angle = ((i + noise(i + 9) * 0.7) * TAU) / count;
             const x = Math.cos(angle),
                 y = Math.sin(angle);
             const edge = Math.min((x > 0 ? w - p.x : -p.x) / x, (y > 0 ? height - p.y : -p.y) / y);
             if (edge < height * 0.43) continue;
-            const end = edge * (1 - (0.14 + noise(i + 23) * 0.36) * fade);
-            const width = height * (0.002 + noise(i + 31) * 0.012);
+            const end = edge * (1 - (0.09 + noise(i + 23) * 0.22) * fade);
+            const width = height * (0.002 + noise(i + 31) * 0.008);
             c.globalAlpha = fade * (i % 3 === 0 ? 0.45 : 0.23);
             c.fillStyle = i % 3 === 0 ? '#ffd878' : WHITE;
             c.beginPath();
@@ -48,24 +48,6 @@ export class ImpactArt {
         c.arc(0, 0, r, start, end);
         c.arc(width * Math.cos(end), width * Math.sin(end), r - width, end, start, true);
         c.closePath();
-        c.fill();
-    }
-    static flare(c, r, width) {
-        c.beginPath();
-        for (let i = 0; i < 4; i++) {
-            const x = i === 0 ? 1 : i === 2 ? -1 : 0,
-                y = i === 1 ? 1 : i === 3 ? -1 : 0;
-            const length = i % 2 ? r * 0.65 : r;
-            if (!i) c.moveTo(length, 0);
-            c.bezierCurveTo(
-                x * width,
-                y * width,
-                -y * width,
-                x * width,
-                -y * (i % 2 ? r : r * 0.65),
-                x * (i % 2 ? r : r * 0.65),
-            );
-        }
         c.fill();
     }
     // The five ivory petals of the dojang badge open beyond the contact and scatter on a KO.
@@ -109,37 +91,30 @@ export class ImpactArt {
             this.crescent(c, 0.42, Math.PI, 2.8, 0.068);
             return;
         }
-        // Hold the split-second silhouette, then let the debris travel independently.
-        const hold = h.ko ? 0.105 : h.break ? 0.1 : h.heavy ? 0.085 : 0.052;
-        const age = saturate((t - hold) / (1 - hold));
+        // The rim opens a little during hit-stop. The fragments accelerate
+        // on release, leaving the two contacting silhouettes visible throughout.
+        const release = saturate((t - h.hold) / (1 - h.hold));
+        const age = t * 0.25 + release * 0.75;
         const travel = 1 - (1 - age) ** 3;
-        const flash = saturate(1 - (t * h.life) / (h.ko ? 0.12 : 0.086));
         const fade = 1 - age;
-        if (h.ko) this.bloom(c, t);
+        const gap = h.head ? 0.5 : 0.44;
+        if (h.ko && !h.secondary) this.bloom(c, age);
         c.rotate(angle);
-        if (flash > 0) {
-            const glow = c.createRadialGradient(0, 0, 0, 0, 0, 1.25);
-            glow.addColorStop(0, WHITE);
-            glow.addColorStop(0.25, accent[2] + 'cf');
-            glow.addColorStop(1, accent[1] + '00');
-            c.globalAlpha = flash * 0.78;
-            c.fillStyle = glow;
-            c.fillRect(-1.25, -1.25, 2.5, 2.5);
-        }
-        // Fan most shards out along the actual foot velocity. A few kick back off the guard.
-        const count = h.ko ? 32 : h.break ? 25 : h.heavy || h.counter ? 19 : 13;
+        // Long strokes follow the incoming foot. Short chips recoil off the guard.
+        const count = h.ko ? 21 : h.break ? 17 : h.heavy || h.counter || h.air ? 13 : 8;
         for (let i = 0; i < count; i++) {
             const k = i * 29 + h.seed;
             const seed = noise(k);
-            const a = i % 3 === 0 ? Math.PI + (seed - 0.5) * 3.5 : (i % 2 ? 1 : -1) * (0.12 + seed * 1.52);
+            const back = i % 4 === 3;
+            const a = back ? Math.PI + (seed - 0.5) * 2.5 : (i % 2 ? 1 : -1) * (0.17 + seed * 1.25);
             const x = Math.cos(a),
                 y = Math.sin(a);
-            const speed = 0.55 + noise(k + 1) * 1.12;
-            const tail = 0.13 + (0.52 + speed * 0.64) * travel;
-            const length = (0.28 + 0.95 * noise(k + 5)) * (1 - travel * 0.56) * fade;
-            const width = (i % 4 === 0 ? 0.065 : 0.029) * fade * (0.7 + seed);
+            const speed = 0.45 + noise(k + 1) * 0.92;
+            const tail = gap + seed * 0.16 + (back ? 0.55 : 1) * speed * travel;
+            const length = (back ? 0.38 : 0.84) * (0.34 + noise(k + 5)) * (1 - travel * 0.56) * fade;
+            const width = (i % 4 === 0 ? 0.053 : 0.026) * fade * (0.8 + seed);
             const side = tail + length * 0.27;
-            const drop = age * age * 0.94;
+            const drop = age * age * 0.41;
             const color = i % 4 === 0 ? colors[1] : i % 3 === 0 ? '#ffbd35' : i % 2 ? WHITE : accent[2];
             c.fillStyle = color;
             c.globalAlpha = saturate(fade * 1.6);
@@ -150,7 +125,7 @@ export class ImpactArt {
             c.lineTo(side * x + y * width * 0.56, side * y - x * width * 0.56 + drop);
             c.fill();
             if (i % 2 === 0) {
-                const d = 0.46 + (0.6 + speed) * travel;
+                const d = gap + 0.24 + (0.42 + speed) * travel;
                 const r = (0.017 + seed * 0.026) * fade;
                 c.fillStyle = i % 4 ? WHITE : accent[2];
                 c.fillRect(d * x - r, d * y + drop - r, 2 * r, 2 * r);
@@ -161,7 +136,7 @@ export class ImpactArt {
             for (let i = 0; i < (h.ko ? 8 : 5); i++) {
                 c.save();
                 c.rotate(i * 2.4 + 0.56);
-                const r = 0.29 + travel * 0.92,
+                const r = gap + travel * 0.92,
                     bend = (i % 2 ? 1 : -1) * 0.105;
                 c.beginPath();
                 c.moveTo(r, 0);
@@ -179,38 +154,20 @@ export class ImpactArt {
             }
         }
         c.save();
-        if (h.push) c.scale(0.55, 1.15);
-        const radius = 0.29 + travel * 0.9;
+        if (h.push) c.scale(0.84, 1.15);
+        const radius = gap + 0.1 + travel * 0.77;
         const spin = (h.red ? -1 : 1) * travel * 0.89;
         c.globalAlpha = fade ** 1.7;
         c.fillStyle = accent[1];
-        this.crescent(c, radius, spin - 1.33, 2.36, 0.102 * fade);
-        this.crescent(c, radius * 0.92, spin + 1.86, 2.68, 0.077 * fade);
+        this.crescent(c, radius, spin - 1.09, 1.94, 0.085 * fade);
+        this.crescent(c, radius * 0.92, spin + 2.14, 1.78, 0.058 * fade);
         c.fillStyle = accent[3];
-        this.crescent(c, radius + 0.024, spin - 1.41, 1.98, 0.056 * fade);
-        this.crescent(c, radius * 0.92 + 0.022, spin + 1.92, 2.1, 0.043 * fade);
+        this.crescent(c, radius + 0.024, spin - 1.15, 1.72, 0.042 * fade);
+        this.crescent(c, radius * 0.92 + 0.022, spin + 2.2, 1.5, 0.037 * fade);
         if (h.break) {
             c.fillStyle = GOLD[2];
-            for (let i = 0; i < 5; i++) this.crescent(c, radius * 1.36, -spin + (i * TAU) / 5, 0.98, 0.076 * fade);
+            for (let i = 0; i < 5; i++) this.crescent(c, radius * 1.36, -spin + (i * TAU) / 5, 0.66, 0.046 * fade);
         }
         c.restore();
-        if (flash > 0) {
-            c.globalAlpha = flash;
-            c.rotate(h.counter ? 0.74 : 0.25);
-            const size = (h.head ? 0.66 : 0.88) * (0.34 + 0.66 * flash);
-            c.fillStyle = accent[0];
-            this.flare(c, 1.06 * size, 0.31 * size);
-            c.fillStyle = accent[2];
-            this.flare(c, 1.01 * size, 0.26 * size);
-            c.fillStyle = WHITE;
-            this.flare(c, 0.92 * size, 0.19 * size);
-            if (h.counter || h.break) {
-                c.rotate(1.27);
-                c.fillStyle = GOLD[2];
-                this.flare(c, 1.26 * size, 0.145 * size);
-                c.fillStyle = WHITE;
-                this.flare(c, 1.16 * size, 0.092 * size);
-            }
-        }
     }
 }

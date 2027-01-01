@@ -5,6 +5,17 @@ import { StrikeEffects } from './strike-effects.js';
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
+// Values in ms, except for normalized camera and light strengths. A single
+// row wins even if a counter both breaks the guard and ends the match.
+const RESPONSE = {
+    light: { holdMs: 16, blinkMs: 28, weight: 0.21, light: 0.54 },
+    heavy: { holdMs: 40, blinkMs: 45, weight: 0.58, light: 0.82 },
+    counter: { holdMs: 50, blinkMs: 48, weight: 0.7, light: 0.88 },
+    broken: { holdMs: 60, blinkMs: 55, weight: 0.84, light: 0.94 },
+    ko: { holdMs: 75, blinkMs: 60, weight: 1, light: 1 },
+};
+const RELEASE_MS = 48;
+
 // Both confirmation paths carry the same monotonically increasing hit count.
 // One cursor per scoring athlete feeds the face, particle and sound together.
 class FighterCues {
@@ -22,17 +33,29 @@ class FighterCues {
     kind;
     age = Infinity;
     glow = 0;
+    head = false;
+    point;
+    #blinkMs = 1;
+    #peak = 0;
     contact(attacker, target, clock, ko, red) {
         const last = attacker.last;
         if (!target?.broken) this.#broken = false;
         if (!(attacker.hits > this.#hits) || !last?.impact || !last.hit) return null;
         this.#hits = attacker.hits;
-        this.#contact = clock;
-        this.kind = last.kind;
-        this.#id = Math.max(this.#id, last.id);
         const broken = !!target?.broken && !this.#broken;
+        const response = ko
+            ? RESPONSE.ko
+            : broken
+              ? RESPONSE.broken
+              : last.counter
+                ? RESPONSE.counter
+                : last.kind === 'heavy' || last.air
+                  ? RESPONSE.heavy
+                  : RESPONSE.light;
+        this.#id = Math.max(this.#id, last.id);
         this.#broken = !!target?.broken;
         return {
+            ...response,
             clock,
             kind: last.kind,
             point: last.impact,
@@ -47,9 +70,21 @@ class FighterCues {
             red,
         };
     }
+    clearFlash() {
+        this.#contact = -Infinity;
+        this.glow = 0;
+    }
+    flash(hit) {
+        this.#contact = hit.clock;
+        this.kind = hit.kind;
+        this.head = !!hit.head;
+        this.point = hit.point;
+        this.#blinkMs = hit.blinkMs;
+        this.#peak = Math.max(this.glow, hit.light * (0.83 + 0.17 * hit.power));
+    }
     paint(body, clock, sound, pan, reduced) {
         this.age = Math.max(0, clock - this.#contact);
-        this.glow = reduced ? 0 : Math.max(0, 1 - this.age / 0.104) ** 2 * (this.kind === 'heavy' ? 0.83 : 0.39);
+        this.glow = reduced ? 0 : this.#peak * Math.max(0, 1 - (this.age * 1000) / this.#blinkMs) ** 1.5;
         const attack = body.last;
         // Start at extension, after the chamber. The swish peaks just ahead of contact.
         if (attack && attack.id > this.#id && body.phase >= 0.28 && !attack.hit) {
@@ -89,25 +124,35 @@ class ContactPose {
     #origin = Array.from({ length: 15 }, () => [new Vector3(), new Quaternion()]);
     #shown = Array.from({ length: 15 }, () => [new Vector3(), new Quaternion()]);
     #target = new Quaternion();
+    #root = new Vector3();
+    #bag = new Vector3();
+    #shownRoot = [0, 0, 0];
+    #shownBag = new Vector3();
     #captured = false;
     reset() {
         this.#captured = false;
     }
-    sample(body, blend, shake) {
+    sample(body, blend, contact = body) {
+        if (!this.#captured) {
+            this.#root.fromArray(contact.root);
+            this.#bag.copy(contact.bag);
+        }
         for (let i = 0; i < body.parts.length; i++) {
             const [p, q] = body.parts[i];
             const [start, rotation] = this.#origin[i];
             if (!this.#captured) {
-                start.copy(p);
-                rotation.copy(q);
+                start.copy(contact.parts[i][0]);
+                rotation.copy(contact.parts[i][1]);
             }
             const [out, orientation] = this.#shown[i];
             out.copy(start).lerp(p, blend);
-            out.x += shake;
             orientation.copy(rotation).slerp(this.#target.copy(q), blend);
         }
         this.#captured = true;
-        return { ...body, parts: this.#shown };
+        this.#root.toArray(this.#shownRoot);
+        for (let i = 0; i < 3; i++) this.#shownRoot[i] += (body.root[i] - this.#shownRoot[i]) * blend;
+        this.#shownBag.copy(this.#bag).lerp(body.bag, blend);
+        return { ...body, parts: this.#shown, root: this.#shownRoot, bag: this.#shownBag };
     }
 }
 
@@ -137,7 +182,8 @@ export class MatchFeel {
     #kickX = 0;
     #kickY = 0;
     #hold = 0;
-    #sourceRed = false;
+    #pending;
+    #contactPose;
     #ownPose = new ContactPose();
     #otherPose = new ContactPose();
     #finished = false;
@@ -161,57 +207,81 @@ export class MatchFeel {
             if (!this.#motion.matches) {
                 const speed = clamp((frame.last?.speed ?? 4) / 8, 0, 1);
                 const weight = 0.29 + speed * 0.29;
-                this.#recoil(clock, frame.last?.incoming, false, weight, speed, 0.019 + 0.02 * speed);
+                this.#recoil(clock, frame.last?.incoming, weight, speed, 19 + 20 * speed);
             }
             return;
         }
+        if (frame.demo) return;
         const duel = !!frame.match;
-        const cliff = !!frame.match?.ring;
-        this.#contact(
+        const own = away ? this.red : this.blue;
+        const other = away ? this.blue : this.red;
+        const a = own.contact(
             frame,
             frame.opponent?.poise ?? frame.targetPoise,
             clock,
-            !!away,
-            duel,
             frame.match?.opponentHealth === 0,
-            cliff,
+            !!away,
         );
-        if (duel) this.#contact(frame.opponent, frame.poise, clock, !away, true, frame.match.playerHealth === 0, cliff);
+        const b = duel && other.contact(frame.opponent, frame.poise, clock, frame.match.playerHealth === 0, !away);
+        if (!a && !b) return;
+        if (frame.match?.phase === 'result' || globalThis.document?.hidden) return;
+        // Consume metadata once. Start the sound, pose and light together on
+        // the first presented sample, even when several Worker ticks arrived.
+        const hits = [a, b].filter(Boolean).sort((x, y) => y.weight - x.weight);
+        this.#pending = { hits, duel, cliff: !!frame.match?.ring, pose: frame.contactPose };
     }
-    #contact(attacker, target, clock, red, duel, ko, cliff) {
-        const hit = (red ? this.red : this.blue).contact(attacker, target, clock, ko, red);
-        if (!hit) return;
-        const heavy = hit.kind === 'heavy';
-        const speed = clamp((hit.speed ?? 4) / 8, 0, 1);
-        const pan = this.#pan(hit.point);
-        const voice = duel ? (heavy ? 'crack' : 'pad') : heavy ? 'bagHeavy' : 'bag';
-        this.#sound.play(voice, 0.73 + 0.27 * speed, pan);
-        if (hit.broken) this.#sound.play('break', 0.83, pan);
-        if (cliff) this.#sound.play('rush', 0.56 + 0.37 * speed, pan);
-        this.#effects.hit(hit);
-        if (!this.#motion.matches) {
-            const weight = ko ? 1 : hit.broken ? 0.84 : hit.counter ? 0.7 : heavy ? 0.55 : hit.technique ? 0.38 : 0.23;
-            const hold = ko ? 0.065 : hit.broken ? 0.05 : hit.counter ? 0.042 : heavy || hit.air ? 0.03 : 0;
-            this.#recoil(
-                clock,
-                hit.incoming,
-                red,
-                cliff ? Math.max(0.45, weight) : weight,
-                speed,
-                cliff ? Math.max(hold, 0.024) : hold,
-            );
+    #strike(clock) {
+        const { hits, duel, cliff, pose } = this.#pending;
+        this.#pending = null;
+        const [lead, second] = hits;
+        // Always show the contact sample once. Don't add a full second
+        // hold when a slow display or an online confirmation arrives late.
+        const elapsedMs = Math.max(0, (clock - (pose?.clock ?? clock)) * 1000);
+        for (const hit of hits) {
+            hit.clock = clock;
+            hit.power = clamp((hit.speed ?? 4) / 8, 0, 1);
+            hit.secondary = hit !== lead;
+            if (cliff) hit.holdMs = Math.max(24, hit.holdMs);
+            hit.holdMs = Math.max(0, hit.holdMs - elapsedMs);
+            (hit.red ? this.red : this.blue).flash(hit);
+            const heavy = hit.kind === 'heavy';
+            const voice = duel ? (heavy ? 'crack' : 'pad') : heavy ? 'bagHeavy' : 'bag';
+            const pan = this.#pan(hit.point);
+            this.#sound.play(voice, (0.72 + 0.28 * hit.power) * (second ? 0.72 : 1), pan);
+            if (!hit.secondary && hit.broken && !hit.ko) this.#sound.play('break', 0.5, pan);
+            else if (!hit.secondary && cliff && hit.weight >= RESPONSE.heavy.weight)
+                this.#sound.play('rush', 0.42, pan);
+            this.#effects.hit(hit);
         }
+        if (this.#motion.matches) return;
+        const direction = new Vector3().copy(lead.incoming ?? { x: 0, y: 0, z: 0 });
+        if (second?.incoming) direction.add(second.incoming).multiplyScalar(0.5);
+        this.#recoil(clock, direction, lead.weight, lead.power, lead.holdMs, pose);
     }
-    #recoil(clock, incoming, red, weight, speed, hold) {
-        this.#camera.addTrauma(weight * (0.7 + 0.24 * speed));
-        this.#camera.punch(weight * (0.078 + 0.065 * speed));
+    #recoil(clock, incoming, weight, speed, holdMs, pose) {
+        this.#camera.reset();
+        const force = weight * (0.72 + 0.28 * speed);
+        this.#camera.addTrauma(force * 0.52);
+        this.#camera.punch(force * weight * 0.145);
         this.#kickAt = clock;
-        this.#hold = hold;
-        this.#sourceRed = red;
+        this.#hold = holdMs;
+        this.#contactPose = pose;
         this.#ownPose.reset();
         this.#otherPose.reset();
-        this.#kickX = (incoming?.x ?? 0) * weight;
-        this.#kickY = -(incoming?.y ?? 0) * weight;
+        const origin = this.#scene.worldToScreenInto(0, 0, 0, {});
+        const tip = this.#scene.worldToScreenInto(incoming?.x ?? 0, incoming?.y ?? 0, incoming?.z ?? 0, {});
+        const scale = force / this.#scene.pixelsPerMeter;
+        this.#kickX = (tip.x - origin.x) * scale;
+        this.#kickY = (tip.y - origin.y) * scale;
+    }
+    clearImpact() {
+        this.#pending = this.#contactPose = null;
+        this.blue.clearFlash();
+        this.red.clearFlash();
+        this.#kickAt = -Infinity;
+        this.#hold = 0;
+        this.#camera.reset();
+        this.#effects.reset();
     }
     present(frame) {
         const clock = frame.clock;
@@ -225,6 +295,8 @@ export class MatchFeel {
             this.#started = true;
             if (frame.match.phase === 'fighting') this.#sound.play('bell', 0.7);
         }
+        this.#camera.setEnabled(!this.#motion.matches);
+        if (this.#pending && clock >= (this.#pending.pose?.clock ?? clock) - 1e-6) this.#strike(clock);
         const left = frame.redSeat ? this.red : this.blue;
         const right = frame.redSeat ? this.blue : this.red;
         left.paint(frame, clock, this.#sound, this.#pan(frame.parts[1][0]), this.#motion.matches);
@@ -236,31 +308,30 @@ export class MatchFeel {
                 this.#pan(frame.opponent.parts[1][0]),
                 this.#motion.matches,
             );
-        this.#camera.setEnabled(!this.#motion.matches);
         if (frame.boards && this.#boards.advance(clock, this.#sound) && !this.#motion.matches) {
             this.#camera.addTrauma(0.53);
             this.#camera.punch(0.087);
         }
         this.#camera.update(dt, this.#view);
-        const age = clock - this.#kickAt;
-        if (!this.#motion.matches && age >= 0 && age < 0.14) {
-            const recoil = Math.cos(age * 45) * (1 - age / 0.14) ** 2 * Math.min(this.#scene.width * 0.011, 8);
+        const age = (clock - this.#kickAt) * 1000;
+        if (!this.#motion.matches && age >= 0 && age < 145) {
+            const recoil = Math.cos(age * 0.032) * (1 - age / 145) ** 2 * Math.min(this.#scene.width * 0.012, 9);
             this.#view.shakeX += recoil * this.#kickX;
             this.#view.shakeY += recoil * this.#kickY;
         }
         if (
-            this.#hold &&
+            (this.#hold || this.#contactPose) &&
             !this.#motion.matches &&
             age >= 0 &&
-            age < this.#hold + 0.048 &&
+            age < this.#hold + RELEASE_MS &&
             frame.match?.phase !== 'result'
         ) {
-            const blend = clamp((age - this.#hold) / 0.048, 0, 1);
-            const shake = Math.sin(age * 185) * 0.022 * (1 - blend);
-            const received = !!frame.redSeat !== this.#sourceRed;
-            frame = this.#ownPose.sample(frame, blend, received ? shake : 0);
-            if (frame.opponent) frame.opponent = this.#otherPose.sample(frame.opponent, blend, received ? 0 : shake);
-        }
+            const t = clamp((age - this.#hold) / RELEASE_MS, 0, 1);
+            const blend = t * t * (3 - 2 * t);
+            frame = this.#ownPose.sample(frame, blend, this.#contactPose);
+            if (frame.opponent)
+                frame.opponent = this.#otherPose.sample(frame.opponent, blend, this.#contactPose?.opponent);
+        } else this.#contactPose = undefined;
         if (frame.match?.ring?.loss && !this.#ringCall) {
             this.#ringCall = true;
             const loss = frame.match.ring.loss;
@@ -295,11 +366,9 @@ export class MatchFeel {
         this.#clock = undefined;
         this.blue = new FighterCues();
         this.red = new FighterCues();
-        this.#kickAt = -Infinity;
-        this.#camera.reset();
+        this.clearImpact();
         this.#boards.reset();
         this.#arcadeStage = 1;
-        this.#effects.reset();
         this.#scene.resetImpact();
         this.#sound.stop();
     }
