@@ -31,14 +31,14 @@ async function exercise(invite, rtt) {
                 page.on('pageerror', (e) => console.error(e.message.slice(0, 220)));
                 await page.addInitScript(delayNetwork, rtt);
                 await page.addInitScript(() => {
-                    window.responses = [];
+                    window.actions = [];
                     window.events = [];
 
                     const Base = Worker;
                     window.Worker = class extends Base {
                         postMessage(data, ...rest) {
-                            if (data.type === 'blade' && data.value.kind === 'heavy')
-                                window.clicked = performance.now();
+                            if (data.type === 'blade' && ['light', 'heavy'].includes(data.value.kind))
+                                window.actions.push(data.value.kind);
                             return super.postMessage(data, ...rest);
                         }
                         constructor(...args) {
@@ -46,17 +46,13 @@ async function exercise(invite, rtt) {
                             this.addEventListener('message', ({ data }) => {
                                 if (!data.local || document.body.dataset.screen !== 'play') return;
                                 window.frameState = data.local;
-                                if (data.local.phase && window.clicked) {
-                                    window.responses.push(Math.round(performance.now() - window.clicked));
-                                    window.clicked = 0;
-                                }
                                 for (const f of data.confirmed ?? []) {
                                     if (!f.result || f.result.seat !== undefined || f.result.id === window.lastEvent)
                                         continue;
                                     window.lastEvent = f.result.id;
                                     window.events.push([f.tick, f.result.label, f.cut?.part ?? null]);
                                 }
-                                if (data.local.phase === 'swing') window.swung = true;
+                                if (data.local.phase === 'swing') window.swung = data.local.kind;
                                 if (window.advancing) {
                                     const [a, b] = data.local.players.map((p) => p[0][0]);
                                     if (Math.hypot(a.x - b.x, a.z - b.z) < 1.42) {
@@ -104,12 +100,18 @@ async function exercise(invite, rtt) {
             invite ? 'Invitation connected' : 'Public match connected',
             await all((p) => p.evaluate(() => document.body.dataset.mode)),
         );
-        await b.waitForSelector('#heavy:disabled');
-        assert.equal(await b.isDisabled('#light'), true);
+        assert.equal(await b.locator('#attacks').count(), 0);
+        const session = await b.context().newCDPSession(b);
+        const touch = (type, x, y) =>
+            session.send('Input.dispatchTouchEvent', { type, touchPoints: x ? [{ x, y, id: 1 }] : [] });
         await b.touchscreen.tap(490, 102);
-        await b.locator('#heavy').tap();
-        await b.waitForFunction(() => window.swung && !window.frameState.phase);
-        console.log('Touch attack received');
+        await b.waitForFunction(() => window.swung === 'light' && !window.frameState.phase);
+        await touch('touchStart', 490, 102);
+        await b.waitForFunction(() => window.actions.includes('heavy'));
+        await touch('touchEnd');
+        assert.deepEqual(await b.evaluate(() => window.actions), ['light', 'heavy']);
+        await b.waitForFunction(() => window.swung === 'heavy' && !window.frameState.phase);
+        console.log('Touch tap and hold both completed');
         await a.mouse.move(570, 166);
         await a.evaluate(() => {
             window.advancing = true;
@@ -124,7 +126,10 @@ async function exercise(invite, rtt) {
         await a.mouse.click(560, 166, { button: 'right' });
         await a.waitForTimeout(1400);
         await all((p) => p.waitForFunction(() => window.events.some((e) => /막기|방어|쳐내기/.test(e[1]))));
-        await b.touchscreen.tap(490, 102);
+        assert.deepEqual(await b.evaluate(() => window.actions), ['light', 'heavy']);
+        await touch('touchStart', 251, 174);
+        await touch('touchMove', 490, 102);
+        await touch('touchEnd');
         await b.waitForFunction(() => window.frameState.outside);
         await b.waitForTimeout(350);
         for (let i = 0; i < 7; i++) {
@@ -151,13 +156,13 @@ async function exercise(invite, rtt) {
         const evidence = await all((p) =>
             p.evaluate(() => ({
                 events: window.events,
-                ms: window.responses,
+                actions: window.actions,
                 rollbacks: window.frameState.net.rollbacks,
             })),
         );
         console.log('RTT', rtt, JSON.stringify(evidence), result);
         for (const side of evidence) {
-            assert.ok(side.ms.length);
+            assert.ok(side.actions.includes('heavy'));
             assert.ok(side.events.some((e) => /방어|막기|쳐내기/.test(e[1])));
             assert.notEqual(side.events.at(-1)[2], null);
         }

@@ -133,6 +133,8 @@ export class Arena {
         id('tip').hidden = true;
         if (!this.taught && ['ai', 'practice'].includes(mode)) {
             this.taught = true;
+            if (matchMedia('(any-pointer: coarse)').matches)
+                id('tip').textContent = '안쪽은 막기 · 바깥은 탭해 베기, 꾹 눌러 강베기';
             id('tip').hidden = false;
             this.hint = setTimeout(() => (id('tip').hidden = true), 2600);
         }
@@ -149,7 +151,7 @@ export class Arena {
             [['확인', back]],
             '주황색 표시 안에 검을 두면 막습니다. 표시 밖으로 검을 빼고 베면 그 방향에서 공격합니다. 몸통이나 머리 등으로 결정타를 내면 승리합니다. ' +
                 (mobile
-                    ? '왼쪽 스틱으로 이동하고 화면을 문질러 조준한 뒤 베기 또는 강베기를 누르세요.'
+                    ? '왼쪽 스틱으로 이동하세요. 표시 안을 터치하면 막고, 바깥을 탭하면 그 위치에서 벱니다. 바깥을 꾹 누르면 강베기가 한 번 나갑니다.'
                     : 'WASD로 이동하고 마우스로 조준하세요. 왼쪽 클릭은 베기, 오른쪽 클릭은 강베기입니다.'),
         );
     }
