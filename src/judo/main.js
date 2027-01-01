@@ -468,16 +468,10 @@ function frame(now) {
     playerView.update(pose.player.parts);
     opponentView.update(pose.opponent.parts);
 
-    const pairs = [
-        [match.player.handPosition('right'), match.opponent.anchorPoint('lapel').world],
-        [match.player.handPosition('left'), match.opponent.anchorPoint('right').world],
-        [match.opponent.handPosition('right'), match.player.anchorPoint('lapel').world],
-        [match.opponent.handPosition('left'), match.player.anchorPoint('right').world],
-    ];
     gripLines.forEach((line, i) => {
         line.visible = snap.grips[i] && !impactPose;
         if (line.visible) {
-            line.geometry.setFromPoints(pairs[i]);
+            line.geometry.setFromPoints(match.gripSegment(i));
             line.material.color.setHex(0xffd97a).lerp(gripTaut, Math.min(1, snap.tensions[i] / TUNING.gripStrength));
         }
     });

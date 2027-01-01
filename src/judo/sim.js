@@ -32,6 +32,7 @@ export const TUNING = Object.freeze({
     aimHeight: 1.1,
     kickRise: 0.16,
     kickDuration: 0.55,
+    gripAdvance: 3, // full hand travel per second
     gripReach: 0.205, // hand centre to cloth anchor; also require palm proximity
     fingerReach: 0.055,
     gripStrength: 505, // N at one cloth anchor
@@ -96,6 +97,7 @@ export class JudoAthlete {
     #lift = { left: 0, right: 0 };
     #control = { left: 0, right: 0 };
     #kick = null;
+    gripDepth = { left: 0, right: 0 };
     holds = { left: false, right: false };
     speedAlong(direction) {
         return this.momentum().dot(direction) / this.#mass;
@@ -179,12 +181,21 @@ export class JudoAthlete {
     handPosition(side) {
         return this.#bodies[ARM[side] + 2].translation();
     }
-    // World point of a grip anchor on this athlete: lapel on the torso or
-    // sleeve on the upper arm, in the body's own frame.
-    anchorPoint(kind) {
-        const body = kind === 'lapel' ? this.#bodies[1] : this.#bodies[ARM[kind] ?? 9];
-        const local =
-            kind === 'lapel' ? new Vector3(0.17, 0.16, 0.02) : new Vector3(0.02, 0.1, kind === 'left' ? -0.05 : 0.05);
+    // The jacket follows the trunk and upper arm. Positive local Y on
+    // the upper arm runs from shoulder to elbow.
+    anchorPoint(kind, depth = 0) {
+        const collar = kind === 'lapel';
+        // Trace the sleeve from cuff to elbow to biceps. Both segments
+        // meet at their shared joint (forearm 26 cm, upper arm 29 cm).
+        const along = 0.21 - 0.39 * depth;
+        const body = this.#bodies[collar ? 1 : ARM[kind] + Number(along > 0)];
+        const local = collar
+            ? new Vector3(
+                  0.17 - 0.25 * depth,
+                  0.16 + 0.09 * depth,
+                  -0.09 - 0.07 * Math.sin(Math.PI * depth) - 0.035 * depth,
+              )
+            : new Vector3(0, along > 0 ? along - 0.13 : along + 0.145, 0);
         return {
             body,
             local,
@@ -446,6 +457,13 @@ export class JudoAthlete {
                       .add(origin)
                       .addScaledVector(this.#velocity, 0.085)
                 : (this.gripTargets[side] ?? parts[base + 2].center);
+            // Fold the sleeve arm out of the way and reach over the
+            // shoulder. Keep both motors in our own frame during the pull.
+            const depth = this.gripDepth[side] * (1 - turn) * (1 - swing);
+            if (depth > 0) {
+                const deep = sleeve ? new Vector3(0.23, 1.28, -0.32) : new Vector3(0.51, 1.49, 0.21);
+                target.lerp(deep.applyQuaternion(rot).add(origin), depth);
+            }
             const w = this.holds[side] ? 1 : this.reachWeight;
             parts[base + 2].center.lerp(target, w);
             parts[base + 1].center.lerp(parts[base].center.clone().lerp(target, 0.55), w * 0.8);
@@ -825,6 +843,22 @@ export class JudoMatch {
         ];
     }
 
+    gripSegment(index) {
+        const { from, to, hand, anchor } = this.#links[index];
+        return [from.handPosition(hand), to.anchorPoint(anchor, from.gripDepth[hand]).world];
+    }
+
+    #clothJoint(palm, target, rest) {
+        const joint = RAPIER.JointData.spring(
+            rest,
+            TUNING.gripStiffness,
+            TUNING.gripDamping,
+            { x: 0, y: 0, z: 0 },
+            target.local,
+        );
+        return this.#world.createImpulseJoint(joint, palm, target.body, true);
+    }
+
     #updateHands() {
         const a = this.#player,
             b = this.#opponent;
@@ -840,7 +874,23 @@ export class JudoMatch {
         for (const link of this.#links) {
             const { from, to, hand, anchor } = link;
             const palm = from.bodies[ARM[hand] + 2];
-            const target = to.anchorPoint(anchor);
+            // Work along the cloth only while close and still in reach.
+            // A step away loads the existing grip, it never unwinds the hold.
+            let depth = from.gripDepth[hand];
+            if (link.joint && canCatch && !from.kicking && !to.kicking) {
+                const next = Math.min(depth + DT * TUNING.gripAdvance, clamp((0.85 - distance) / 0.4, 0, 1));
+                if (next > depth) {
+                    const ahead = to.anchorPoint(anchor, next);
+                    if (ahead.world.distanceTo(palm.translation()) < TUNING.gripReach) {
+                        depth = next;
+                        if (link.joint.body2().handle !== ahead.body.handle) {
+                            this.#world.removeImpulseJoint(link.joint, true);
+                            link.joint = this.#clothJoint(palm, ahead, link.rest);
+                        } else link.joint.setAnchor2(ahead.local);
+                    }
+                }
+            }
+            const target = to.anchorPoint(anchor, depth);
             from.gripTargets[hand] = target.world;
             const gap = target.world.distanceTo(palm.translation());
             const armVelocity = palm.linvel();
@@ -873,18 +923,12 @@ export class JudoMatch {
                 palm.collider(0).contactCollider(target.body.collider(0), TUNING.fingerReach)
             ) {
                 link.rest = gap;
-                const joint = RAPIER.JointData.spring(
-                    link.rest,
-                    TUNING.gripStiffness,
-                    TUNING.gripDamping,
-                    { x: 0, y: 0, z: 0 },
-                    target.local,
-                );
-                link.joint = this.#world.createImpulseJoint(joint, palm, target.body, true);
+                link.joint = this.#clothJoint(palm, target, link.rest);
                 this.lastEvent = 'grip';
             }
             link.tension = link.joint ? Math.max(0, tension) : 0;
             from.holds[hand] = !!link.joint;
+            from.gripDepth[hand] = link.joint ? depth : 0;
         }
         this.gripped = this.#links.some((link) => link.joint);
     }
@@ -972,6 +1016,7 @@ export class JudoMatch {
             opponentIppons: this.#ippons[1],
             playerGrip: this.#player.holds.left || this.#player.holds.right,
             opponentGrip: this.#opponent.holds.left || this.#opponent.holds.right,
+            depths: this.#links.map(({ from, hand }) => from.gripDepth[hand]),
             grips: this.#links.map((link) => !!link.joint),
             tensions: this.#links.map((link) => link.tension ?? 0),
             gripCount: this.#links.filter((link) => link.joint).length,
