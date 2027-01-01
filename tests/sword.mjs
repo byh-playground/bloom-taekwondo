@@ -79,13 +79,43 @@ console.log('Sword pose, fixed blade center, single hit and out-of-range miss pa
     trial.world.free();
 }
 
+// Replay fixed close-range inputs for the fracture and rebound fixtures.
+// These tests require the same strike times independent of AI decisions.
+class ContactFixture extends SwordLab {
+    clock = 0;
+    constructor() {
+        super({ separation: 1.34 });
+    }
+    opponent() {
+        const [player, enemy] = this.actors;
+        const rival = this.blades[1];
+        const tick = this.clock % (HZ * 2);
+        const cycle = Math.floor(this.clock++ / (HZ * 2));
+        const move = new Vector3();
+        if (rival.stun || rival.attack || !enemy.upright()) return move;
+        const gap = player.root.clone().sub(enemy.root);
+        if (tick < HZ && (gap.length() > 1.4 || gap.length() < 1.18))
+            move.copy(gap)
+                .normalize()
+                .multiplyScalar(gap.length() > 1.4 ? 0.64 : -0.42);
+        if (tick === HZ) {
+            rival.lane = [-1, 1, 0][cycle];
+            this.warning = Stroke.directions[rival.lane + 1];
+            rival.height = rival.lane ? 0 : 0.86;
+        }
+        if (tick === Math.round(1.48 * HZ) && this.warning)
+            rival.strike(player.bodies[rival.lane ? 1 : 2].translation());
+        return move;
+    }
+}
+
 // At equal distance only a blade in the incoming path can stop the cut.
 // Test each guard independently, including lateral sweeps in both directions.
 const pose = (lane) => new Vector3(-0.3, lane ? 1.15 : 2.1, lane * 0.83);
 {
     for (const [cycle, incoming] of [-1, 1, 0].entries()) {
         for (const guard of [-1, 0, 1]) {
-            const duel = new SwordLab();
+            const duel = new ContactFixture();
             duel.clock = cycle * HZ * 2;
             const [self, rival] = duel.blades;
             assert.ok(
@@ -132,7 +162,7 @@ const pose = (lane) => new Vector3(-0.3, lane ? 1.15 : 2.1, lane * 0.83);
         lab.world.free();
     }
     for (const parry of [true, false]) {
-        const duel = new SwordLab();
+        const duel = new ContactFixture();
         for (let i = 0; i < 310; i++) {
             if (i === 40) duel.place(pose(-1));
             if (i === (parry ? 203 : 245)) duel.strike(duel.actors[1].bodies[1].translation());
@@ -204,7 +234,7 @@ console.log('Contact plane, capped surfaces, retained joints, free fall and scor
     duel.world.free();
 }
 for (const lane of [-1, 0, 1]) {
-    const duel = new SwordLab();
+    const duel = new ContactFixture();
     for (let i = 0; i < 740 && !duel.cut; i++) {
         if (i === 40) duel.place(pose(lane));
         if (duel.wounds[0]?.age === 100) duel.strike(duel.actors[1].bodies[1].translation());
@@ -288,7 +318,7 @@ console.log('Shallow contact, hand switching, counter, guard and subsequent cut 
     }
     for (const [cycle, side] of [-1, 1, 0].entries()) {
         const duel = new SwordLab();
-        duel.clock = cycle * 2 * HZ;
+        duel.nextAttack = cycle;
         for (let t = 0; t < 265; t++) {
             if (t === 42) duel.input('hover', { x: side * 0.68, y: side ? 0 : 0.68 });
             duel.step();
@@ -298,7 +328,7 @@ console.log('Shallow contact, hand switching, counter, guard and subsequent cut 
     }
 }
 for (const kind of ['light', 'heavy']) {
-    const duel = new SwordLab();
+    const duel = new ContactFixture();
     duel.input('hover', { x: -1, y: 0 });
     for (let t = 0; t < 90; t++) duel.step();
     duel.input(kind);
@@ -346,7 +376,7 @@ for (const [mark, [x, y]] of [
 for (const [cycle, side] of [-1, 1, 0].entries()) {
     const duel = new SwordLab();
     assert.equal(duel.blades[0].snapshot().outside, false);
-    duel.clock = cycle * 2 * HZ;
+    duel.nextAttack = cycle;
     for (let t = 0; t < 265; t++) {
         if (t === 42) duel.input('hover', { x: side * 1.2, y: side ? 0 : 1.2 });
         duel.step();
@@ -357,46 +387,82 @@ for (const [cycle, side] of [-1, 1, 0].entries()) {
 console.log('Four guard boundaries, locked swing origins and extended guard vulnerability passed.');
 
 // Same timing after the same block. Only moving out enables a riposte.
-for (const extend of [false, true]) {
-    const duel = new SwordLab();
-    let block;
-    for (let t = 0; t < 375; t++) {
-        if (t === 42) duel.input('hover', { x: -0.68, y: 0 });
-        if (extend && t === block + 2) duel.input('hover', { x: -1.24, y: 0 });
-        if (t === block + 24) duel.input('heavy');
-        duel.step();
-        if (duel.result?.label === '막기') block ??= t;
-        if (duel.result?.id === 2) break;
-    }
-    assert.ok(block);
-    assert.deepEqual(duel.score, [Number(extend), 0]);
-    if (!extend) assert.match(duel.result.label, /거리 부족/);
-    duel.world.free();
-}
-
-// Exercise the rendered band through the same hover path as a pointer.
-// The bot only telegraphs three lanes. Supply a rising physical cut for low guard.
-for (const [cycle, angle] of [Math.PI, 0, Math.PI / 2, -Math.PI / 2].entries()) {
-    for (const delta of [-0.41, 0, 0.41]) {
+for (const kind of ['light', 'heavy'])
+    for (const extend of [false, true]) {
         const duel = new SwordLab();
-        duel.clock = cycle * HZ * 2;
-        const radius = Stroke.reach - Stroke.markWidth / 2;
-        const x = Math.cos(angle + delta) * radius;
-        const y = Math.sin(angle + delta) * radius;
-        for (let tick = 0; tick < 246; tick++) {
-            if (tick === HZ + 1) duel.input('hover', { x, y, rayX: 0.61, rayY: 0.5 });
-            if (cycle === 3 && tick === Math.round(1.48 * HZ) - 1) {
-                const rival = duel.blades[1];
-                duel.warning = null;
-                rival.lane = 0;
-                rival.strike(duel.actors[0].bodies[1].translation());
-                rival.attack.axis.set(0, -1, 0);
-            }
+        let block;
+        for (let t = 0; t < 375; t++) {
+            if (t === 42) duel.input('hover', { x: -0.68, y: 0 });
+            if (extend && t === block + 2) duel.input('hover', { x: -1.24, y: 0 });
+            if (t === block + 24) duel.input(kind);
             duel.step();
+            if (duel.result?.label === '막기') block ??= t;
+            if (duel.result?.id === 2) break;
         }
-        assert.equal(duel.result?.label, '막기', [cycle, delta].join('/'));
-        assert.ok(duel.result.impulse > 0 && !duel.cut && !duel.wounds[0]);
-        assert.deepEqual(duel.score, [0, 0]);
+        assert.ok(block);
+        // The next cut can punish a failed heavy riposte before recovery ends.
+        if (!extend && kind === 'heavy') {
+            assert.deepEqual(duel.score, [0, 1]);
+            assert.ok(duel.result.metrics);
+        } else {
+            assert.deepEqual(duel.score, [Number(extend), 0]);
+            if (!extend) assert.match(duel.result.label, /거리 부족/);
+        }
         duel.world.free();
     }
+
+// Respond only to the actual opponent's warning, without resetting between cuts.
+const angles = { 왼쪽: Math.PI, 오른쪽: 0, 상단: Math.PI / 2, 하단: -Math.PI / 2 };
+for (const delta of [-0.41, 0, 0.41]) {
+    const duel = new SwordLab();
+    const [self, rival] = duel.blades;
+    assert.ok(self.owner.root.distanceTo(rival.owner.root) >= 3);
+    const blocked = new Set();
+    let cue,
+        respond,
+        kind,
+        previous = 0,
+        last = 0;
+    for (let tick = 0; tick < HZ * 13 && blocked.size < 8; tick++) {
+        duel.step();
+        if (duel.warning && !cue) {
+            assert.ok(self.owner.root.distanceTo(rival.owner.root) < 1.6);
+            cue = duel.warning;
+            respond = tick + Math.round(HZ * 0.1);
+        }
+        if (tick === respond) {
+            const angle = angles[cue] + delta;
+            const r = Stroke.reach - Stroke.markWidth / 2;
+            duel.input('hover', { x: r * Math.cos(angle), y: r * Math.sin(angle), rayX: 0.61, rayY: 0.5 });
+        }
+        if (rival.attack) {
+            const stroke = rival.attack.stroke;
+            assert.ok(stroke instanceof Stroke && stroke.outside);
+            assert.equal(Stroke.directions[Stroke.mark(stroke.pose)], cue);
+            if (stroke.phase === 'swing') kind = stroke.kind;
+        }
+        if (duel.result && duel.result.id !== previous) {
+            previous = duel.result.id;
+            assert.ok(kind && duel.result.impulse > 0);
+            assert.match(duel.result.label, /^(막기|쳐내기)$/);
+            assert.ok(!duel.cut && !duel.wounds[0]);
+            assert.deepEqual(duel.score, [0, 0]);
+            assert.ok(tick - last < HZ * (last ? 1.6 : 2.5));
+            last = tick;
+            blocked.add(cue + kind);
+            cue = kind = null;
+        }
+    }
+    assert.equal(blocked.size, 8);
+    duel.world.free();
 }
+for (const next of [3, 7]) {
+    const duel = new SwordLab();
+    duel.nextAttack = next;
+    duel.input('hover', { x: 1.3, y: 0 });
+    for (let t = 0; t < 3 * HZ && !duel.result; t++) duel.step();
+    assert.deepEqual(duel.score, [0, 1]);
+    assert.ok(duel.result.metrics.drive.y > 0.5);
+    duel.world.free();
+}
+console.log('Continuous sparring, four directions, both cuts and upward contact passed.');
