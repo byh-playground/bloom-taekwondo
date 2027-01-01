@@ -94,6 +94,7 @@
                 background: rgba(20, 28, 44, 0.45);
                 border: 1px solid rgba(242, 237, 226, 0.35);
                 display: none;
+                touch-action: none;
             }
             #knob {
                 position: absolute;
@@ -117,13 +118,22 @@
                 font-size: 15px;
                 font-weight: 700;
                 display: none;
+                flex-direction: column;
                 align-items: center;
                 justify-content: center;
                 text-align: center;
+                touch-action: none;
+                will-change: transform;
+            }
+            .foot small {
+                font-size: 10px;
+                font-weight: 600;
+                opacity: 0.8;
             }
             .foot.on {
-                background: rgba(255, 217, 122, 0.75);
+                background: rgba(255, 217, 122, 0.85);
                 color: #1a2436;
+                border-color: rgba(255, 217, 122, 0.9);
             }
             #foot-left {
                 right: 122px;
@@ -162,6 +172,11 @@
                     display: none;
                 }
             }
+            @media (pointer: fine) {
+                #title p .mobile {
+                    display: none;
+                }
+            }
         </style>
         <script type="importmap">
             {
@@ -178,15 +193,20 @@
         <div id="title">
             <h1>BLOOM 유도</h1>
             <p>
-                <span class="desktop">WASD 이동 · 가까이 가면 자동으로 잡는다<br /></span>
-                좌클릭 왼발 / 우클릭 오른발 들기 — 든 채 마우스를 휙 휘두르면 허리가 돌며 발이 걸린다
+                <span class="desktop"
+                    >WASD 이동 · 가까이 가면 자동으로 잡는다<br />좌클릭 왼발 / 우클릭 오른발 들기 — 든 채 마우스를 휙
+                    휘두르면 허리가 돌며 발이 걸린다</span
+                >
+                <span class="mobile"
+                    >왼쪽 스틱 이동 · 가까이 가면 자동으로 잡는다<br />발 버튼 누른 채 휙 끌면 발이 걸린다</span
+                >
             </p>
         </div>
         <div id="hud"></div>
         <div id="toast"></div>
         <div id="stick"><div id="knob"></div></div>
-        <div class="foot" id="foot-left">왼발</div>
-        <div class="foot" id="foot-right">오른발</div>
+        <div class="foot" id="foot-left">왼발<small>누른 채 끌기</small></div>
+        <div class="foot" id="foot-right">오른발<small>누른 채 끌기</small></div>
         <div class="bar">
             <button id="mode">발 제어 B · 스윙 (T)</button>
             <button id="reset">초기화 (R)</button>
