@@ -5,16 +5,15 @@ export { HZ, READY };
 export const LENGTH = 1.06,
     GUARD = 0.1;
 const clip = (n, l, h) => Math.min(h, Math.max(n, l));
-const toward = (n, t, max) => n + clip(t - n, -max, max);
 const point = (b) => new V().copy(b.translation());
-const axis = (a) => new V(Math.cos(a), Math.sin(a), 0);
-const duration = Math.round(0.34 * HZ);
-
+const duration = Math.round(0.48 * HZ);
+const lanes = ['왼쪽', '상단', '오른쪽'];
+const up = new V(0, 1, 0);
 const X = new V(1, 0, 0);
 class Blade {
     mode = 'tip';
     offset = new V(0.39, -0.08, 0);
-    pose = null;
+
     attack = null;
     stun = 0;
     constructor(world, owner, foe, sign) {
@@ -22,7 +21,10 @@ class Blade {
         this.foe = foe;
         this.sign = sign;
         this.side = sign === 1 ? 'right' : 'left';
-        this.angle = sign === 1 ? 1.46 : 1.85;
+        this.lane = sign;
+        this.reach = 0.9;
+        this.height = 0;
+        this.command = this.vector(0.1, 0.95, 0.32 * sign);
         const h = this.hand;
         const q = new Quaternion().setFromUnitVectors(X, this.desired());
         this.body = world.createRigidBody(
@@ -33,7 +35,7 @@ class Blade {
                 .setGravityScale(0)
                 .setAngularDamping(1),
         );
-        const shape = RAPIER.ColliderDesc.capsule((LENGTH - GUARD) / 2 - 0.035, 0.035)
+        const shape = RAPIER.ColliderDesc.capsule((LENGTH - GUARD) / 2 - 0.047, 0.047)
             .setTranslation((LENGTH + GUARD) / 2, 0, 0)
             .setRotation(new Quaternion().setFromAxisAngle(new V(0, 0, 1), Math.PI / 2))
             .setCollisionGroups(0x80008)
@@ -51,21 +53,25 @@ class Blade {
     direction() {
         return X.clone().applyQuaternion(this.body.rotation());
     }
-    actualAngle() {
-        const d = this.direction();
-        return Math.atan2(d.y, d.x * this.facing);
+
+    // Shared camera-relative basis. The opponent's left on screen is also
+    // the player's left, even while circling the pair.
+    get forward() {
+        return this.foe.root.clone().sub(this.owner.root).setY(0).normalize();
+    }
+    get lateral() {
+        return this.forward.cross(up).multiplyScalar(this.sign);
+    }
+    vector(x, y, z) {
+        return this.forward.multiplyScalar(x).addScaledVector(this.lateral, z).setY(y);
     }
     desired() {
-        const dir = axis(this.angle);
-        dir.x *= this.facing;
-        const z = this.attack?.target.z ?? this.owner.root.z + 0.045 * this.facing * this.sign;
-        dir.z = clip((z - this.hand.z) / 0.88, -0.6, 0.6);
-        return dir.normalize();
+        return this.command.clone().normalize();
     }
     motor() {
         if (this.stun) {
             this.stun--;
-            this.angle = this.actualAngle();
+            this.command = this.direction();
             const spin = new V().copy(this.body.angvel()).clampLength(0, 10);
             this.body.setAngvel(spin.multiplyScalar(0.86), true);
             return;
@@ -73,16 +79,16 @@ class Blade {
         const q = new Quaternion().setFromUnitVectors(this.direction(), this.desired());
         const speed = new V(q.x, q.y, q.z)
             .normalize()
-            .multiplyScalar(Math.min(this.attack ? 24 : 9, 2 * Math.acos(clip(q.w, -1, 1)) * 48));
+            .multiplyScalar(Math.min(this.attack ? 16 : 14, 2 * Math.acos(clip(q.w, -1, 1)) * 48));
         const omega = new V().copy(this.body.angvel());
-        this.guardSpeed = Math.abs(omega.z);
+        this.guardSpeed = omega.length();
         this.body.setAngvel(omega.add(speed.sub(omega).clampLength(0, this.attack ? 6 : 3)), true);
     }
     deflect() {
-        this.stun = Math.round(0.32 * HZ);
-        this.pose = null;
+        this.stun = Math.round(0.46 * HZ);
+
         this.attack = null;
-        this.angle = this.actualAngle();
+        this.command = this.direction();
     }
     snapshot() {
         const hand = point(this.body);
@@ -91,71 +97,101 @@ class Blade {
             tip: hand.clone().addScaledVector(this.direction(), LENGTH),
             ratio: this.control / LENGTH,
             target: this.attack?.target,
+            lane: this.lane,
+            stun: this.stun,
         };
     }
     get control() {
         return this.mode === 'tip' ? LENGTH : (GUARD + LENGTH) / 2;
     }
-    get facing() {
-        return this.foe.root.x >= this.owner.root.x ? 1 : -1;
-    }
+
     get pivot() {
-        return point(this.owner.bodies[1]).add(new V(0.05 * this.facing, 0.08, 0.045 * this.facing * this.sign));
+        return point(this.owner.bodies[1]).add(this.vector(0.05, 0.08, 0));
     }
     get hand() {
         return new V().copy(this.owner.handPosition(this.side));
     }
     place(p) {
-        if (this.stun || this.attack) return;
-        this.pose = new V().copy(p).sub(this.pivot).setZ(0);
-        this.pose.x *= this.facing;
+        if (this.attack) return;
+        const delta = new V().copy(p).sub(this.pivot);
+        const side = delta.dot(this.lateral);
+        this.lane = delta.y > Math.abs(side) * 1.15 ? 0 : side < 0 ? -1 : 1;
+        this.reach = clip(Math.abs(side), 0.35, 1.25);
+        this.height = clip(delta.y, -0.42, 0.95);
     }
     strike(p) {
         if (this.stun || this.attack || !this.owner.upright()) return;
-        this.pose = null;
         const target = new V().copy(p);
         const d = target.clone().sub(this.pivot);
-        const end = clip(Math.atan2(d.y, Math.max(0.04, d.x * this.facing)), -1.43, 1.43);
-        this.angle = this.actualAngle();
-        const delta = end - this.angle;
+        const forward = this.forward,
+            lateral = this.lateral;
+        const axis = this.lane ? lateral.clone().multiplyScalar(this.lane) : up.clone();
+        const center = forward
+            .clone()
+            .multiplyScalar(Math.max(0.48, d.dot(forward)))
+            .addScaledVector(lateral, d.dot(lateral))
+            .setY(d.y)
+            .normalize();
         this.attack = {
-            start: this.angle,
-            end,
-            finish: clip(end + clip(delta * 0.46, -0.63, 0.63), -1.58, 2.35),
-            origin: this.offset.clone(),
+            axis,
+            center,
             target,
+            start: this.direction(),
+            origin: this.offset.clone(),
             age: 0,
             hit: false,
         };
     }
+    guard() {
+        // The wrist compensates for the selected point along the blade.
+        const side = this.lane;
+        const c = this.control;
+        const high = !side;
+        const tilt = clip((this.reach - 0.32) / c, 0.17, 0.62);
+        const dir = high ? new V(0.12, 0.28, -0.95) : new V(0.1, 1, side * tilt);
+        dir.normalize();
+        const y = high ? clip(this.height - c * dir.y, 0.31, 0.53) : clip(this.height - c * dir.y, -0.43, -0.06);
+        const z = high ? clip(-c * dir.z * 0.53, 0.2, 0.4) : side * clip(this.reach - c * tilt, 0.22, 0.42);
+        this.offset.lerp(new V(0.34, y, z).clampLength(0, 0.65), 0.27);
+        this.command = this.vector(dir.x, dir.y, dir.z);
+    }
+    swing(a) {
+        const t = ++a.age / duration;
+        // Draw back on the selected side, sweep through the clicked point,
+        // then follow through on the far side. The solver can stop the cut.
+        const wind = a.axis.clone().addScaledVector(this.forward, -0.18).normalize();
+        const u = clip((t - 0.26) / 0.74, 0, 1);
+        const sweep = (1 - 2 * u * u * (3 - 2 * u)) * 1.58;
+        const dir = a.center
+            .clone()
+            .multiplyScalar(Math.cos(sweep))
+            .addScaledVector(a.axis, Math.sin(sweep))
+            .normalize();
+        this.command =
+            t < 0.26
+                ? a.start
+                      .clone()
+                      .lerp(wind, t / 0.26)
+                      .normalize()
+                : dir;
+        const reach = 0.28 + 0.32 * Math.sin(Math.PI * u);
+        const wrist = new V(
+            reach,
+            clip(a.center.y * 0.5 + Math.sin(sweep) * a.axis.y * 0.36, -0.42, 0.48),
+            clip(a.center.dot(this.lateral) * 0.5 + Math.sin(sweep) * this.lane * 0.44, -0.48, 0.48),
+        );
+        this.offset.copy(a.origin).lerp(wrist, Math.min(1, t * 4));
+    }
     drive() {
-        const a = this.attack;
-        if (a) {
-            const t = ++a.age / duration;
-            const progress = t * t * (3 - 2 * t);
-            const k = progress < 0.68 ? progress / 0.68 : (progress - 0.68) / 0.32;
-            this.angle = progress < 0.68 ? a.start + (a.end - a.start) * k : a.end + (a.finish - a.end) * k;
-            const reach = 0.61 - 0.22 * Math.max(0, (progress - 0.68) / 0.32);
-            this.offset.copy(a.origin).lerp(axis(this.angle).multiplyScalar(reach), Math.min(1, progress * 2.3));
-            this.offset.z = clip(a.target.z - this.pivot.z, -0.28, 0.28) * Math.min(1, progress * 2);
-        } else if (this.pose) {
-            // Solve p = wrist + control * blade axis, with the wrist inside arm reach.
-            const v = this.pose.clone().sub(new V(0.28, -0.06, 0));
-            const angle = clip(Math.atan2(v.y, v.x), -1.55, 2.55);
-            this.angle = toward(this.angle, angle, 5 / HZ);
-            const goal = this.pose.clone().addScaledVector(axis(angle), -this.control);
-            goal.x = clip(goal.x, 0.09, 0.61);
-            goal.clampLength(0, 0.62);
-            this.offset.add(goal.sub(this.offset).clampLength(0, 2.8 / HZ));
+        if (!this.stun) {
+            if (this.attack) this.swing(this.attack);
+            else this.guard();
         }
         const self = this.owner;
         self.reachWeight = 1;
-        const right = this.pivot.add(new V(this.offset.x * this.facing, this.offset.y, this.offset.z));
         self.gripTargets = {
-            [this.side]: right,
-            [this.sign === 1 ? 'left' : 'right']: point(self.bodies[1]).add(
-                new V(0.24 * this.facing, -0.12, -0.23 * this.facing * this.sign),
-            ),
+            [this.side]: this.pivot.add(this.vector(this.offset.x, this.offset.y, this.offset.z)),
+            [this.sign === 1 ? 'left' : 'right']: point(self.bodies[1]).add(this.vector(0.24, -0.12, -0.23)),
         };
     }
 }
@@ -166,11 +202,13 @@ export class SwordLab {
     score = [0, 0];
     clock = 0;
     warning = null;
+    pause = 0;
     result = null;
     serial = 0;
     constructor({ sparring = true } = {}) {
         const world = this.world;
         world.timestep = 1 / HZ;
+        world.maxCcdSubsteps = 4;
         const floor = world.createCollider(
             RAPIER.ColliderDesc.cuboid(8, 0.05, 8)
                 .setTranslation(0, -0.05, 0)
@@ -203,26 +241,25 @@ export class SwordLab {
         if (!rival) return move;
         const [player, enemy] = this.actors;
         const gap = player.root.clone().sub(enemy.root);
+
         const tick = this.clock % (HZ * 2),
             cycle = Math.floor(this.clock / (HZ * 2));
         if (tick === 0) this.warning = null;
         if (rival.stun || rival.attack || !enemy.upright()) return move;
         if (tick < HZ) {
-            if (tick === 0 || tick === 45)
-                rival.place(rival.pivot.add(new V(rival.facing * (cycle % 2 ? 0.53 : 0.12), 0.96, 0)));
-            if (gap.length() > 1.4 || gap.length() < 1.2)
+            if (gap.length() > 1.4 || gap.length() < 1.18)
                 move.copy(gap)
                     .normalize()
                     .multiplyScalar(gap.length() > 1.4 ? 0.64 : -0.42);
-            move.z = clip(gap.z * 2, -0.65, 0.65);
         }
         if (tick === HZ) {
-            const high = cycle % 3 !== 1;
-            this.warning = high ? '상단' : '하단';
-            rival.place(rival.pivot.add(new V(0.06 * rival.facing, high ? 1.18 : -0.92, 0)));
+            const lane = [-1, 1, 0, 1, -1, 0, 0, 1][cycle % 8];
+            rival.lane = lane;
+            rival.height = lane ? 0 : 0.86;
+            this.warning = lanes[lane + 1];
         }
-        if (tick === Math.round(1.64 * HZ)) {
-            rival.strike(point(player.bodies[cycle % 3 === 0 ? 2 : 1]));
+        if (tick === Math.round(1.48 * HZ) && this.warning) {
+            rival.strike(point(player.bodies[rival.lane ? 1 : 2]));
             this.warning = null;
         }
         return move;
@@ -236,9 +273,17 @@ export class SwordLab {
             if (impulse < 0.018 || !m.numSolverContacts()) return;
             const pos = m.solverContactPoint(0);
             const attacks = this.blades.filter((x) => x.attack && !x.attack.hit);
-            if (!attacks.length) return;
+            if (!attacks.length || attacks.every((x) => x.attack.age < duration * 0.32)) return;
+            this.pause = Math.round(0.086 * HZ);
+            this.warning = null;
             const parry = attacks.length === 2 || this.blades.some((x) => !x.attack && x.guardSpeed > 3.5);
-            for (const blade of attacks) blade.deflect();
+            // The later swing meets the incoming cut. Both rebound, but the
+            // countering fighter can recover first and exploit the opening.
+            const ages = attacks.map((x) => x.attack.age);
+            for (const [i, blade] of attacks.entries()) {
+                blade.deflect();
+                if (ages[i] + 3 < ages[1 - i]) blade.stun = Math.round(0.13 * HZ);
+            }
             this.result = {
                 id: ++this.serial,
                 pos,
@@ -250,7 +295,7 @@ export class SwordLab {
     contact(blade, i) {
         const a = blade.attack;
         if (!a) return;
-        if (!a.hit && a.age >= duration * 0.12) {
+        if (!a.hit && a.age >= duration * 0.35) {
             const dir = blade.direction(),
                 hand = point(blade.body);
             const ray = new RAPIER.Ray(hand.addScaledVector(dir, GUARD), dir);
@@ -262,7 +307,7 @@ export class SwordLab {
                     a.hit = true;
                     const pos = ray.pointAt(hit.timeOfImpact);
                     body.applyImpulseAtPoint(
-                        new V(blade.facing, clip(a.end - a.start, -0.75, 0.75), dir.z).normalize().multiplyScalar(9),
+                        a.center.clone().addScaledVector(a.axis, -0.8).normalize().multiplyScalar(9),
                         pos,
                         true,
                     );
@@ -278,6 +323,10 @@ export class SwordLab {
         }
     }
     step(move = new V()) {
+        if (this.pause > 0) {
+            this.pause--;
+            return;
+        }
         const ai = this.opponent();
         this.clock++;
         this.blades[0].mode = this.mode;
@@ -289,7 +338,7 @@ export class SwordLab {
             const foe = this.actors[1 - i];
             // Replant near the resting position so waiting between A/B trials
             // doesn't steadily stretch the distance between the athletes.
-            const input = i ? ai : move;
+            const input = i ? ai : this.blades[0].vector(-move.z, 0, move.x);
             const walking = input.lengthSq() > 0;
             if (!this.anchors[i] || walking || p.recovering) this.anchors[i] = p.root.clone();
             const correction = this.anchors[i].clone().sub(p.root).multiplyScalar(8).clampLength(0, 0.48);
@@ -314,6 +363,7 @@ export class SwordLab {
             result: this.result,
             score: [...this.score],
             warning: this.warning,
+            pause: this.pause,
         };
     }
 }

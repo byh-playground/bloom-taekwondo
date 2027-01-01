@@ -38,6 +38,8 @@ for (const s of [-1, 1]) {
     box(6.7, 0.004, 0.024, 0xe4ca99, 0, 0.016, s * 1.94);
     box(0.03, 0.004, 0.78, 0xfff3dd, s * 0.88, 0.016, 0);
 }
+const backdrop = new T.Group();
+const startWall = scene.children.length;
 for (let i = 0; i < 2; i++) {
     const shape = new T.Shape();
     shape.moveTo(-13, -2);
@@ -59,6 +61,8 @@ for (let i = 1; i < 8; i++) box(25, 0.022, 0.05, 0x704332, 0, i * 0.46, -4);
 box(25, 0.76, 0.25, 0x4b3030, 0, 0.36, -3.96);
 for (const y of [0.72, 2.76, 3.15]) box(25, 0.13, 0.25, wood, 0, y, -3.95);
 box(25, 4, 0.25, wood, 0, 5.16, -4);
+backdrop.add(...scene.children.slice(startWall));
+scene.add(backdrop);
 const players = [athleteView(scene, 0xfff8eb, 0x086661), athleteView(scene, 0x24304b, 0xd66943)];
 const sword = new T.Group();
 scene.add(sword);
@@ -94,6 +98,88 @@ guide.material.opacity = 0.85;
 const control = ring(0x42ffdd, 0.056),
     target = ring(0xffac45, 0.075),
     impact = ring(0xffec98, 0.08);
+const facing = new V(1, 0, 0);
+const vertical = new V(0, 1, 0);
+const directionNames = ['왼쪽', '상단', '오른쪽'];
+class CutTrail {
+    constructor(color) {
+        const geo = new T.BufferGeometry();
+        this.samples = [];
+        this.vertices = new T.BufferAttribute(new Float32Array(12 * 18), 3);
+        geo.setAttribute('position', this.vertices);
+        this.mesh = new T.Mesh(
+            geo,
+            new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, side: T.DoubleSide, depthWrite: false }),
+        );
+        this.mesh.frustumCulled = false;
+        scene.add(this.mesh);
+    }
+    update(blade, now) {
+        if (blade?.target)
+            this.samples.push({ root: new V().copy(blade.hand).lerp(blade.tip, 0.43), tip: blade.tip, time: now });
+        while (this.samples.length && (this.samples.length > 13 || now - this.samples[0].time > 108))
+            this.samples.shift();
+        let n = 0;
+        for (let i = 1; i < this.samples.length; i++) {
+            const a = this.samples[i - 1],
+                b = this.samples[i];
+            for (const p of [a.root, a.tip, b.tip, a.root, b.tip, b.root]) this.vertices.setXYZ(n++, p.x, p.y, p.z);
+        }
+        this.vertices.needsUpdate = true;
+        this.mesh.geometry.setDrawRange(0, n);
+    }
+}
+const trails = [new CutTrail(0x66ffef), new CutTrail(0xff833b)];
+const marks = directionNames.map((_, i) => {
+    const arc = new T.Mesh(
+        new T.RingGeometry(0.5, 0.535, 20, 1, Math.PI - (i * Math.PI) / 2 - 0.42, 0.84),
+        new T.MeshBasicMaterial({ transparent: true, depthTest: false }),
+    );
+    arc.renderOrder = 6;
+    const warning = new T.Mesh(
+        arc.geometry,
+        new T.MeshBasicMaterial({ color: 0xff683a, transparent: true, depthTest: false }),
+    );
+    warning.renderOrder = 7;
+    arc.add(warning);
+    scene.add(arc);
+    return arc;
+});
+const sparks = Array.from({ length: 14 }, (_, i) => {
+    const mesh = box(0.12, 0.014, 0.012, i % 2 ? 0xffba42 : 0xffffd2, 0, 0, 0, scene, true);
+    mesh.visible = false;
+    mesh.material.depthTest = false;
+    mesh.material.transparent = true;
+    mesh.renderOrder = 12;
+    return mesh;
+});
+let audio;
+window.addEventListener('pointerdown', () => {
+    if (!window.AudioContext) return;
+    audio ??= new AudioContext();
+    if (audio.state === 'suspended') audio.resume();
+});
+function clang() {
+    if (!audio || audio.state !== 'running') return;
+    for (const [frequency, gain, life] of [
+        [310, 0.11, 0.07],
+        [1130, 0.055, 0.18],
+        [2410, 0.038, 0.28],
+        [3960, 0.03, 0.22],
+        [5280, 0.016, 0.11],
+    ]) {
+        const oscillator = audio.createOscillator(),
+            level = audio.createGain(),
+            t = audio.currentTime;
+        oscillator.type = 'triangle';
+        oscillator.frequency.value = frequency;
+        level.gain.setValueAtTime(gain, t);
+        level.gain.exponentialRampToValueAtTime(0.0001, t + life);
+        oscillator.connect(level).connect(audio.destination);
+        oscillator.start(t);
+        oscillator.stop(t + life);
+    }
+}
 const worker = new Worker(URL.createObjectURL(new Blob([WORKER_CODE], { type: 'text/javascript' })));
 worker.onerror = () => (status.textContent = '연습장을 불러오지 못했어요. 새로고침해 주세요.');
 const send = (type, value) => worker.postMessage({ type, value });
@@ -151,9 +237,15 @@ function aim(e, attack) {
     if (!state) return;
     if (!attack) pointer = { clientX: e.clientX, clientY: e.clientY };
     ray.setFromCamera({ x: (2 * e.clientX) / innerWidth - 1, y: 1 - (2 * e.clientY) / innerHeight }, camera);
-    plane.constant = -(attack ? state.players[1][1][0].z : state.hand.z);
+    const aimPoint = new V().copy(state.players[1][1][0]);
+    plane.setFromNormalAndCoplanarPoint(facing, aimPoint);
     const goal = ray.ray.intersectPlane(plane, new V());
-    if (!attack) guide.position.copy(goal);
+    if (!goal) return;
+    if (!attack) {
+        guide.position.copy(goal);
+        // Project the gesture relative to the rival onto the player's guard plane.
+        goal.sub(aimPoint).add(state.players[0][1][0]);
+    }
     send(attack ? 'attack' : 'pose', goal);
 }
 canvas.oncontextmenu = (e) => e.preventDefault();
@@ -236,9 +328,13 @@ function frame() {
         b = new V().copy(poses[1][0][0]),
         mid = a.clone().lerp(b, 0.5);
     const aspect = innerWidth / innerHeight,
-        h = Math.max(3.95, (Math.abs(a.x - b.x) + (aspect < 0.8 ? 2.02 : 2.65)) / aspect);
+        h = Math.max(3.45, (a.distanceTo(b) * 0.57 + 2.55) / aspect, 2.4 + a.distanceTo(b) * 0.58);
     Object.assign(camera, { top: h / 2, bottom: -h / 2, left: (-h * aspect) / 2, right: (h * aspect) / 2 });
-    camera.position.set(mid.x, 3.2, mid.z + 10);
+    facing.subVectors(b, a).setY(0).normalize();
+    const right = facing.clone().cross(vertical);
+    camera.position.copy(mid).addScaledVector(facing, -8.7).addScaledVector(right, 5.3).setY(5.5);
+    backdrop.rotation.y = Math.atan2(-facing.x, -facing.z);
+    backdrop.position.copy(mid).setY(0);
     camera.lookAt(mid.x, 1.16, mid.z);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
@@ -255,6 +351,19 @@ function frame() {
         rivalSword.position.copy(rival.hand);
         rivalSword.quaternion.setFromUnitVectors(new V(1, 0, 0), new V().subVectors(rival.tip, rival.hand).normalize());
     }
+    const now = performance.now();
+    trails[0].update(state, now);
+    trails[1].update(rival, now);
+    marks.forEach((mark, i) => {
+        const warning = state.warning === directionNames[i] || (rival?.target && rival.lane === i - 1);
+        const selected = state.lane === i - 1;
+        mark.position.copy(poses[1][1][0]);
+        mark.quaternion.copy(camera.quaternion);
+        mark.material.color.set(selected ? 0x3effd5 : 0xffffff);
+        mark.material.opacity = selected ? 0.96 : 0.28;
+        mark.children[0].visible = Boolean(warning);
+        mark.children[0].scale.setScalar(1.16 + 0.04 * Math.sin(now * 0.021));
+    });
     score.hidden = !rival;
     const values = ['나　' + state.score[0], state.score[1] + '　상대'];
     values.forEach((value, i) => {
@@ -262,10 +371,15 @@ function frame() {
     });
     guide.visible = drag && !p;
     control.visible = true;
+    control.quaternion.copy(camera.quaternion);
+    guide.quaternion.copy(camera.quaternion);
+    impact.quaternion.copy(camera.quaternion);
+    target.quaternion.copy(camera.quaternion);
     control.position.copy(hand).lerp(tip, ratio);
     target.visible = !!p;
     if (p) target.position.copy(p);
     if (result && result.id !== lastId) {
+        if (result.impulse) clang();
         lastId = result.id;
         flash = performance.now() + 850;
     }
@@ -277,24 +391,39 @@ function frame() {
         impact.material.opacity = (remain - 530) / 320;
     }
 
+    sparks.forEach((mesh, i) => {
+        mesh.visible = !!result?.impulse && remain > 600;
+        if (!mesh.visible) return;
+        const t = (850 - remain) / 250,
+            angle = i * 2.4,
+            radius = (0.06 + t * 0.52) * (0.64 + (i % 4) * 0.14);
+        mesh.position
+            .set(radius * Math.cos(angle), radius * Math.sin(angle) - t * t * 0.13, 0)
+            .applyQuaternion(camera.quaternion)
+            .add(result.pos);
+        mesh.quaternion.copy(camera.quaternion);
+        mesh.rotateZ(angle);
+        mesh.scale.x = (1 - t) * 1.35;
+        mesh.material.opacity = 1 - t * t;
+    });
     const incoming = state.warning || rival?.target;
     const label = state.warning
-        ? state.warning + ' 공격 준비'
+        ? state.warning + '에서 공격'
         : rival?.target
           ? '상대 공격'
           : p
-            ? '공격 중'
+            ? state.lane
+                ? '횡베기'
+                : '내려베기'
             : remain > 0 && result
-              ? result.label
+              ? result.label + (result.impulse && rival?.stun && !state.stun ? ' · 반격 기회' : '')
               : drag
                 ? '자세 조절 중'
-                : state.mode === 'tip'
-                  ? '검끝 제어'
-                  : '검날 중심 제어';
+                : directionNames[state.lane + 1] + ' 자세';
     const tone =
         incoming || label.includes('피격')
             ? 'warning'
-            : label === '막기' || label === '쳐내기' || label.includes('적중')
+            : label.startsWith('막기') || label.startsWith('쳐내기') || label.includes('적중')
               ? 'good'
               : '';
     if (status.dataset.tone !== tone) status.dataset.tone = tone;

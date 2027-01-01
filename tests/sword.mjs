@@ -16,7 +16,7 @@ assert.equal(tip.result, null);
 lab.mode = 'center';
 const center = run();
 assert.ok(center.ratio > 0.5 && center.ratio < 0.6);
-assert.ok(center.hand.y > tip.hand.y + 0.15);
+assert.ok(center.hand.distanceTo(tip.hand) > 0.04);
 assert.ok(Math.abs(run().hand.y - center.hand.y) < 0.08);
 const target = new Vector3(0.735, 1.55, 0);
 lab.strike(target);
@@ -29,7 +29,7 @@ assert.equal(hit.target, undefined);
 assert.equal(run().result.id, 1);
 lab.world.free();
 const far = new SwordLab({ sparring: false });
-for (let i = 0; i < HZ; i++) far.step(new Vector3(-1, 0, 0));
+for (let i = 0; i < HZ; i++) far.step(new Vector3(0, 0, 1));
 far.strike(target);
 for (let i = 0; i < HZ; i++) far.step();
 assert.equal(far.result.label, '빗나감');
@@ -50,45 +50,67 @@ for (const mode of ['tip', 'center']) {
     trial.world.free();
 }
 
-// The two athletes use the same solver. Starting from an identical upper guard,
-// compare holding, actively meeting the swing, and guarding the wrong line.
+// At equal distance only a blade in the incoming path can stop the cut.
+// Test each guard independently, including lateral sweeps in both directions.
+const pose = (lane) => new Vector3(-0.3, lane ? 1.15 : 2.1, lane * 0.83);
 for (const mode of ['tip', 'center']) {
-    for (const maneuver of ['hold', 'parry', 'open']) {
+    for (const [cycle, incoming] of [-1, 1, 0].entries()) {
+        for (const guard of [-1, 0, 1]) {
+            const duel = new SwordLab();
+            duel.mode = mode;
+            duel.clock = cycle * HZ * 2;
+            const [self, rival] = duel.blades;
+            assert.ok(
+                self.body.isDynamic() &&
+                    rival.body.isDynamic() &&
+                    self.body.isCcdEnabled() &&
+                    rival.body.isCcdEnabled(),
+            );
+            let frozen = null,
+                deflection = 0;
+            for (let t = 0; t < 240; t++) {
+                if (t === 40) duel.place(pose(guard));
+                duel.step();
+                if (duel.pause) {
+                    frozen ??= rival.direction();
+                    assert.ok(frozen.distanceTo(rival.direction()) < 1e-6);
+                } else if (frozen) deflection = Math.max(deflection, frozen.distanceTo(rival.direction()));
+            }
+            const label = [mode, incoming, guard].join('/');
+            if (incoming === guard) {
+                assert.equal(duel.result?.label, '막기', label);
+                assert.ok(duel.result.impulse > 0 && deflection > 0.01, label);
+                assert.deepEqual(duel.score, [0, 0]);
+            } else assert.deepEqual(duel.score, [0, 1], label);
+            duel.world.free();
+        }
+    }
+    for (const lane of [-1, 1]) {
+        const lab = new SwordLab({ sparring: false });
+        lab.mode = mode;
+        lab.place(pose(lane));
+        const lateral = [];
+        for (let i = 0; i < 200; i++) {
+            if (i === 120) lab.strike(lab.actors[1].bodies[1].translation());
+            lab.step();
+            if (lab.blades[0].attack) lateral.push(lab.snapshot().tip.z * lane);
+        }
+        assert.ok(Math.max(...lateral) > 1 && Math.min(...lateral) < -1);
+        assert.ok(lateral.indexOf(Math.max(...lateral)) < lateral.indexOf(Math.min(...lateral)));
+        assert.deepEqual(lab.score, [1, 0]);
+        lab.world.free();
+    }
+    for (const parry of [true, false]) {
         const duel = new SwordLab();
         duel.mode = mode;
-        const [self, rival] = duel.blades;
-        assert.ok(
-            self.body.isDynamic() && rival.body.isDynamic() && self.body.isCcdEnabled() && rival.body.isCcdEnabled(),
-        );
-        let contact = null,
-            angle = null,
-            deflection = 0;
-        for (let t = 0; t < 240; t++) {
-            if (t === 60) duel.place(new Vector3(0.1, maneuver === 'open' ? 0.35 : 2, 0));
-            if (t === 190 && maneuver === 'parry') duel.strike(duel.actors[1].bodies[2].translation());
+        for (let i = 0; i < 310; i++) {
+            if (i === 40) duel.place(pose(-1));
+            if (i === (parry ? 203 : 245)) duel.strike(duel.actors[1].bodies[1].translation());
             duel.step();
-            if (duel.result?.impulse && !contact) {
-                contact = duel.result;
-                angle = rival.actualAngle();
-            }
-            if (contact) deflection = Math.max(deflection, Math.abs(rival.actualAngle() - angle));
         }
-        console.log(mode, maneuver, duel.score, contact?.label, contact?.impulse, deflection);
-        if (maneuver === 'open') assert.equal(duel.score[1], 1);
-        else {
-            assert.ok(contact?.impulse > 0);
-            assert.equal(contact.label, maneuver === 'hold' ? '막기' : '쳐내기');
-            assert.deepEqual(duel.score, [0, 0]);
-            assert.ok(deflection > 0.01);
-        }
+        if (parry) assert.equal(duel.result.label, '쳐내기');
+        else assert.deepEqual(duel.score, [1, 0]);
         duel.world.free();
     }
+    console.log(mode, 'directional guards, lateral cuts, parry and riposte passed');
 }
-const riposte = new SwordLab();
-for (let t = 0; t < 300; t++) {
-    if (t === 60) riposte.place(new Vector3(0.1, 2, 0));
-    if (t === 226) riposte.strike(riposte.actors[1].bodies[2].translation());
-    riposte.step();
-}
-assert.deepEqual(riposte.score, [1, 0]);
-riposte.world.free();
