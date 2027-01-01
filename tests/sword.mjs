@@ -365,3 +365,21 @@ for (const [cycle, side] of [-1, 1, 0].entries()) {
     duel.world.free();
 }
 console.log('Four guard boundaries, locked swing origins and extended guard vulnerability passed.');
+
+// Same timing after the same block. Only moving out enables a riposte.
+for (const extend of [false, true]) {
+    const duel = new SwordLab();
+    let block;
+    for (let t = 0; t < 375; t++) {
+        if (t === 42) duel.input('hover', { x: -0.68, y: 0 });
+        if (extend && t === block + 2) duel.input('hover', { x: -1.24, y: 0 });
+        if (t === block + 24) duel.input('heavy');
+        duel.step();
+        if (duel.result?.label === '막기') block ??= t;
+        if (duel.result?.id === 2) break;
+    }
+    assert.ok(block);
+    assert.deepEqual(duel.score, [Number(extend), 0]);
+    if (!extend) assert.match(duel.result.label, /거리 부족/);
+    duel.world.free();
+}
