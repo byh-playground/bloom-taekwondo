@@ -1,8 +1,8 @@
 import { Vector3 } from 'three';
 
-const key = 'bloom.judo.reapLesson.v2';
+const key = 'bloom.judo.blockLesson.v3';
 const partner = { move: new Vector3(), aim: {} };
-// A pulled leg can slip free before the mat registers the landing.
+// A blocked leg can slip free before the mat registers the landing.
 const landingWindow = 1.5;
 
 export class LessonProgress {
@@ -67,13 +67,11 @@ export class Lesson {
         if (this.stage !== null) this.progress = new LessonProgress();
         this.draw();
     }
-    observe(snap, cmd, gestures) {
+    observe(snap, cmd) {
         const before = this.stage;
         this.progress.observe(snap, cmd);
         if (before === this.stage) return;
-        if (this.stage === 3) {
-            this.direction = gestures.point('player').x < gestures.point('chest').x ? '← 왼쪽' : '→ 오른쪽';
-        }
+
         if (this.stage === 4) {
             try {
                 localStorage.setItem(key, 'done');
@@ -95,9 +93,12 @@ export class Lesson {
             );
         }
         if (this.stage === 3) {
-            if (!snap.hooked) return '상대가 버티면 손을 떼고 발목을 다시 걸어 보세요.';
-            if (snap.reaping) return '그대로 당겨서 파란 선수를 매트에 넘어뜨리세요!';
-            return '발이 걸렸어요! 누른 채 ' + this.direction + '으로 길게 당기세요.';
+            if (!snap.hooked)
+                return gestures.match.opponent.upright()
+                    ? '상대가 버티면 손을 떼고 다른 쪽 다리를 노려 보세요.'
+                    : '상대가 매트에 닿을 때까지 내 균형을 잡아요.';
+            if (snap.reaping) return '그대로 한 걸음 더 밀어요. 상대가 버티면 반대발을 노려 보세요.';
+            return (mobile ? '손을 떼지 말고 스틱으로' : '우클릭을 유지하고 이동 키로') + ' 화살표 쪽으로 밀어요.';
         }
         const leg = gestures.leg;
         if (!snap.playerGrip && !leg) return '파란 선수에게 다시 다가가 도복을 잡으세요.';
@@ -107,8 +108,7 @@ export class Lesson {
         if (leg && snap.time - leg.hook.start > 1)
             return '발이 안 걸렸어요. 손을 떼고 더 가까운 발목을 다시 노려 보세요.';
         return (
-            (mobile ? '파란 선수의 발목을' : '마우스 오른쪽 버튼으로 파란 선수의 발목을') +
-            ' 초록색이 될 때까지 꾹 누르세요.'
+            '○ 밭다리  ·  ◇ 안다리  —  ' + (mobile ? '한 곳을' : '한 곳을 우클릭으로') + ' 초록색이 될 때까지 누르세요.'
         );
     }
     draw(gestures, snap) {
@@ -117,7 +117,7 @@ export class Lesson {
         const button = n === null ? '조작 배우기' : n === 4 ? '자유 연습 시작' : '자유 연습으로';
         if (this.button.textContent !== button) this.button.textContent = button;
         if (n === null) return;
-        const title = ['도복 잡기', '상체 흔들기', '발목 걸기', '당겨서 넘어뜨리기', '발을 걸어 넘겼어요!'][n];
+        const title = ['도복 잡기', '상체 흔들기', '발목 걸기', '걸린 쪽으로 밀기', '발을 걸어 넘겼어요!'][n];
         const hint = this.instruction(gestures, snap);
         if (this.hint === hint && this.title === title) return;
         this.title = title;

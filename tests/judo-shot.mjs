@@ -44,6 +44,7 @@ async function openMatch(view) {
         window.frameStep = (ticks = 4) => {
             const callbacks = queue;
             queue = [];
+            if (!clock) clock = 0.001; // Keep fixed substeps above rounding boundaries.
             clock += (ticks * 1000) / 120;
             for (const callback of callbacks) callback(clock);
         };
@@ -94,30 +95,37 @@ async function exercise(width, height, mobile) {
     await shot(view, 'grip' + width);
     let p = await point('chest');
     await start(p);
-    await move(p.x - 75, p.y);
+    await move(p.x - 120, p.y);
     await tick(7);
     assert.equal(await stage(), 2);
     await end();
     await tick(15);
     await shot(view, 'legs' + width);
-    for (const side of ['right', 'left', 'right']) {
-        p = await point(side);
-        await start(p, 'right');
-        await tick(18);
-        await shot(view, 'hook' + width);
-        const sign = await view.evaluate(() => globalThis.__judo.gestures.leg?.sign);
-        console.log(width, side, 'stage', await stage(), 'direction', sign);
-        if (sign) {
-            assert.equal(await stage(), 3);
-            await move(p.x + sign * 115, p.y);
-            await tick(10);
-            await shot(view, 'drag' + width);
-        }
-        await end('right');
-        await tick(36);
-        assert.deepEqual((await input(view)).aim, {});
-        if ((await stage()) === 4) break;
-    }
+    p = await point('inside');
+    await start(p, 'right');
+    await tick(18);
+    await shot(view, 'inside-hook' + width);
+    assert.equal(await stage(), 3);
+    assert.ok(await view.evaluate(() => globalThis.__judo.gestures.leg.hook.inside));
+    assert.equal(await view.evaluate(() => globalThis.__judo.match.opponent.falls), 0);
+    if (mobile) {
+        const stick = await pad('#stick');
+        await send('touchStart', { ...p, id: 0 }, { ...stick, id: 1 });
+        await send('touchMove', { ...p, id: 0 }, { ...stick, x: stick.x + 70, id: 1 });
+    } else await view.keyboard.down('d');
+    await tick(18);
+    await shot(view, 'push' + width);
+    if (mobile) await send('touchEnd', { ...p, id: 0 });
+    else await view.keyboard.up('d');
+    await tick(1);
+    await end('right');
+    await tick(38);
+    console.log(
+        width,
+        await stage(),
+        await view.evaluate(() => [globalThis.__judo.match.time, globalThis.__judo.match.opponent.falls]),
+    );
+    assert.deepEqual((await input(view)).aim, {});
     await shot(view, 'fall' + width);
     assert.equal(await stage(), 4);
     assert.ok(await view.evaluate(() => globalThis.__judo.match.opponent.falls > 0));

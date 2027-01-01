@@ -225,6 +225,59 @@
                 outline-color: #35ecae77;
                 background: #35ecae45;
             }
+            .target.outer {
+                width: 16px;
+                height: 16px;
+                background: #16243d55;
+            }
+            #inside {
+                width: 12px;
+                height: 12px;
+                background: #16243d9e;
+                border-color: #ffdb84;
+                transform: translate(-50%, -50%) rotate(45deg);
+                border-radius: 2px;
+            }
+            #inside.active {
+                background: #ffdb84;
+                border-color: #ffdb84;
+            }
+            #leg-guide {
+                position: fixed;
+                top: 46px;
+                left: 50%;
+                transform: translateX(-50%);
+                white-space: pre;
+                font-size: 14px;
+                font-weight: 700;
+                background: #111d31e8;
+                color: #ffdf93;
+                padding: 8px 14px;
+                border-radius: 16px;
+                pointer-events: none;
+            }
+            #leg-guide.locked {
+                color: #82ffdc;
+            }
+            #leg-guide.lesson {
+                top: auto;
+                bottom: 60px;
+            }
+            @media (max-width: 700px), (max-height: 520px) {
+                #leg-guide {
+                    top: 32px;
+                    font-size: 12px;
+                    padding: 6px 10px;
+                }
+                #leg-guide.lesson {
+                    bottom: 50px;
+                }
+            }
+            @media (max-height: 520px) {
+                #leg-guide {
+                    top: 8px;
+                }
+            }
             #direction {
                 height: 4px;
                 background: #ffda75;
@@ -353,6 +406,8 @@
         <div id="chest" class="target" hidden></div>
         <div id="left" class="target" hidden></div>
         <div id="right" class="target" hidden></div>
+        <div id="inside" class="target" hidden></div>
+        <div id="leg-guide" hidden></div>
         <div id="direction" hidden></div>
         <div id="hud"></div>
         <div id="toast"></div>

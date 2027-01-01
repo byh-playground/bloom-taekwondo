@@ -26,7 +26,7 @@ lesson.observe(pull, {});
 assert.equal(lesson.stage, 3, 'do not count an earlier fall');
 lesson.observe({ ...caught, time: 3.2, hooked: false }, {});
 lesson.observe(landing, {});
-assert.equal(lesson.stage, 4, 'the ankle may release before the landing registers');
+assert.equal(lesson.stage, 4, 'the block may release before the landing registers');
 
 for (const cmd of [{ turn: true }, { kick: 'left' }]) {
     const attempt = reachAnkle();
@@ -44,4 +44,4 @@ for (const [input, time] of [
     attempt.observe({ ...landing, time }, {});
     assert.equal(attempt.stage, 2, 'an unrelated landing does not finish the lesson');
 }
-console.log('Judo lesson requires a fresh opponent fall after an active low reap');
+console.log('Judo lesson requires a fresh opponent fall after an push against a blocked step');

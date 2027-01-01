@@ -334,6 +334,7 @@ export class PhysicalAthlete {
 
     // Movement and foot targets are world-space for both athletes.
     #stumble = 0;
+    #tipping = 0;
     loseSupport() {
         // Once the trapped foot can no longer catch the leaning body, give
         // momentum and gravity a short window before resuming balance steps.
@@ -596,9 +597,14 @@ export class PhysicalAthlete {
             parts[foot - 1].center.addScaledVector(velocity, 0.5 / JUDO_RIG.legs.positionGain);
         }
         const before = this.momentum();
-        // With both feet clear, steer limbs in the moving pelvis frame.
-        const floating = !grounded && !this.#recovery.mode;
-        if (floating) {
+        // Under pressure beyond a blocked step, steer limbs relative to the
+        // moving pelvis just as in flight. The free leg can still step and
+        // generate traction. Regain the upright reference on straightening.
+        this.#tipping = command.constrained ? 0.48 : Math.max(0, this.#tipping - DT);
+        if (this.recovering || (!command.constrained && this.#bodies[1].translation().y - hip.y > 0.19))
+            this.#tipping = 0;
+        const followPelvis = (!grounded || this.#tipping > 0) && !this.#recovery.mode;
+        if (followPelvis) {
             const ref = parts[0].center.clone();
             const q = new Quaternion().copy(this.#bodies[0].rotation()).multiply(parts[0].rotation.clone().invert());
             for (const part of parts) {
@@ -617,7 +623,7 @@ export class PhysicalAthlete {
                 .copy(chest.rotation())
                 .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -0.86));
         }
-        const balance = !this.#recovery.mode ? this.#balanceFrame(grounded) : null;
+        const balance = !this.#recovery.mode ? this.#balanceFrame(grounded && !this.#tipping) : null;
         const motor = this.#rig.drive(parts, 0, UP, JUDO_RIG);
         if (balance) balance();
         // Cancel net servo thrust. Only the floor supplies locomotion.

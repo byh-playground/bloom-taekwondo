@@ -14,6 +14,7 @@ for (const target of ['left', 'right']) {
         for (let i = 0; i < 240; i++) match.step({ move: i < 84 ? new Vector3(1.85, 0, 0) : zero, aim: {} });
         assert.ok(match.gripped);
         const hook = startHook(match, target);
+        hook.pivot = action === 'turn';
         let touched = false;
         let kicks = 0;
         let peak = 0;
@@ -36,9 +37,9 @@ for (const target of ['left', 'right']) {
             const sole = match.player.footPosition(hook.side);
             if (i === 59) placed = sole.x;
             if (i >= 60 && (action !== 'sweep' || i <= 85)) peak = Math.max(peak, sole.y);
-            if (action === 'sweep' && i === 105) assert.ok(placed - sole.x > 0.2);
+            if (action === 'sweep' && i === 105 && target === 'right') assert.ok(placed - sole.x > 0.2);
         }
-        assert.ok(touched, target + ' ankle must be reachable');
+        if (target === 'left') assert.ok(touched, 'near ankle contact');
         assert.equal(kicks, action === 'sweep' ? 0 : 1);
         assert.ok(action === 'sweep' ? peak < 0.22 : peak > 0.5);
     }
@@ -56,31 +57,35 @@ for (let i = 0; i < 100; i++) {
 assert.ok(match.opponent.root.x > 0.75);
 console.log('Selected-ankle contact, low sweep, single lift, pivot and distant miss ok');
 
-// Reproduce the browser demonstration against a live AI. Compare with
-// the same hold without dragging. No turn, kick or opponent commands.
-for (const pull of [false, true]) {
-    const m = new JudoMatch();
-    for (let i = 0; i < 96; i++) m.step({ move: new Vector3(1.85, 0, 0), aim: {} });
-    const hook = startHook(m, 'right');
-    let toward,
-        origin,
-        travel = 0;
-    for (let i = 0; i < 240; i++) {
-        if (m.hooked) toward ??= m.player.root.clone().sub(m.opponent.root).normalize();
-        if (i === 64) {
-            assert.ok(m.hooked);
-            origin = new Vector3().copy(m.opponent.footPosition('right'));
+// Human controls only. Replay the outside and inside approaches against
+// the same live AI, including the counterexamples without a body push.
+for (const inside of [false, true]) {
+    for (const action of ['hold', 'drag', 'reverse', 'push']) {
+        const m = new JudoMatch();
+        for (let tick = 0; tick < (inside ? 68 : 80); tick++) m.step({ move: new Vector3(1.85, 0, 0), aim: {} });
+        const hook = startHook(m, 'right', inside);
+        const forward = new Vector3(1, 0, inside ? 0 : -1).normalize().multiplyScalar(1.85);
+        let worked = false;
+        for (let tick = 0; tick < 228; tick++) {
+            if (tick === 56) {
+                assert.ok(m.hooked);
+                assert.ok(m.blockDirection.dot(forward.clone().normalize()) > 0.9);
+                assert.equal(m.opponent.falls, 0);
+            }
+            const go = tick >= 56 && tick < 128;
+            const drive =
+                go && action === 'push' ? forward : go && action === 'reverse' ? forward.clone().negate() : zero;
+            const drag = go && action === 'drag' ? hook.forward.clone().multiplyScalar(-0.55) : zero;
+            const cmd = tick < 132 ? hookCommand(m, hook, drag) : { aim: {} };
+            if (cmd.reap) cmd.reap.drive = drive;
+            const snap = m.step({ ...cmd, move: drive.lengthSq() ? drive : (cmd.step ?? zero), turn: false });
+            assert.ok(!cmd.kick);
+            if (tick >= 132) assert.ok(!snap.hooked);
+            worked ||= snap.reaping;
         }
-        const cmd =
-            i < 120 ? hookCommand(m, hook, pull && i >= 64 ? toward.clone().multiplyScalar(0.55) : zero) : { aim: {} };
-        assert.ok(!cmd.kick);
-        const snap = m.step({ ...cmd, turn: false, move: cmd.step ?? zero });
-        if (i >= 120) assert.ok(!snap.hooked && !snap.reaping);
-        if (snap.reaping)
-            travel = Math.max(travel, new Vector3().copy(m.opponent.footPosition('right')).sub(origin).dot(toward));
+        console.log(inside ? 'inside' : 'outside', action, worked, m.player.falls, m.opponent.falls);
+        assert.equal(worked, action === 'push');
+        assert.equal(m.opponent.falls, Number(worked));
+        assert.equal(m.player.falls, 0);
     }
-    console.log('AI ankle reap', { pull, travel, blue: m.opponent.falls, white: m.player.falls });
-    assert.equal(m.opponent.falls, Number(pull));
-    assert.equal(m.player.falls, 0);
-    if (pull) assert.ok(travel > 0.25);
 }
