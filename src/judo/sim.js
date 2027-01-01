@@ -31,6 +31,7 @@ export const TUNING = Object.freeze({
     raisedReach: 0.96,
     aimHeight: 1.1,
     kickRise: 0.16,
+    sweepPeak: 0.27, // seconds to full hip extension
     kickDuration: 0.55,
     gripAdvance: 3, // full hand travel per second
     gripReach: 0.205, // hand centre to cloth anchor; also require palm proximity
@@ -75,6 +76,40 @@ function normalImpulse(world, a, b) {
         for (let i = 0; i < manifold.numContacts(); i++) total += manifold.contactImpulse(i);
     });
     return total;
+}
+
+// Pose targets only. Rotate the thigh about the hip and the shin about
+// the resulting knee. Keep the segment lengths of the actual rig. The
+// motors and contacts decide how much of this arc the body can follow.
+function sweepLeg(parts, kick, origin, local, amount) {
+    const index = LEG[kick.side];
+    const hip = parts[index].anchor;
+    const aim = kick.entry?.weight ? kick.entry.through : kick.origin;
+    const lateral = aim.clone().sub(origin).applyQuaternion(local).z;
+    const spread = clamp(lateral - (kick.side === 'right' ? 0.1 : -0.1), -0.32, 0.32);
+    const direction = (angle) => new Vector3(-Math.sin(angle), -Math.cos(angle), spread).normalize();
+    let anchor = hip;
+    // Angles from the downward vertical in the pelvis frame. At full
+    // extension the thigh is horizontal, the knee still slightly bent.
+    for (const [part, target] of [
+        [parts[index], direction(1.57)],
+        [parts[index + 1], direction(2.1)],
+    ]) {
+        const initial = UP.clone().applyQuaternion(part.rotation);
+        const start = Math.atan2(-initial.x, -initial.y);
+        const end = Math.atan2(-target.x, -target.y);
+        const axis = direction(start + (end - start) * amount);
+        axis.z = initial.z * (1 - amount) + target.z * amount;
+        axis.normalize();
+        part.anchor.copy(anchor);
+        part.center.copy(anchor).addScaledVector(axis, part.length * 0.5);
+        part.rotation.setFromUnitVectors(UP, axis);
+        anchor = anchor.clone().addScaledVector(axis, part.length);
+    }
+    const sole = parts[index + 2];
+    sole.anchor.copy(anchor);
+    sole.rotation.premultiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -0.9 * amount));
+    sole.center.copy(UP).applyQuaternion(sole.rotation).multiplyScalar(0.09).add(anchor);
 }
 
 export class JudoAthlete {
@@ -318,7 +353,11 @@ export class JudoAthlete {
         // with the shoulders, with the same motion on a miss.
         const swing = Math.sin(Math.PI * clamp(age / 0.38, 0, 1));
         const gather = Math.sin(Math.PI * clamp(age / 0.21, 0, 1));
-        const fold = Math.sin(Math.PI * clamp((age - 0.12) / 0.25, 0, 1));
+        const phase =
+            age < TUNING.sweepPeak
+                ? age / TUNING.sweepPeak
+                : (TUNING.kickDuration - age) / (TUNING.kickDuration - TUNING.sweepPeak);
+        const sweep = this.#kick?.pivot ? phase * phase * (3 - 2 * phase) : 0;
         const turning = command.turn && !this.#recovery.mode;
         if (turning && !this.#turn) {
             const cross = toFoe.z * command.move.x - toFoe.x * command.move.z;
@@ -378,8 +417,8 @@ export class JudoAthlete {
 
         // Move the torso into the step; the stance catches up underneath.
         const shift = moveLocal.clone().multiplyScalar(0.105);
-        channels[3] -= shift.x + turn * 0.46 + fold * 0.95;
-        channels[4] += swing * this.#turnSide * 0.82;
+        channels[3] -= shift.x + turn * 0.46 + sweep * 0.83;
+        channels[4] += swing * this.#turnSide * (0.82 - 0.6 * sweep);
         const steps = [1, -1].map((sign) =>
             STRIDE([
                 sign * Math.sin(this.#gait),
@@ -393,7 +432,7 @@ export class JudoAthlete {
         );
         // Bend to enter, extend the supporting leg as the other foot rises.
         const rise = clamp(Math.max(command.aim?.left?.y ?? 0, command.aim?.right?.y ?? 0), 0, 1) * lifted;
-        const drop = clamp(steps[0][5], 0, 0.1) + turn * 0.22 * (1 - rise);
+        const drop = clamp(steps[0][5], 0, 0.1) + turn * 0.22 * (1 - rise * (1 - sweep));
 
         const sink = clamp(hip.y - HEIGHT, -0.55, 0) * 0.65;
         const entry = command.entry;
@@ -405,7 +444,7 @@ export class JudoAthlete {
             const [sx, sz, liftStep] = steps[index];
             const stance = new Vector3(
                 0.135 * sign + sx + capture.x,
-                0.065 + Math.max(0, liftStep) + drop - gather * 0.08,
+                0.065 + Math.max(0, liftStep) + drop,
                 0.158 * sign + sz + capture.z,
             );
             const goal = stance.clone().applyQuaternion(rot).add(origin);
@@ -421,6 +460,10 @@ export class JudoAthlete {
             stance.add(hold.applyQuaternion(local));
             stance.y += this.#recovery.mode === 'rise' ? this.#recovery.lowering : 0;
             stance.x += this.#recovery.footOffset;
+            // Bring the supporting ankle under the pelvis without pinning it to the mat.
+            if (sweep > 0 && this.#kick.side !== side) {
+                stance.lerp(new Vector3(-0.02, 0.057 + drop, sign * 0.07), sweep);
+            }
             ankle.copy(stance);
             const blend = this.#control[side];
             if (blend > 0) {
@@ -442,7 +485,8 @@ export class JudoAthlete {
             }
         });
 
-        if (entry) {
+        if (sweep > 0) sweepLeg(parts, this.#kick, origin, local, sweep);
+        else if (entry) {
             const sole = parts[LEG[entry.side] + 2];
             const turnFoot = new Quaternion().setFromAxisAngle(UP, toeAngle * this.#control[entry.side]);
             sole.center.sub(sole.anchor).applyQuaternion(turnFoot).add(sole.anchor);
@@ -470,7 +514,7 @@ export class JudoAthlete {
             const target = this.holds[side]
                 ? new Vector3(
                       0.32 + 0.35 * carry,
-                      pivot ? 1.22 + gather * 0.7 - fold * (sleeve ? 0.65 : 0.4) : 1.22,
+                      pivot ? 1.22 + gather * 0.7 - sweep * (sleeve ? 0.65 : 0.4) : 1.22,
                       (sleeve ? -0.24 : 0.24) + carry * this.#turnSide * 0.36,
                   )
                       .applyQuaternion(rot)
@@ -544,20 +588,6 @@ export class JudoAthlete {
         const correction = traction.sub(this.#recovery.mode === 'rise' ? motor.setY(0) : motor);
         for (const b of this.#bodies) {
             b.applyImpulse(correction.clone().multiplyScalar(b.mass() / this.#mass), true);
-        }
-        // Extend the other leg against whatever is underneath it.
-        // Same internal spring in free space: no ground means no net lift.
-        if (this.#kick) {
-            const sole = this.#bodies[LEG[this.#kick.side === 'left' ? 'right' : 'left'] + 2];
-            const pelvis = this.#bodies[0];
-            const axis = new Vector3().copy(pelvis.translation()).sub(sole.translation());
-            const length = axis.length();
-            axis.normalize();
-            const rate = new Vector3().copy(pelvis.linvel()).sub(sole.linvel()).dot(axis);
-            const extension = clamp(21000 * (0.96 - length) - 560 * rate, 0, 3000);
-            const push = axis.multiplyScalar(extension * gather * DT);
-            pelvis.applyImpulse(push, true);
-            sole.applyImpulse(push.negate(), true);
         }
         return { passive: false };
     }
