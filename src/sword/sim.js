@@ -1,3 +1,4 @@
+import { Rival } from './rival.js';
 import { Stroke } from './stroke.js';
 import { EdgeSweep } from './contact.js';
 import { Fracture } from './fracture.js';
@@ -11,16 +12,6 @@ export const LENGTH = 1.06,
 const clip = (n, l, h) => Math.min(h, Math.max(n, l));
 const point = (b) => new V().copy(b.translation());
 const duration = Math.round(0.48 * HZ);
-const patterns = [
-    [-1, 0, 'light'],
-    [1, 0, 'light'],
-    [0, 1, 'heavy'],
-    [0, -1, 'light'],
-    [-1, 0, 'heavy'],
-    [0, 1, 'light'],
-    [1, 0, 'heavy'],
-    [0, -1, 'heavy'],
-];
 const up = new V(0, 1, 0);
 const X = new V(1, 0, 0);
 class Blade {
@@ -81,8 +72,11 @@ class Blade {
         return X.clone().applyQuaternion(this.body.rotation());
     }
 
-    // Shared camera-relative basis. The opponent's left on screen is also
-    // the player's left, even while circling the pair.
+    edgePosition() {
+        const edge = point(this.body).addScaledVector(this.direction(), BLADE_CENTER).sub(point(this.owner.bodies[1]));
+        return { x: edge.dot(this.lateral), y: edge.y };
+    }
+    // Both fighters share the same lateral axis on screen.
     get forward() {
         return this.foe.root.clone().sub(this.owner.root).setY(0).normalize();
     }
@@ -228,9 +222,12 @@ class Blade {
                 clip(y * 0.86, -0.95, 0.6) * (1 - lean) * (1 - high) + lean * 0.94 + high * 0.28,
                 side * 0.5 - high * 0.94,
             ).normalize();
-            const low = Stroke.mark(this.pose) === 3;
+            // Lower the cross-body guard earlier to keep the wrist behind the edge.
+            const across = this.side === 'right' ? x < 0 : x > 0;
+            const low = Stroke.mark(this.pose) === 3 || y < -Math.abs(x) * (across ? 0.21 : 0.8);
             if (low) dir.set(0.18, -0.38, -0.91).normalize();
             const wrist = new V(Stroke.guardDepth, y - dir.y * BLADE_CENTER, x - dir.z * BLADE_CENTER);
+            if (low && across && y < 0) wrist.y += clip(0.35 + y, 0, Math.min(0.045, -y * 0.16));
             if (low) wrist.z = 0.32 + x * 0.24;
             wrist.y = clip(wrist.y, -0.44, 0.5);
             wrist.z = clip(wrist.z, -0.46, 0.46);
@@ -329,8 +326,7 @@ export class SwordLab {
     world = new RAPIER.World(new V(0, -9.81, 0));
     score = [0, 0];
     wounds = [null, null];
-    nextAttack = 0;
-    preparation = 0;
+    rival = new Rival(HZ);
     warning = null;
     pause = 0;
     result = null;
@@ -371,7 +367,7 @@ export class SwordLab {
     incoming() {
         const rival = this.blades[1];
         const phase = rival?.attack?.stroke?.phase;
-        return phase === 'draw' || phase === 'swing' ? Stroke.directions[Stroke.mark(rival.pose)] : this.warning;
+        return phase === 'draw' || phase === 'swing' ? rival.attack.stroke.pose : this.rival.plan;
     }
     opponent() {
         const rival = this.blades[1];
@@ -385,27 +381,11 @@ export class SwordLab {
                 .multiplyScalar(clip((distance - 1.28) * 2, -1, 1));
         // Once committed to a pose, follow small changes of range without
         // repeatedly dropping and restarting the telegraph.
-        if (distance > (this.warning ? 1.68 : 1.43)) {
-            if (this.warning) {
-                this.warning = null;
-                rival.input('cancel');
-            }
-            return move;
-        }
-        const [x, y, kind] = patterns[this.nextAttack];
-        if (!this.warning) {
-            rival.input('hover', { x, y });
-            this.warning = Stroke.directions[Stroke.mark({ x, y })];
-            this.preparation = Math.round(0.22 * HZ);
-        }
-        if (this.preparation > 0) this.preparation--;
-        if (!this.preparation && distance <= 1.38 && Stroke.outside(rival.pose)) {
-            rival.input(kind);
-            if (rival.attack) {
-                this.nextAttack = (this.nextAttack + 1) % patterns.length;
-                this.warning = null;
-            }
-        }
+        if (distance > (this.warning || this.rival.covering || this.rival.counter ? 1.68 : 1.43)) {
+            if (rival.cursor) rival.input('cancel');
+            this.rival.reset();
+        } else this.rival.step(this.blades[0], rival, distance);
+        this.warning = this.rival.plan ? Stroke.directions[Stroke.mark(this.rival.plan)] : null;
         return move;
     }
     clash() {
@@ -434,6 +414,8 @@ export class SwordLab {
             }
             this.pause = Math.round(0.086 * HZ);
             this.warning = null;
+            if (attacks.length === 1 && attacks[0] === a) this.rival.blocked();
+            else this.rival.reset();
             const parry = attacks.length === 2 || this.blades.some((x) => !x.attack && x.guardSpeed > 3.5);
             // The later swing meets the incoming cut. Both rebound, but the
             // countering fighter can recover first and exploit the opening.
@@ -491,6 +473,7 @@ export class SwordLab {
                     if (cut.live) {
                         this.wounds[victim] = cut;
                         this.pause = Math.round(0.09 * HZ);
+                        this.rival.reset();
                         this.warning = null;
                         this.blades[victim]?.loseArm(this.world, cut.arm);
                         // Remove the struck segment and everything below it from
@@ -580,6 +563,7 @@ export class SwordLab {
         });
     }
     snapshot() {
+        const cue = this.incoming();
         return {
             players: this.actors.map((p, i) => (this.cut?.victim === i ? this.cut.parts : p.snapshot().parts)),
             cut: this.cut?.snapshot(),
@@ -588,7 +572,8 @@ export class SwordLab {
             opponent: this.blades[1]?.snapshot(),
             result: this.result,
             score: [...this.score],
-            warning: this.incoming(),
+            warning: cue ? Stroke.directions[Stroke.mark(cue)] : null,
+            warningAngle: cue ? Math.atan2(cue.y, cue.x) : null,
             pause: this.pause,
         };
     }

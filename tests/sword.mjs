@@ -1,3 +1,4 @@
+import { Rival } from '../src/sword/rival.js';
 import { Stroke } from '../src/sword/stroke.js';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
@@ -77,6 +78,28 @@ console.log('Sword pose, fixed blade center, single hit and out-of-range miss pa
     for (let i = 0; i < HZ; i++) trial.step();
     assert.ok(trial.result.pos);
     trial.world.free();
+}
+
+// Isolate the original eight outgoing strokes from the tactical choice.
+// Movement, reach, timing, physical contact and defence still use the game.
+class ReferenceRival extends Rival {
+    index = 0;
+    choose() {
+        const [x, y, kind] = [
+            [-1, 0, 'light'],
+            [1, 0, 'light'],
+            [0, 1, 'heavy'],
+            [0, -1, 'light'],
+            [-1, 0, 'heavy'],
+            [0, 1, 'light'],
+            [1, 0, 'heavy'],
+            [0, -1, 'heavy'],
+        ][this.index++ % 8];
+        return { x, y, kind };
+    }
+}
+class DirectionFixture extends SwordLab {
+    rival = new ReferenceRival(HZ);
 }
 
 // Replay fixed close-range inputs for the fracture and rebound fixtures.
@@ -317,8 +340,8 @@ console.log('Shallow contact, hand switching, counter, guard and subsequent cut 
         duel.world.free();
     }
     for (const [cycle, side] of [-1, 1, 0].entries()) {
-        const duel = new SwordLab();
-        duel.nextAttack = cycle;
+        const duel = new DirectionFixture();
+        duel.rival.index = cycle;
         for (let t = 0; t < 265; t++) {
             if (t === 42) duel.input('hover', { x: side * 0.68, y: side ? 0 : 0.68 });
             duel.step();
@@ -374,9 +397,9 @@ for (const [mark, [x, y]] of [
 
 // Staying extended in the correct lane cannot passively block.
 for (const [cycle, side] of [-1, 1, 0].entries()) {
-    const duel = new SwordLab();
+    const duel = new DirectionFixture();
     assert.equal(duel.blades[0].snapshot().outside, false);
-    duel.nextAttack = cycle;
+    duel.rival.index = cycle;
     for (let t = 0; t < 265; t++) {
         if (t === 42) duel.input('hover', { x: side * 1.2, y: side ? 0 : 1.2 });
         duel.step();
@@ -389,7 +412,7 @@ console.log('Four guard boundaries, locked swing origins and extended guard vuln
 // Same timing after the same block. Only moving out enables a riposte.
 for (const kind of ['light', 'heavy'])
     for (const extend of [false, true]) {
-        const duel = new SwordLab();
+        const duel = new DirectionFixture();
         let block;
         for (let t = 0; t < 375; t++) {
             if (t === 42) duel.input('hover', { x: -0.68, y: 0 });
@@ -400,21 +423,15 @@ for (const kind of ['light', 'heavy'])
             if (duel.result?.id === 2) break;
         }
         assert.ok(block);
-        // The next cut can punish a failed heavy riposte before recovery ends.
-        if (!extend && kind === 'heavy') {
-            assert.deepEqual(duel.score, [0, 1]);
-            assert.ok(duel.result.metrics);
-        } else {
-            assert.deepEqual(duel.score, [Number(extend), 0]);
-            if (!extend) assert.match(duel.result.label, /거리 부족/);
-        }
+        assert.deepEqual(duel.score, [Number(extend), 0]);
+        if (!extend) assert.match(duel.result.label, /거리 부족/);
         duel.world.free();
     }
 
-// Respond only to the actual opponent's warning, without resetting between cuts.
+// Follow the warning through the eight reference cuts without resetting.
 const angles = { 왼쪽: Math.PI, 오른쪽: 0, 상단: Math.PI / 2, 하단: -Math.PI / 2 };
 for (const delta of [-0.41, 0, 0.41]) {
-    const duel = new SwordLab();
+    const duel = new DirectionFixture();
     const [self, rival] = duel.blades;
     assert.ok(self.owner.root.distanceTo(rival.owner.root) >= 3);
     const blocked = new Set();
@@ -457,8 +474,8 @@ for (const delta of [-0.41, 0, 0.41]) {
     duel.world.free();
 }
 for (const next of [3, 7]) {
-    const duel = new SwordLab();
-    duel.nextAttack = next;
+    const duel = new DirectionFixture();
+    duel.rival.index = next;
     duel.input('hover', { x: 1.3, y: 0 });
     for (let t = 0; t < 3 * HZ && !duel.result; t++) duel.step();
     assert.deepEqual(duel.score, [0, 1]);
@@ -466,3 +483,77 @@ for (const next of [3, 7]) {
     duel.world.free();
 }
 console.log('Continuous sparring, four directions, both cuts and upward contact passed.');
+
+// Change only the measured edge location or range. Adjacent oblique lines
+// must not collapse into a single cardinal or diagonal preset.
+{
+    const ai = new Rival(HZ);
+    const near = ai.choose(0.65, 0.3, 1.2, false),
+        far = ai.choose(0.65, 0.3, 1.42, false);
+    assert.equal(near.kind, 'light');
+    assert.equal(far.kind, 'heavy');
+    assert.ok(near.x < 0 && near.y < 0 && far.y < near.y);
+    assert.ok(ai.choose(-0.65, 0.3, 1.42, false).x > 0);
+    assert.equal(ai.choose(0.05, 0.01, 1.42, false).kind, 'light');
+    assert.equal(new Set(Array.from({ length: 30 }, (_, i) => ai.choose(0.65, 0.1 + i * 0.01, 1.4, false).y)).size, 30);
+}
+// Follow the adaptive rival's actual angles, including non-cardinal swings.
+{
+    const duel = new SwordLab();
+    let tick,
+        angle,
+        previous = 0;
+    const lines = new Set(),
+        kinds = new Set();
+    for (let t = 0; t < 1600 && previous < 8; t++) {
+        duel.step();
+        if (duel.warning && tick === undefined) {
+            tick = t;
+            angle = duel.snapshot().warningAngle;
+            lines.add(Math.round(angle * 10));
+        }
+        if (t === tick + 12)
+            duel.input('hover', { x: 0.73 * Math.cos(angle), y: 0.73 * Math.sin(angle), rayX: 0.61, rayY: 0.5 });
+        const stroke = duel.blades[1].attack?.stroke;
+        if (stroke) {
+            kinds.add(stroke.kind);
+            assert.ok(stroke.pose.x * Math.cos(angle) + stroke.pose.y * Math.sin(angle) > 0.999);
+        }
+        if (duel.result && previous !== duel.result.id) {
+            previous = duel.result.id;
+            assert.ok(duel.result.impulse > 0);
+            tick = undefined;
+        }
+    }
+    assert.ok(lines.size >= 5 && previous === 8 && kinds.size === 2);
+    assert.deepEqual(duel.score, [0, 0]);
+    duel.world.free();
+}
+// Same opening, different timing. An available defender can parry and
+// counter, while one already committed to its own cut cannot auto-block.
+for (const kind of ['light', 'heavy'])
+    for (const scenario of ['exposed', 'defended', 'committed']) {
+        const duel = new SwordLab();
+        const start = scenario === 'committed' ? 160 : 135;
+        let counter = false;
+        for (let t = 0; t < 360; t++) {
+            if (t === 70) duel.input('hover', { x: -1, y: 0, rayX: 0.61, rayY: 0.5 });
+            if (t === start) duel.input(kind);
+            duel.step();
+            if (t < start + Math.round(0.155 * HZ)) assert.ok(!duel.rival.covering);
+            if (duel.result?.id === 1 && duel.warning && !counter) {
+                assert.ok(duel.result.impulse > 0);
+                const cue = duel.incoming();
+                assert.ok(Stroke.outside(new Vector3(cue.x, cue.y, 0)));
+                counter = true;
+                if (scenario === 'defended')
+                    duel.input('hover', { x: cue.x * 0.71, y: cue.y * 0.71, rayX: 0.61, rayY: 0.5 });
+            }
+            if (duel.score.some(Boolean) || duel.result?.id === 2) break;
+        }
+        assert.equal(counter, scenario !== 'committed');
+        if (scenario === 'defended') assert.ok(duel.result.id === 2 && duel.result.impulse > 0);
+        assert.deepEqual(duel.score, scenario === 'committed' ? [1, 0] : scenario === 'exposed' ? [0, 1] : [0, 0]);
+        duel.world.free();
+    }
+console.log('Adaptive range, free-angle cues, parry, counter and punishable commitment passed.');
