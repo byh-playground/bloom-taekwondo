@@ -159,8 +159,13 @@ try {
             return { ink, core, lowest, drops };
         };
         return {
-            main: measure({}, 0.016),
-            follow: measure({}, 0.1),
+            main: measure({ kind: 'light' }, 0.016),
+            follow: measure({ kind: 'light' }, 0.1),
+            // Compare the spray itself, without counting the KO vignette.
+            light: measure({ kind: 'light' }, 0.05),
+            heavy: measure({}, 0.05),
+            knockout: measure({ kind: 'light', ko: true, secondary: true }, 0.05),
+            ringWinner: measure({ kind: 'light', decisive: true }, 0.05),
             head: measure({ head: true }, 0),
             sweat: measure({ head: true }, 0.18),
             body: measure({}, 0.18),
@@ -181,6 +186,9 @@ try {
     assert.ok(samples.main.ink > samples.reduced.ink && samples.reduced.ink > 0);
     assert.ok(samples.main.ink < 2000, 'ordinary strike stays close to the point of contact');
     assert.ok(samples.follow.ink > 1400 && samples.follow.ink < 4500, 'visible follow-through without a full burst');
+    assert.ok(samples.heavy.ink > 1.5 * samples.light.ink, 'heavy contact has a distinct burst');
+    assert.ok(samples.knockout.ink > 1.5 * samples.heavy.ink, 'a deciding light kick gets the strongest burst');
+    assert.deepEqual(samples.ringWinner, samples.knockout, 'confirmed ring winner uses the same particle tier');
     assert.ok(samples.sweat.drops > 0 && samples.body.drops === 0, 'only a head strike scatters droplets');
     assert.ok(samples.break.ink > samples.main.ink && samples.counter.ink > samples.main.ink);
     for (const [name, sample] of Object.entries(samples)) {
