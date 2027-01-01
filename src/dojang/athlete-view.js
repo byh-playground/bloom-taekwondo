@@ -40,9 +40,8 @@ export function athleteView(scene, giColor, beltColor) {
         groups[i].add(hand);
     }
     for (const i of [5, 8]) {
-        const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.13, 4, 10), SKIN);
-        foot.rotation.z = Math.PI / 2;
-        foot.position.set(0.05, -0.02, 0);
+        // The part already spans ankle to toe along its local Y axis.
+        const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.057, 0.1173, 4, 10), SKIN);
         foot.castShadow = true;
         groups[i].add(foot);
     }

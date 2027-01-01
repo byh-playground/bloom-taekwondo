@@ -25,6 +25,7 @@ const MOVE_SPEED = 2.75;
 
 export const TUNING = Object.freeze({
     walkSpeed: 1.85,
+    aimSpeed: 7, // m/s limit for tracking a moving foot target
     liftRate: 5.2, // foot lift ease per second
     stepReach: 0.48,
     raisedReach: 0.96,
@@ -110,6 +111,7 @@ export class JudoAthlete {
     }
 
     #aim = { left: null, right: null };
+    #paths = { left: null, right: null };
     #downTime = 0;
     onMat = false;
     #wasDown = false;
@@ -204,12 +206,20 @@ export class JudoAthlete {
         const targets = {};
         const lift = { left: false, right: false };
         if (this.recovering || this.down) {
+            this.#paths.left = this.#paths.right = null;
             this.#kick = null;
             return { move, turn, lift, aim: targets };
         }
         for (const side of ['left', 'right']) {
             const point = aim?.[side];
-            if (!point) continue;
+            if (!point) {
+                this.#paths[side] = null;
+                continue;
+            }
+            const previous = this.#paths[side];
+            const velocity = previous ? previous.velocity : new Vector3();
+            if (previous) velocity.lerp(point.clone().sub(previous.point).multiplyScalar(HZ), 0.4);
+            this.#paths[side] = { point: point.clone(), velocity };
             targets[side] = point
                 .clone()
                 .sub(this.#root)
@@ -221,7 +231,13 @@ export class JudoAthlete {
         if (!this.#kick && (kick === 'left' || kick === 'right')) {
             const foot = this.#bodies[LEG[kick] + 2];
             const origin = new Vector3().copy(foot.translation());
-            this.#kick = { side: kick, origin, elapsed: 0, raised: this.#control[kick] > 0 && origin.y > 0.18 };
+            this.#kick = {
+                side: kick,
+                origin,
+                pivot: turn,
+                elapsed: 0,
+                raised: this.#control[kick] > 0 && origin.y > 0.18,
+            };
         }
         if (this.#kick) {
             const { side, origin, elapsed } = this.#kick;
@@ -412,14 +428,19 @@ export class JudoAthlete {
         parts[2].center.add(lean);
         // Reach for the cloth. Once held, the hands follow the shoulders,
         // rather than following the other athlete like a magnetic target.
+        // As shoulders turn, the hands pull across the shoulder instead
+        // of retracting toward the ribs. Only cloth joints transmit tension.
+        const pivot = this.#kick?.pivot;
+        const draw = pivot ? 0 : swing;
+        const carry = pivot ? swing : 0;
         for (const side of ['left', 'right']) {
             const base = ARM[side];
             const sleeve = side === 'left';
             const target = this.holds[side]
                 ? new Vector3(
-                      0.32 + 0.35 * swing,
-                      1.22 + gather * 0.7 - fold * (sleeve ? 0.65 : 0.4),
-                      (sleeve ? -0.24 : 0.24) + swing * this.#turnSide * 0.36,
+                      0.32 + 0.35 * carry,
+                      pivot ? 1.22 + gather * 0.7 - fold * (sleeve ? 0.65 : 0.4) : 1.22,
+                      (sleeve ? -0.24 : 0.24) + carry * this.#turnSide * 0.36,
                   )
                       .applyQuaternion(rot)
                       .add(origin)
@@ -428,8 +449,25 @@ export class JudoAthlete {
             const w = this.holds[side] ? 1 : this.reachWeight;
             parts[base + 2].center.lerp(target, w);
             parts[base + 1].center.lerp(parts[base].center.clone().lerp(target, 0.55), w * 0.8);
+            if (draw > 0) {
+                const sign = sleeve ? -1 : 1;
+                const close = new Vector3(0.04, sleeve ? 1.08 : 1.34, sign * 0.21).applyQuaternion(rot).add(origin);
+                const tuck = new Vector3(-0.2, 1.1, sign * 0.3).applyQuaternion(rot).add(origin);
+                parts[base + 2].center.lerp(close, draw);
+                parts[base + 1].center.lerp(tuck, draw);
+            }
         }
         this.#recovery.adjust(parts);
+        // Follow moving goals with the same velocity servo as a stationary
+        // target. This changes only the commanded limb before contact.
+        for (const side of ['left', 'right']) {
+            const path = this.#paths[side];
+            if (!path || this.#kick?.side === side) continue;
+            const foot = LEG[side] + 2;
+            const velocity = path.velocity.clone().clampLength(0, TUNING.aimSpeed).multiplyScalar(this.#control[side]);
+            parts[foot].center.addScaledVector(velocity, 1 / JUDO_RIG.legs.positionGain);
+            parts[foot - 1].center.addScaledVector(velocity, 0.5 / JUDO_RIG.legs.positionGain);
+        }
         const before = this.momentum();
         // With both feet clear, steer limbs in the moving pelvis frame.
         const floating = !grounded && !this.#recovery.mode;

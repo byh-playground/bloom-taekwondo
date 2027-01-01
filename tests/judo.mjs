@@ -174,7 +174,7 @@ console.log('low contact and free kick ok');
 for (const inside of [true, false])
     for (const lift of [false, true]) {
         const m = new JudoMatch();
-        const kickAt = inside ? 176 : 185;
+        const kickAt = inside ? 185 : 180;
         let point, stroke;
         let touch = 0,
             footImpulse = 0;
@@ -209,6 +209,57 @@ for (const inside of [true, false])
         assert.equal(m.opponent.falls, Number(lift));
         if (lift) assert.equal(m.player.falls, 0);
     }
+// Replay the same approach with and without the kick. Measure the actual
+// wrist motion relative to the pelvis and the load on the two cloth joints.
+function drawTest(press, approach) {
+    const m = new JudoMatch();
+    const p = m.player,
+        o = m.opponent;
+    const hands = () => new Vector3().copy(p.handPosition('left')).lerp(p.handPosition('right'), 0.5).sub(p.root);
+    let point,
+        axis,
+        start,
+        draw = 0,
+        load = 0,
+        speed = 0;
+    for (let i = 0; i < 172; i++) {
+        const dir = o.root.clone().sub(p.root).normalize();
+        if (i === 82)
+            point = p.root
+                .clone()
+                .addScaledVector(dir, 0.4)
+                .addScaledVector(new Vector3(-dir.z, 0, dir.x), 0.14);
+        if (i === 112) {
+            assert.equal(m.snapshot().gripCount, 4);
+            axis = dir.clone();
+            start = hands();
+        }
+        const snap = m.step(
+            {
+                move: new Vector3(i < 55 ? 1.85 : 0, 0, 0),
+                aim: { right: i >= 82 && i < 112 ? point : null },
+                kick: press && i === 112 ? 'right' : null,
+            },
+            {
+                move: i < 55 ? new Vector3(-1.85, 0, 0) : i < 97 ? new Vector3() : dir.multiplyScalar(-approach * 1.85),
+                aim: {},
+            },
+        );
+        if (i < 112) continue;
+        draw = Math.max(draw, start.clone().sub(hands()).dot(axis));
+        load = Math.max(load, ...snap.tensions.slice(0, 2));
+        speed = Math.max(speed, -o.speedAlong(axis));
+    }
+    return { draw, load, speed, falls: o.falls };
+}
+const walkIn = drawTest(false, 1);
+const pulled = drawTest(true, 1);
+const retreat = drawTest(true, -1);
+assert.ok(pulled.draw > walkIn.draw + 0.05 && pulled.load > walkIn.load);
+assert.ok(pulled.speed > walkIn.speed && retreat.speed < pulled.speed);
+assert.equal(retreat.falls, 0);
+console.log('kick draw', walkIn, pulled, retreat);
+
 // A mid-air leg extension and pivot can redistribute momentum but cannot
 // launch either body. Initial conditions are set before the first tick.
 for (const turn of [false, true]) {
@@ -240,7 +291,7 @@ for (const turn of [false, true]) {
 
 // Compare the same approach and aim. A change of timing changes the
 // physical contacts. Track the individual hands and measured back landing.
-for (const kickAt of [170, 180]) {
+for (const kickAt of [165, 172, 185]) {
     const m = new JudoMatch();
     let point,
         maxImpact = 0,
@@ -255,7 +306,7 @@ for (const kickAt of [170, 180]) {
         }
         const snap = m.step({
             move: new Vector3(i < 210 ? 1.85 : 0, 0, 0),
-            turn: i >= 150 && i < 195,
+            turn: i >= 155 && i < 195,
             aim: { left: i >= 145 && i < kickAt ? point : null },
             kick: i === kickAt ? 'left' : null,
         });
@@ -278,8 +329,12 @@ for (const kickAt of [170, 180]) {
     }
     assert.ok(releaseTicks.size >= 3, 'hands let go individually under load');
     assert.equal(m.player.falls, 0);
-    if (kickAt === 170) {
-        assert.ok(air > 0.35 && maxImpact > TUNING.ipponImpulse);
+    if (kickAt === 165) {
+        assert.ok(air > 0.35 && maxImpact === 0);
+        assert.equal(m.opponent.falls, 1);
+        assert.equal(m.snapshot().ippons, 0);
+    } else if (kickAt === 172) {
+        assert.ok(air > 0.16 && maxImpact > TUNING.ipponImpulse);
         assert.equal(m.opponent.falls, 1);
         assert.equal(m.snapshot().ippons, 1);
     } else {
@@ -311,7 +366,7 @@ for (const response of ['brace', 'pull', 'hook', 'push']) {
             kick: i === 171 ? 'right' : null,
         };
         const blue =
-            i < 159
+            i < 145
                 ? undefined
                 : {
                       move: new Vector3(response === 'pull' ? 1.85 : response === 'push' ? -1.85 : 0, 0, 0),
@@ -330,8 +385,8 @@ for (const response of ['brace', 'pull', 'hook', 'push']) {
     assert.equal(snap.ippons + snap.opponentIppons, 0, 'no clean back impact in this exchange');
     if (response === 'brace') assert.equal(snap.player.falls + snap.opponent.falls, 0);
     if (response === 'pull') assert.equal(snap.player.falls, 1, 'a withdrawing step can topple the initiator');
-    if (response === 'hook') assert.ok(whiteAir > 0.3, 'the later sweep can lift the attacker');
-    if (response === 'push') assert.ok(blueAir > 0.3, 'stepping into the lift exposes the feet');
+    if (response === 'hook') assert.ok(snap.player.falls && whiteAir > 0.3, 'the later sweep can lift the attacker');
+    if (response === 'push') assert.ok(blueAir > 0.25, 'stepping into the lift exposes the feet');
 }
 // Test fixture: put a complete articulated rig just above the mat. No
 // collision, force reading or score is injected into the match.
