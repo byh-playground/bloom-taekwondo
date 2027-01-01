@@ -1,9 +1,12 @@
+import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
 const root = process.cwd();
+const shot = (page, name) => page.screenshot({ path: join(tmpdir(), `judo-aim-${name}.png`) });
 const types = {
     '.html': 'text/html',
     '.js': 'text/javascript',
@@ -33,25 +36,25 @@ page.on('console', (m) => {
 await page.goto(`http://localhost:${port}/judo.html`);
 await page.waitForFunction(() => globalThis.__judo, null, { timeout: 20000 });
 await page.waitForTimeout(600);
-await page.screenshot({ path: '/tmp/judo-1-start.png' });
+await shot(page, '1-start');
 // Walk toward opponent (D = +x) until grip, then lift right foot + whip.
 await page.keyboard.down('KeyD');
 await page.waitForFunction(() => globalThis.__judo.match.gripped, null, { timeout: 8000 });
 await page.keyboard.up('KeyD');
 await page.waitForTimeout(400);
-await page.screenshot({ path: '/tmp/judo-2-grip.png' });
+await shot(page, '2-grip');
 await page.mouse.move(640, 420);
 await page.mouse.down({ button: 'right' });
 await page.waitForTimeout(450);
-await page.screenshot({ path: '/tmp/judo-3-lift.png' });
+await shot(page, '3-lift');
 for (let i = 0; i < 6; i++) {
     await page.mouse.move(640 + (i % 2 ? -260 : 260), 520, { steps: 4 });
     await page.waitForTimeout(120);
 }
-await page.screenshot({ path: '/tmp/judo-4-swing.png' });
+await shot(page, '4-swing');
 await page.mouse.up({ button: 'right' });
 await page.waitForTimeout(900);
-await page.screenshot({ path: '/tmp/judo-5-after.png' });
+await shot(page, '5-after');
 const state = await page.evaluate(() => {
     const m = globalThis.__judo.match;
     return {
@@ -64,6 +67,38 @@ const state = await page.evaluate(() => {
     };
 });
 console.log(JSON.stringify(state));
+// Use physics time so slower WebGL renderers also get a full lift and release.
+async function sample(side, seconds) {
+    const until = (await page.evaluate(() => globalThis.__judo.match.time)) + seconds;
+    await page.waitForFunction((t) => globalThis.__judo.match.time >= t, until);
+    return page.evaluate((side) => {
+        const { match, command } = globalThis.__judo;
+        const { aim, lift } = command();
+        return { aim: aim[side], lift, height: match.player.footPosition(side).y };
+    }, side);
+}
+
+for (const button of ['left', 'right']) {
+    await page.keyboard.press('KeyR');
+    await page.mouse.move(545, 532);
+    await page.mouse.down({ button });
+    const low = await sample(button, 0.3);
+    assert.deepEqual(low.lift, { left: button === 'left', right: button === 'right' });
+    await page.mouse.move(565, 375, { steps: 5 });
+    const high = await sample(button, 0.3);
+    const held = await sample(button, 0.2);
+    console.log(button, { low, high, held });
+    assert.ok(high.aim.y > low.aim.y + 0.3, 'drag upward should raise the target');
+    assert.ok(high.height > low.height + 0.15, 'the physical foot should follow the cursor');
+    assert.ok(held.height > low.height + 0.15, 'stopping the cursor should keep the foot raised');
+    await shot(page, `hold-${button}`);
+    await page.mouse.up({ button });
+    const planted = await sample(button, 0.4);
+    assert.equal(planted.aim, null);
+    assert.equal(planted.lift[button], false);
+    assert.ok(planted.height < held.height - 0.1, 'release should lower the foot');
+}
+
 // Mobile viewport + touch buttons.
 const mobile = await browser.newPage({
     viewport: { width: 390, height: 844 },
@@ -73,7 +108,20 @@ const mobile = await browser.newPage({
 await mobile.goto(`http://localhost:${port}/judo.html`);
 await mobile.waitForFunction(() => globalThis.__judo, null, { timeout: 20000 });
 await mobile.waitForTimeout(800);
-await mobile.screenshot({ path: '/tmp/judo-6-mobile.png' });
+await shot(mobile, '6-mobile');
+const touch = await mobile.context().newCDPSession(mobile);
+const box = await mobile.locator('#foot-right').boundingBox();
+const x = box.x + box.width / 2;
+const y = box.y + box.height / 2;
+await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+const start = await mobile.evaluate(() => globalThis.__judo.command().aim.right);
+await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 100 }] });
+const dragged = await mobile.evaluate(() => globalThis.__judo.command());
+assert.ok(dragged.lift.right && !dragged.lift.left);
+assert.ok(dragged.aim.right.y > start.y + 0.15, 'dragging outside the button should raise the target');
+await shot(mobile, 'mobile-drag');
+await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+assert.equal(await mobile.evaluate(() => globalThis.__judo.command().aim.right), null);
 await browser.close();
 server.close();
 console.log('done');
