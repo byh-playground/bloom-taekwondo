@@ -1,6 +1,7 @@
 import { SwordSession } from '../src/sword/session/rollback.js';
 import { READY } from '../src/sword/simulation/world.js';
 import assert from 'node:assert/strict';
+import { Stroke } from '../src/sword/simulation/stroke.js';
 await READY;
 function connect(queue, listeners, clock, delay) {
     const pairs = [0, 1].map(
@@ -161,4 +162,96 @@ for (const attacker of [0, 1]) {
         p.close();
     }
     console.log('Reordered cut and one-sided rollback verified through tick', last);
+}
+
+// The nominal centimetre grid point (.30,.72) is outside after float32 packing.
+{
+    const pair = connect(
+        [],
+        [],
+        () => 0,
+        () => 0,
+    );
+    const p = pair[0];
+    const aim = (x, y) => p.input('blade', { kind: 'hover', point: { x, y, rayX: 0.61, rayY: 0.5 } });
+    const read = () => {
+        const v = new DataView(p.controls.held.buffer);
+        return { x: v.getFloat32(3, true), y: v.getFloat32(7, true) };
+    };
+    for (const [x, y] of [
+        [0.3, 0.719],
+        [0.78, 0],
+        [0.780000001, 0],
+        [0.779999999, 0],
+        [0.30001, 0.29999],
+        [0.29999, 0.30001],
+    ]) {
+        aim(x, y);
+        assert.equal(Stroke.outside(read()), Stroke.outside({ x, y }));
+        assert.equal(Stroke.mark(read()), Stroke.mark({ x, y }));
+    }
+    aim(0.3, 0.719);
+    p.input('blade', { kind: 'heavy' });
+    assert.equal(p.controls.edge, null);
+    aim(1.1, 0.2);
+    const initial = read();
+    for (let i = 0; i < 160; i++) {
+        aim(1.1 + 0.0001 * Math.sin(i), 0.2);
+        assert.deepEqual(read(), initial);
+    }
+    aim(1.104, 0.2);
+    p.input('blade', { kind: 'light' });
+    assert.equal(new DataView(p.controls.edge.buffer).getFloat32(1, true), Math.fround(1.104));
+    pair.forEach((s) => s.close());
+}
+
+// A three-tick head start formerly diverged on the first torso fracture
+// at boundary 151. Keep checking through the end of the round.
+{
+    let now = 0,
+        queue = [],
+        listeners = [],
+        last = 0;
+    const pair = connect(
+        queue,
+        listeners,
+        () => now,
+        () => 8,
+    );
+    for (let i = 0; i < 201; i++) {
+        while (queue.length && queue[0].at <= now) {
+            const p = queue.shift();
+            listeners[p.target](p.bytes);
+        }
+        for (const p of pair) p.session.poll();
+        while (last < Math.min(...pair.map((p) => p.session.confirmedBoundary))) {
+            last++;
+            const [a, b] = pair.map((p) => p.session.getStateHash(last));
+            assert.equal(typeof a, 'number');
+            assert.equal(a, b, 'offset peer boundary ' + last);
+        }
+        for (const [ix, p] of pair.entries()) {
+            if (!p.session.ready || (ix && i < 3)) continue;
+            const t = p.session.tick;
+            const aim = (x, y) => p.input('blade', { kind: 'hover', point: { x, y, rayX: 0.61, rayY: 0.5 } });
+            if (ix === 0) {
+                p.input('move', { x: 0, z: t >= 60 && t < 85 ? -1 : 0 });
+                aim(t < 136 ? 1.12 : 1.23, 0.01);
+                if ([107, 141, 165].includes(t)) p.input('blade', { kind: 'heavy' });
+            } else {
+                aim(t >= 90 && t < 130 ? -0.69 : 1.45, t >= 90 && t < 130 ? 0 : 0.2);
+                if (t === 8) p.input('blade', { kind: 'heavy' });
+            }
+            p.advance();
+        }
+        now += 50;
+    }
+
+    assert.ok(last >= 190);
+    assert.ok(pair[0].session.metrics.rollbacks > 0);
+    assert.equal(pair[1].session.metrics.rollbacks, 0);
+    for (const p of pair) {
+        assert.equal(p.adapter.end, 190);
+        p.close();
+    }
 }

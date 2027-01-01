@@ -45,8 +45,8 @@ export class DojangHost {
             blobs.forEach((value) => URL.revokeObjectURL(value));
         }
     }
-    send(command) {
-        return this.#host?.send(command) ?? false;
+    send(command, transfer) {
+        return this.#host?.send(command, transfer) ?? false;
     }
     #handle(event) {
         if (event.type === 'pose-generation') {
