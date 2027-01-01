@@ -124,9 +124,17 @@ async function match(game, rtt) {
                 };
             });
         const initial = await both(graphics);
-        for (let i = 0; i < (measure ? 20 : 3); i++) {
+        // The opening kicks can miss. Keep both seats active until confirmed
+        // contact, leaving the fixed sample count for the separate benchmark.
+        for (let i = 0; i < (measure || !sword ? 20 : 3); i++) {
             await both((p) => p.mouse.click(sword ? 560 : 423, 165));
             await pages[0].waitForTimeout(820 + (i % 4) * 17);
+            if (!measure && !sword && i >= 2) {
+                const hit = await both((p) =>
+                    p.evaluate(() => window.damage.length && window.results.some((r) => r.received)),
+                );
+                if (hit.every(Boolean)) break;
+            }
         }
         for (const p of pages) {
             const display = await graphics(p);
@@ -182,11 +190,11 @@ async function match(game, rtt) {
             try {
                 while (Date.now() < until) {
                     const f = await attacker.locator('#arena').evaluate((c) => ({ ...c.dataset }));
-                    if (+f.opponentHealth < 200 || +f.playerHealth < 200) break;
+                    if (await attacker.evaluate(() => window.damage.length)) break;
                     const dx = f.opponentRootX - f.x,
                         dz = f.opponentRootZ - f.z;
                     const ready = !+f.phase && !f.recovery && !f.opponentRecovery && f.simulationClock - last > 0.65;
-                    const step = ready && Math.hypot(dx, dz) > 1.1;
+                    const step = ready && Math.hypot(dx, dz) > 1.25;
                     const key = step ? (Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'd' : 'a') : dz > 0 ? 's' : 'w') : '';
                     if (moving !== key) {
                         if (moving) await attacker.keyboard.up(moving);
