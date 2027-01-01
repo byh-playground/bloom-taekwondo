@@ -8,8 +8,8 @@ import {
     normalImpulse,
     PhysicalAthlete as JudoAthlete,
     TUNING,
-} from '../shared/physics/athlete.js';
-export { HZ, READY, footReach } from '../shared/physics/athlete.js';
+} from '../../shared/physics/athlete.js';
+export { HZ, READY, footReach } from '../../shared/physics/athlete.js';
 export { TUNING, JudoAthlete };
 
 // The practice opponent observes the pelvis and committed steps. Only
@@ -149,26 +149,62 @@ export class JudoOpponent {
     }
 }
 
-export class JudoMatch {
-    #world;
-    #floor;
-    #player;
-    #opponent;
-    #ai = new JudoOpponent();
-    #opponentMode;
-    #links = [];
+// A seat always uses world coordinates. The camera and wire adapter own
+// any view rotation. Each player has an independent entry, pivot and block.
+class JudoSeat {
+    constructor(match, index) {
+        this.match = match;
+        this.index = index;
+    }
+    get player() {
+        return this.index === 0 ? this.match.player : this.match.opponent;
+    }
+    get opponent() {
+        return this.index === 0 ? this.match.opponent : this.match.player;
+    }
+    get time() {
+        return this.match.time;
+    }
+    get gripped() {
+        return this.match.gripped;
+    }
+    get reaping() {
+        return !!this.#hook?.active;
+    }
+    get tipping() {
+        return this.#hook?.tipping;
+    }
+    get turning() {
+        return !!this.#pivot;
+    }
+    get throwing() {
+        return !!this.#pivot?.dir;
+    }
+    get released() {
+        return this.throwing && this.time - this.#pivot.launch > 0.11;
+    }
+    capture() {
+        return { pivot: this.#pivot, entry: this.#entry, hook: this.#hook, broken: this.#broken };
+    }
+    restore({ pivot, entry, hook, broken }) {
+        this.#pivot = pivot;
+        this.#entry = entry;
+        this.#hook = hook;
+        this.#broken = broken;
+    }
     #pivot = null;
     #entry = null;
     get shoulderReady() {
-        const a = this.#player,
-            b = this.#opponent;
+        const a = this.player,
+            b = this.opponent;
         return (
             !!this.#pivot &&
             !this.#pivot.dir &&
             a.turnProgress >= 0.9 &&
             !!(a.holds.left || a.holds.right) &&
             a.root.distanceTo(b.root) < 0.72 &&
-            this.#time - this.#pivot.support < 0.16 &&
+            this.#pivot.support !== null &&
+            this.time - this.#pivot.support < 0.16 &&
             a.bodies[1].translation().y - a.hipHeight() < 0.227 &&
             a.upright() &&
             !b.recovering &&
@@ -186,265 +222,46 @@ export class JudoMatch {
     get hooked() {
         return !!this.#hook;
     }
-    #impact = [0, 0];
-    #contactImpulse = 0;
-    #footImpulse = 0;
-    #lastContact = -Infinity;
-    #landings = [null, null];
-    #gripWeight = 0;
-    #time = 0;
 
-    #ippons = [0, 0];
-    gripped = false;
-    lastEvent = '';
-
-    constructor({ opponentMode = 'ai' } = {}) {
-        this.#opponentMode = opponentMode;
-        this.#world = new RAPIER.World(new Vector3(0, -9.81, 0));
-        this.#world.timestep = DT;
-        this.#floor = this.#world.createCollider(
-            RAPIER.ColliderDesc.cuboid(8, 0.05, 8)
-                .setFriction(0.2)
-                .setTranslation(0, -0.05, 0)
-                .setCollisionGroups(0x20005),
-        );
-        // Tatami boundary walls keep the scramble in frame.
-        for (const sign of [-1, 1]) {
-            this.#world.createCollider(
-                RAPIER.ColliderDesc.cuboid(0.12, 3, 4)
-                    .setTranslation(sign * 3.4, 3, 0)
-                    .setCollisionGroups(0x20005),
-            );
-            this.#world.createCollider(
-                RAPIER.ColliderDesc.cuboid(4, 3, 0.12)
-                    .setTranslation(0, 3, sign * 3.4)
-                    .setCollisionGroups(0x20005),
-            );
-        }
-        this.#player = new JudoAthlete({
-            world: this.#world,
-            floor: this.#floor,
-            startX: -0.85,
-            facing: 0,
-            groups: () => 0x10006,
-        });
-        this.#opponent = new JudoAthlete({
-            world: this.#world,
-            floor: this.#floor,
-            startX: 0.85,
-            facing: Math.PI,
-            groups: () => 0x40003,
-        });
-        this.#links = this.#gripPairs();
-    }
-
-    get player() {
-        return this.#player;
-    }
-    get opponent() {
-        return this.#opponent;
-    }
-    get time() {
-        return this.#time;
-    }
-
-    reset() {
-        // Rebuild bodies in place: simplest reliable quick reset.
-        const fresh = new JudoMatch({ opponentMode: this.#opponentMode });
-        this.#entry = this.#pivot = null;
-        this.#world.free();
-        this.#hook = this.#broken = null;
-        this.#world = fresh.#world;
-        this.#floor = fresh.#floor;
-        this.#player = fresh.#player;
-        this.#opponent = fresh.#opponent;
-        this.#ai = new JudoOpponent();
-        this.#links = this.#gripPairs();
-        this.gripped = false;
-        this.#lastContact = -Infinity;
-        this.#landings.fill(null);
-        this.#impact.fill(0);
-        this.#contactImpulse = 0;
-        this.#footImpulse = 0;
-        this.#gripWeight = 0;
-
-        this.#ippons.fill(0);
-        this.lastEvent = 'reset';
-    }
-
-    #gripPairs() {
-        // Right hand takes the lapel, left hand takes the sleeve, both ways.
-        return [
-            { from: this.#player, hand: 'right', to: this.#opponent, anchor: 'lapel' },
-            { from: this.#player, hand: 'left', to: this.#opponent, anchor: 'right' },
-            { from: this.#opponent, hand: 'right', to: this.#player, anchor: 'lapel' },
-            { from: this.#opponent, hand: 'left', to: this.#player, anchor: 'right' },
-        ];
-    }
-
-    gripSegment(index) {
-        const { from, to, hand, anchor } = this.#links[index];
-        return [from.handPosition(hand), to.anchorPoint(anchor, from.gripDepth[hand]).world];
-    }
-
-    #clothJoint(palm, target, rest) {
-        const joint = RAPIER.JointData.spring(
-            rest,
-            TUNING.gripStiffness,
-            TUNING.gripDamping,
-            { x: 0, y: 0, z: 0 },
-            target.local,
-        );
-        return this.#world.createImpulseJoint(joint, palm, target.body, true);
-    }
-
-    #updateHands() {
-        const a = this.#player,
-            b = this.#opponent;
-        const distance = a.root.distanceTo(b.root);
-        const standing = a.upright() && b.upright() && !a.onMat && !b.onMat && !a.recovering && !b.recovering;
-        const canCatch = standing && a.grounded() && b.grounded();
-        const reach = standing ? clamp((1.5 - distance) / 0.55, 0, 1) : 0;
-        this.#gripWeight += clamp(reach - this.#gripWeight, -DT * 4, DT * 4);
-        for (const athlete of [a, b]) {
-            athlete.gripTargets = {};
-            athlete.reachWeight = this.#gripWeight;
-        }
-        for (const link of this.#links) {
-            const { from, to, hand, anchor } = link;
-            const palm = from.bodies[ARM[hand] + 2];
-            // Work along the cloth only while close and still in reach.
-            // A step away loads the existing grip, it never unwinds the hold.
-            let depth = from.gripDepth[hand];
-            if (link.joint && canCatch && !from.kicking && !to.kicking) {
-                const next = Math.min(depth + DT * TUNING.gripAdvance, clamp((0.85 - distance) / 0.4, 0, 1));
-                if (next > depth) {
-                    const ahead = to.anchorPoint(anchor, next);
-                    if (ahead.world.distanceTo(palm.translation()) < TUNING.gripReach) {
-                        depth = next;
-                        if (link.joint.body2().handle !== ahead.body.handle) {
-                            this.#world.removeImpulseJoint(link.joint, true);
-                            link.joint = this.#clothJoint(palm, ahead, link.rest);
-                        } else link.joint.setAnchor2(ahead.local);
-                    }
-                }
-            }
-            const target = to.anchorPoint(anchor, depth);
-            from.gripTargets[hand] = target.world;
-            const gap = target.world.distanceTo(palm.translation());
-            const armVelocity = palm.linvel();
-            const fabricVelocity = target.body.velocityAtPoint(target.world);
-            const separating = new Vector3()
-                .copy(armVelocity)
-                .sub(fabricVelocity)
-                .dot(new Vector3().copy(palm.translation()).sub(target.world).normalize());
-            // Hooke's law plus damping estimates the tensile load at this
-            // anchor. Only the Rapier joint transmits it to the cloth.
-            const tension = link.joint ? TUNING.gripStiffness * (gap - link.rest) + TUNING.gripDamping * separating : 0;
-            if (link.joint) {
-                if (
-                    (this.#pivot?.dir && (from === b || this.#time - this.#pivot.launch > 0.11)) ||
-                    tension > TUNING.gripStrength * (this.#pivot && from === a ? 1.2 : 1) ||
-                    from.onMat ||
-                    to.onMat ||
-                    from.recovering ||
-                    to.recovering
-                ) {
-                    this.#world.removeImpulseJoint(link.joint, true);
-                    link.joint = null;
-                    link.retract = true;
-                    this.lastEvent = 'grip-break';
-                }
-            } else if (link.retract) {
-                const chest = from.bodies[1];
-                const home = new Vector3(0.19, 0, hand === 'right' ? 0.21 : -0.21)
-                    .applyQuaternion(new Quaternion().copy(chest.rotation()))
-                    .add(chest.translation());
-                from.gripTargets[hand] = home;
-                if (home.distanceTo(palm.translation()) < 0.18 || !standing) link.retract = false;
-            } else if (
-                !this.#pivot?.dir &&
-                canCatch &&
-                gap < TUNING.gripReach &&
-                separating <= 0 &&
-                palm.collider(0).contactCollider(target.body.collider(0), TUNING.fingerReach)
-            ) {
-                link.rest = gap;
-                link.joint = this.#clothJoint(palm, target, link.rest);
-                this.lastEvent = 'grip';
-            }
-            link.tension = link.joint ? Math.max(0, tension) : 0;
-            from.holds[hand] = !!link.joint;
-            from.gripDepth[hand] = link.joint ? depth : 0;
-        }
-        this.gripped = this.#links.some((link) => link.joint);
-    }
-    #contacts(athletes, incoming) {
-        this.#contactImpulse = 0;
-        this.#footImpulse = 0;
-        // Diagnostics only. Read the normal impulses after the solver;
-        // none of these values is reapplied to either athlete.
-        for (const [index, body] of this.#player.bodies.entries()) {
-            const c = body.collider(0);
-            this.#world.contactPairsWith(c, (other) => {
-                if (other.collisionGroups() >>> 16 !== 4) return;
-                const impulse = normalImpulse(this.#world, c, other);
-                this.#contactImpulse += impulse;
-                if (index === 5 || index === 8) this.#footImpulse += impulse;
-            });
-        }
-        if (this.#links.some((link) => link.tension > 0) || this.#contactImpulse > 0) this.#lastContact = this.#time;
-        for (const [seat, athlete] of athletes.entries()) {
-            const trunk = athlete.bodies[1];
-            const impulse = normalImpulse(this.#world, trunk.collider(0), this.#floor);
-            this.#impact[seat] = impulse;
-            const head = normalImpulse(this.#world, athlete.bodies[2].collider(0), this.#floor);
-            const hips = normalImpulse(this.#world, athlete.bodies[0].collider(0), this.#floor);
-            // Once down, brief bounces belong to the same landing.
-            athlete.onMat = !!(impulse || hips || head) || (athlete.onMat && !athlete.upright());
-            // One landing can span several solver ticks. Accumulate only
-            // the opening shock, not the resting weight on the tatami.
-            if (athlete.upright() && !athlete.recovering) this.#landings[seat] = null;
-            let landing = this.#landings[seat];
-            if (!landing) {
-                const headFirst = !impulse && head > 0;
-                const seated = hips > 0;
-                if (!impulse && !headFirst && !seated) continue;
-                landing = { at: this.#time, total: 0, closed: headFirst || this.#time - this.#lastContact > 0.65 };
-                this.#landings[seat] = landing;
-            }
-            if (landing.closed || this.#time - landing.at > 0.075 || !impulse) continue;
-            const back = new Vector3(1, 0, 0).applyQuaternion(trunk.rotation()).y;
-            if (back < 0.6) {
-                landing.closed = true;
-                continue;
-            }
-            // Exclude resting load and any sustained push into the floor.
-            // At most the torso's incoming normal momentum can be stopped.
-            landing.available ??= Math.max(0, incoming[seat]) * trunk.mass();
-            landing.total = Math.min(landing.available, landing.total + impulse);
-            if (landing.total >= TUNING.ipponImpulse && athletes[1 - seat].upright()) {
-                this.#ippons[1 - seat]++;
-                landing.closed = true;
-                this.lastEvent = 'ippon';
-            }
+    prepare(playerCommand, controls) {
+        if (
+            !controls.turn ||
+            this.player.recovering ||
+            playerCommand.hook ||
+            controls.aim.left ||
+            controls.aim.right ||
+            this.player.kicking
+        ) {
+            this.#entry = null;
+            this.#pivot = null;
+        } else if (this.player.turnProgress < 0.55) {
+            this.#entry ??= this.player.root.clone().sub(this.opponent.root).normalize();
+        } else if (!this.#entry) this.#pivot = null;
+        else {
+            this.#pivot ??= { start: this.time, support: null };
+            if (this.player.grounded()) this.#pivot.support = this.time;
+            controls.bend = clamp((this.time - this.#pivot.start) / 0.15, 0, 1);
+            if (this.#pivot.dir) controls.pivotYaw = this.#pivot.yaw;
         }
     }
-
+    apply(cmd) {
+        this.#shoulder(cmd);
+        this.#reap(cmd);
+    }
     #shoulder(cmd) {
         const p = this.#pivot,
-            a = this.#player,
-            b = this.#opponent;
+            a = this.player,
+            b = this.opponent;
         if (!p || p.done) return;
         if (!p.dir) {
             if (!this.shoulderReady || !cmd.pull || cmd.pull.dot(this.#entry) < 0.23 || cmd.pull.length() < 0.5) return;
             p.yaw = a.yaw;
             p.dir = cmd.pull.clone().normalize();
-            p.launch = this.#time;
+            p.launch = this.time;
         }
         // Draw the jacket over the back, extend the knees, then follow through.
         // Limit the assist to the close exchange. Both bodies receive the reaction.
-        const age = this.#time - p.launch;
+        const age = this.time - p.launch;
         if (age > 0.32 || a.root.distanceTo(b.root) > 1.18 || a.onMat || b.onMat || b.recovering) {
             p.done = true;
             return;
@@ -474,8 +291,8 @@ export class JudoMatch {
         if (age > 0.09 && !b.grounded()) b.loseSupport();
     }
     #reap(cmd) {
-        const a = this.#player,
-            b = this.#opponent,
+        const a = this.player,
+            b = this.opponent,
             r = cmd.reap;
         if (
             !r ||
@@ -566,6 +383,285 @@ export class JudoMatch {
         foot.applyImpulse(impulse, true);
         ankle.applyImpulse(impulse.negate(), true);
     }
+}
+
+export class JudoMatch {
+    #seats = [new JudoSeat(this, 0), new JudoSeat(this, 1)];
+    seat(index) {
+        return this.#seats[index];
+    }
+    get world() {
+        return this.#world;
+    }
+    get shoulderReady() {
+        return this.seat(0).shoulderReady;
+    }
+    get throwDirection() {
+        return this.seat(0).throwDirection;
+    }
+    get blockDirection() {
+        return this.seat(0).blockDirection;
+    }
+    get hooked() {
+        return this.seat(0).hooked;
+    }
+
+    #world;
+    #floor;
+    #player;
+    #opponent;
+    #ai = new JudoOpponent();
+    #opponentMode;
+    #links = [];
+    #impact = [0, 0];
+    #contactImpulse = 0;
+    #footImpulse = 0;
+    #lastContact = -Infinity;
+    #landings = [null, null];
+    #gripWeight = 0;
+    #time = 0;
+
+    #ippons = [0, 0];
+    gripped = false;
+    lastEvent = '';
+
+    constructor({ opponentMode = 'ai' } = {}) {
+        this.#opponentMode = opponentMode;
+        this.#world = new RAPIER.World(new Vector3(0, -9.81, 0));
+        this.#world.timestep = DT;
+        this.#floor = this.#world.createCollider(
+            RAPIER.ColliderDesc.cuboid(8, 0.05, 8)
+                .setFriction(0.2)
+                .setTranslation(0, -0.05, 0)
+                .setCollisionGroups(0x20005),
+        );
+        // Tatami boundary walls keep the scramble in frame.
+        for (const sign of [-1, 1]) {
+            this.#world.createCollider(
+                RAPIER.ColliderDesc.cuboid(0.12, 3, 4)
+                    .setTranslation(sign * 3.4, 3, 0)
+                    .setCollisionGroups(0x20005),
+            );
+            this.#world.createCollider(
+                RAPIER.ColliderDesc.cuboid(4, 3, 0.12)
+                    .setTranslation(0, 3, sign * 3.4)
+                    .setCollisionGroups(0x20005),
+            );
+        }
+        this.#player = new JudoAthlete({
+            world: this.#world,
+            floor: this.#floor,
+            startX: -0.85,
+            facing: 0,
+            groups: () => 0x10006,
+        });
+        this.#opponent = new JudoAthlete({
+            world: this.#world,
+            floor: this.#floor,
+            startX: 0.85,
+            facing: Math.PI,
+            groups: () => 0x40003,
+        });
+        this.#links = this.#gripPairs();
+    }
+
+    get player() {
+        return this.#player;
+    }
+    get opponent() {
+        return this.#opponent;
+    }
+    get time() {
+        return this.#time;
+    }
+
+    reset() {
+        // Rebuild bodies in place: simplest reliable quick reset.
+        const fresh = new JudoMatch({ opponentMode: this.#opponentMode });
+        for (const seat of this.#seats) seat.restore({ pivot: null, entry: null, hook: null, broken: null });
+        this.#world.free();
+        this.#time = 0;
+        this.#world = fresh.#world;
+        this.#floor = fresh.#floor;
+        this.#player = fresh.#player;
+        this.#opponent = fresh.#opponent;
+        this.#ai = new JudoOpponent();
+        this.#links = this.#gripPairs();
+        this.gripped = false;
+        this.#lastContact = -Infinity;
+        this.#landings.fill(null);
+        this.#impact.fill(0);
+        this.#contactImpulse = 0;
+        this.#footImpulse = 0;
+        this.#gripWeight = 0;
+
+        this.#ippons.fill(0);
+        this.lastEvent = 'reset';
+    }
+
+    #gripPairs() {
+        // Right hand takes the lapel, left hand takes the sleeve, both ways.
+        return [
+            { from: this.#player, hand: 'right', to: this.#opponent, anchor: 'lapel' },
+            { from: this.#player, hand: 'left', to: this.#opponent, anchor: 'right' },
+            { from: this.#opponent, hand: 'right', to: this.#player, anchor: 'lapel' },
+            { from: this.#opponent, hand: 'left', to: this.#player, anchor: 'right' },
+        ];
+    }
+
+    gripSegment(index) {
+        const { from, to, hand, anchor } = this.#links[index];
+        return [from.handPosition(hand), to.anchorPoint(anchor, from.gripDepth[hand]).world];
+    }
+
+    #clothJoint(palm, target, rest) {
+        const joint = RAPIER.JointData.spring(
+            rest,
+            TUNING.gripStiffness,
+            TUNING.gripDamping,
+            { x: 0, y: 0, z: 0 },
+            target.local,
+        );
+        return this.#world.createImpulseJoint(joint, palm, target.body, true);
+    }
+
+    #updateHands() {
+        const a = this.#player,
+            b = this.#opponent;
+        const distance = a.root.distanceTo(b.root);
+        const standing = a.upright() && b.upright() && !a.onMat && !b.onMat && !a.recovering && !b.recovering;
+        const canCatch = standing && a.grounded() && b.grounded();
+        const reach = standing ? clamp((1.5 - distance) / 0.55, 0, 1) : 0;
+        this.#gripWeight += clamp(reach - this.#gripWeight, -DT * 4, DT * 4);
+        for (const athlete of [a, b]) {
+            athlete.gripTargets = {};
+            athlete.reachWeight = this.#gripWeight;
+        }
+        for (const link of this.#links) {
+            const owner = link.from === a ? 0 : 1;
+            const self = this.seat(owner),
+                foe = this.seat(owner ^ 1);
+            const { from, to, hand, anchor } = link;
+            const palm = from.bodies[ARM[hand] + 2];
+            // Work along the cloth only while close and still in reach.
+            // A step away loads the existing grip, it never unwinds the hold.
+            let depth = from.gripDepth[hand];
+            if (link.joint && canCatch && !from.kicking && !to.kicking) {
+                const next = Math.min(depth + DT * TUNING.gripAdvance, clamp((0.85 - distance) / 0.4, 0, 1));
+                if (next > depth) {
+                    const ahead = to.anchorPoint(anchor, next);
+                    if (ahead.world.distanceTo(palm.translation()) < TUNING.gripReach) {
+                        depth = next;
+                        if (link.joint.body2().handle !== ahead.body.handle) {
+                            this.#world.removeImpulseJoint(link.joint, true);
+                            link.joint = this.#clothJoint(palm, ahead, link.rest);
+                        } else link.joint.setAnchor2(ahead.local);
+                    }
+                }
+            }
+            const target = to.anchorPoint(anchor, depth);
+            from.gripTargets[hand] = target.world;
+            const gap = target.world.distanceTo(palm.translation());
+            const armVelocity = palm.linvel();
+            const fabricVelocity = target.body.velocityAtPoint(target.world);
+            const separating = new Vector3()
+                .copy(armVelocity)
+                .sub(fabricVelocity)
+                .dot(new Vector3().copy(palm.translation()).sub(target.world).normalize());
+            // Hooke's law plus damping estimates the tensile load at this
+            // anchor. Only the Rapier joint transmits it to the cloth.
+            const tension = link.joint ? TUNING.gripStiffness * (gap - link.rest) + TUNING.gripDamping * separating : 0;
+            if (link.joint) {
+                if (
+                    foe.throwing ||
+                    self.released ||
+                    tension > TUNING.gripStrength * (self.turning ? 1.2 : 1) ||
+                    from.onMat ||
+                    to.onMat ||
+                    from.recovering ||
+                    to.recovering
+                ) {
+                    this.#world.removeImpulseJoint(link.joint, true);
+                    link.joint = null;
+                    link.retract = true;
+                    this.lastEvent = 'grip-break';
+                }
+            } else if (link.retract) {
+                const chest = from.bodies[1];
+                const home = new Vector3(0.19, 0, hand === 'right' ? 0.21 : -0.21)
+                    .applyQuaternion(new Quaternion().copy(chest.rotation()))
+                    .add(chest.translation());
+                from.gripTargets[hand] = home;
+                if (home.distanceTo(palm.translation()) < 0.18 || !standing) link.retract = false;
+            } else if (
+                !self.throwing &&
+                !foe.throwing &&
+                canCatch &&
+                gap < TUNING.gripReach &&
+                separating <= 0 &&
+                palm.collider(0).contactCollider(target.body.collider(0), TUNING.fingerReach)
+            ) {
+                link.rest = gap;
+                link.joint = this.#clothJoint(palm, target, link.rest);
+                this.lastEvent = 'grip';
+            }
+            link.tension = link.joint ? Math.max(0, tension) : 0;
+            from.holds[hand] = !!link.joint;
+            from.gripDepth[hand] = link.joint ? depth : 0;
+        }
+        this.gripped = this.#links.some((link) => link.joint);
+    }
+    #contacts(athletes, incoming) {
+        this.#contactImpulse = 0;
+        this.#footImpulse = 0;
+        // Diagnostics only. Read the normal impulses after the solver;
+        // none of these values is reapplied to either athlete.
+        for (const [index, body] of this.#player.bodies.entries()) {
+            const c = body.collider(0);
+            this.#world.contactPairsWith(c, (other) => {
+                if (other.collisionGroups() >>> 16 !== 4) return;
+                const impulse = normalImpulse(this.#world, c, other);
+                this.#contactImpulse += impulse;
+                if (index === 5 || index === 8) this.#footImpulse += impulse;
+            });
+        }
+        if (this.#links.some((link) => link.tension > 0) || this.#contactImpulse > 0) this.#lastContact = this.#time;
+        for (const [seat, athlete] of athletes.entries()) {
+            const trunk = athlete.bodies[1];
+            const impulse = normalImpulse(this.#world, trunk.collider(0), this.#floor);
+            this.#impact[seat] = impulse;
+            const head = normalImpulse(this.#world, athlete.bodies[2].collider(0), this.#floor);
+            const hips = normalImpulse(this.#world, athlete.bodies[0].collider(0), this.#floor);
+            // Once down, brief bounces belong to the same landing.
+            athlete.onMat = !!(impulse || hips || head) || (athlete.onMat && !athlete.upright());
+            // One landing can span several solver ticks. Accumulate only
+            // the opening shock, not the resting weight on the tatami.
+            if (athlete.upright() && !athlete.recovering) this.#landings[seat] = null;
+            let landing = this.#landings[seat];
+            if (!landing) {
+                const headFirst = !impulse && head > 0;
+                const seated = hips > 0;
+                if (!impulse && !headFirst && !seated) continue;
+                landing = { at: this.#time, total: 0, closed: headFirst || this.#time - this.#lastContact > 0.65 };
+                this.#landings[seat] = landing;
+            }
+            if (landing.closed || this.#time - landing.at > 0.075 || !impulse) continue;
+            const back = new Vector3(1, 0, 0).applyQuaternion(trunk.rotation()).y;
+            if (back < 0.6) {
+                landing.closed = true;
+                continue;
+            }
+            // Exclude resting load and any sustained push into the floor.
+            // At most the torso's incoming normal momentum can be stopped.
+            landing.available ??= Math.max(0, incoming[seat]) * trunk.mass();
+            landing.total = Math.min(landing.available, landing.total + impulse);
+            if (landing.total >= TUNING.ipponImpulse && athletes[1 - seat].upright()) {
+                this.#ippons[1 - seat]++;
+                landing.closed = true;
+                this.lastEvent = 'ippon';
+            }
+        }
+    }
 
     // Both input streams steer only their own bodies. The solver handles
     // all exchanges between athletes, including the four independent grips.
@@ -579,29 +675,13 @@ export class JudoMatch {
             : this.#opponentMode === 'ai'
               ? this.#ai.command(this.#opponent, this.#player, this.gripped)
               : this.#opponent.motionCommand({ move: new Vector3() });
-        if (
-            !controls.turn ||
-            this.#player.recovering ||
-            playerCommand.hook ||
-            controls.aim.left ||
-            controls.aim.right ||
-            this.#player.kicking
-        ) {
-            this.#entry = null;
-            this.#pivot = null;
-        } else if (this.#player.turnProgress < 0.55) {
-            this.#entry ??= this.#player.root.clone().sub(this.#opponent.root).normalize();
-        } else if (!this.#entry) this.#pivot = null;
-        else {
-            this.#pivot ??= { start: this.#time, support: -Infinity };
-            if (this.#player.grounded()) this.#pivot.support = this.#time;
-            controls.bend = clamp((this.#time - this.#pivot.start) / 0.15, 0, 1);
-            if (this.#pivot.dir) controls.pivotYaw = this.#pivot.yaw;
-        }
-        const a = this.#player.prepare({ ...controls, face: this.#opponent.root });
-        const b = this.#opponent.prepare({ ...other, constrained: this.#hook?.tipping, face: this.#player.root });
-        this.#shoulder(playerCommand);
-        this.#reap(playerCommand);
+        const [first, second] = this.#seats;
+        first.prepare(playerCommand, controls);
+        if (opponentCommand) second.prepare(opponentCommand, other);
+        const a = this.#player.prepare({ ...controls, constrained: second.tipping, face: this.#opponent.root });
+        const b = this.#opponent.prepare({ ...other, constrained: first.tipping, face: this.#player.root });
+        first.apply(playerCommand);
+        if (opponentCommand) second.apply(opponentCommand);
         const incoming = athletes.map((a) => -a.bodies[1].linvel().y);
         this.#world.step();
         this.#contacts(athletes, incoming);
@@ -610,12 +690,60 @@ export class JudoMatch {
         return this.snapshot();
     }
 
+    // The online adapter serializes this metadata immediately alongside
+    // world.takeSnapshot(). Joint handles are Rapier ids, including 0.
+    capture() {
+        return {
+            athletes: [this.#player.capture(), this.#opponent.capture()],
+            seats: this.#seats.map((seat) => seat.capture()),
+            links: this.#links.map((link) => ({
+                joint: link.joint?.handle ?? null,
+                rest: link.rest,
+                retract: link.retract,
+                tension: link.tension,
+            })),
+            time: this.#time,
+            impact: this.#impact,
+            contactImpulse: this.#contactImpulse,
+            footImpulse: this.#footImpulse,
+            lastContact: Number.isFinite(this.#lastContact) ? this.#lastContact : null,
+            landings: this.#landings,
+            gripWeight: this.#gripWeight,
+            ippons: this.#ippons,
+            gripped: this.gripped,
+            lastEvent: this.lastEvent,
+        };
+    }
+    restore(physicsBytes, state) {
+        const old = this.#world;
+        this.#world = RAPIER.World.restoreSnapshot(physicsBytes);
+        this.#floor = this.#world.getCollider(this.#floor.handle);
+        this.#seats.forEach((seat, i) => {
+            seat.player.restore(this.#world, state.athletes[i]);
+            seat.restore(state.seats[i]);
+        });
+        this.#links = this.#gripPairs().map((pair, i) => {
+            const { joint, ...metadata } = state.links[i];
+            return { ...pair, ...metadata, joint: joint === null ? null : this.#world.getImpulseJoint(joint) };
+        });
+        this.#time = state.time;
+        this.#impact = state.impact;
+        this.#contactImpulse = state.contactImpulse;
+        this.#footImpulse = state.footImpulse;
+        this.#lastContact = state.lastContact ?? -Infinity;
+        this.#landings = state.landings;
+        this.#gripWeight = state.gripWeight;
+        this.#ippons = state.ippons;
+        this.gripped = state.gripped;
+        this.lastEvent = state.lastEvent;
+        old.free();
+    }
     snapshot() {
         return {
             time: this.#time,
             gripped: this.gripped,
-            hooked: !!this.#hook,
-            reaping: !!this.#hook?.active,
+            hooked: this.hooked,
+            reaping: this.seat(0).reaping,
             gripWeight: this.#gripWeight,
             event: this.lastEvent,
             ippons: this.#ippons[0],

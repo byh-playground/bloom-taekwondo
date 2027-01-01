@@ -1,89 +1,22 @@
-import { Vector3 } from 'three';
-
-const key = 'bloom.judo.blockLesson.v3';
-const partner = { move: new Vector3(), aim: {} };
-// A blocked leg can slip free before the mat registers the landing.
-const landingWindow = 1.5;
-
-export class LessonProgress {
-    stage = 0;
-    walked = false;
-    pending = null;
-
-    observe(snap, cmd) {
-        if (this.stage === null || this.stage === 4) return;
-        if (this.stage === 0) {
-            this.walked ||= cmd.move.lengthSq() > 0.01 && !cmd.hook;
-            if (this.walked && snap.playerGrip) this.stage = 1;
-            return;
-        }
-        if (this.stage === 1) {
-            if (snap.playerGrip && cmd.pull?.length() > 0.45) this.stage = 2;
-            return;
-        }
-        if (cmd.turn || cmd.kick) {
-            this.pending = null;
-            this.stage = 2;
-            return;
-        }
-        if (this.pending && snap.time > this.pending.until) this.pending = null;
-        if (this.pending && snap.opponent.falls > this.pending.falls) {
-            this.stage = 4;
-            this.pending = null;
-            return;
-        }
-        if (snap.hooked && snap.reaping) {
-            this.pending = { falls: snap.opponent.falls, until: snap.time + landingWindow };
-        }
-        this.stage = snap.hooked || this.pending ? 3 : 2;
-    }
-}
-
 export class Lesson {
-    progress = new LessonProgress();
     panel = document.querySelector('#coach');
     button = document.querySelector('#lesson');
     mobile = matchMedia('(pointer:coarse)');
-    constructor(reset) {
-        try {
-            if (localStorage.getItem(key) === 'done') this.progress.stage = null;
-        } catch {
-            /* Standalone files may have no persistent storage. */
-        }
+    stage = null;
+    constructor(start) {
         this.button.onclick = () => {
-            this.progress.stage = this.stage === null ? 0 : null;
-            reset();
             this.button.blur();
+            start(this.stage === null ? 'lesson' : 'practice');
         };
-        this.draw();
     }
-    get stage() {
-        return this.progress.stage;
-    }
-    get opponent() {
-        return this.stage === null ? undefined : partner;
-    }
-    restart() {
-        if (this.stage !== null) this.progress = new LessonProgress();
-        this.draw();
-    }
-    observe(snap, cmd) {
-        const before = this.stage;
-        this.progress.observe(snap, cmd);
-        if (before === this.stage) return;
-
-        if (this.stage === 4) {
-            try {
-                localStorage.setItem(key, 'done');
-            } catch {
-                /* Completion is still visible in this session. */
-            }
-        }
+    select(mode) {
+        this.stage = mode === 'lesson' ? 0 : null;
+        this.panel.hidden = true;
     }
     instruction(gestures, snap) {
         const mobile = this.mobile.matches;
         if (this.stage === 0) {
-            if (this.progress.walked) return (mobile ? '스틱' : 'WASD') + '으로 파란 선수에게 더 가까이 가세요.';
+            if (snap.walked) return (mobile ? '스틱' : 'WASD') + '으로 파란 선수에게 더 가까이 가세요.';
             return (mobile ? '왼쪽 스틱을 오른쪽으로 밀어' : 'D 키를 눌러') + ' 파란 선수에게 다가가면 도복을 잡아요.';
         }
         if (this.stage === 4) {
@@ -94,7 +27,7 @@ export class Lesson {
         }
         if (this.stage === 3) {
             if (!snap.hooked)
-                return gestures.match.opponent.upright()
+                return snap.opponent.upright
                     ? '상대가 버티면 손을 떼고 다른 쪽 다리를 노려 보세요.'
                     : '상대가 매트에 닿을 때까지 내 균형을 잡아요.';
             if (snap.reaping) return '그대로 한 걸음 더 밀어요. 상대가 버티면 반대발을 노려 보세요.';
@@ -112,7 +45,7 @@ export class Lesson {
         );
     }
     draw(gestures, snap) {
-        const n = this.stage;
+        const n = (this.stage = snap.stage);
         this.panel.hidden = n === null;
         const button = n === null ? '조작 배우기' : n === 4 ? '자유 연습 시작' : '자유 연습으로';
         if (this.button.textContent !== button) this.button.textContent = button;

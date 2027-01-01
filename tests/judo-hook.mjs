@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
-import { JudoMatch, READY } from '../src/judo/sim.js';
-import { startHook, hookCommand } from '../src/judo/foot-aim.js';
+import { JudoMatch, READY } from '../src/judo/simulation/world.js';
+import { startHook, hookCommand } from '../src/judo/simulation/foot-aim.js';
 
 await READY;
 const zero = new Vector3();

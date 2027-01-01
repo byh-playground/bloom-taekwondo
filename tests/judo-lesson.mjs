@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
-import { LessonProgress } from '../src/judo/lesson.js';
+import { LessonProgress } from '../src/judo/simulation/lesson.js';
 
 function reachAnkle() {
     const lesson = new LessonProgress();

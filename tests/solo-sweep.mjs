@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { HZ, READY, JudoAthlete } from '../src/judo/sim.js';
+import { HZ, READY, JudoAthlete } from '../src/judo/simulation/world.js';
 
 await READY;
 // Only one ragdoll and the mat. The point supplies the initial heading,
