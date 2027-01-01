@@ -331,6 +331,7 @@ function reset() {
     match.reset();
     matSound.stopAll();
     lastIppon = 0;
+    lastPlayerIppon = 0;
     impactAt = -Infinity;
     impactPose = null;
     toast.classList.remove('ippon');
@@ -361,6 +362,7 @@ const matSound = new AudioPlayer({
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const IPPON_TOAST_MS = 1350;
 let lastIppon = 0;
+let lastPlayerIppon = 0;
 let impactAt = -Infinity;
 let impactPose = null;
 let toastUntil = 0;
@@ -407,15 +409,16 @@ function frame(now) {
     let steps = 0;
     while (accumulator >= 1 / HZ && steps < 16) {
         snap = match.step(cmd);
-        if (snap.ippons > lastIppon) {
+        if (snap.ippons + snap.opponentIppons > lastIppon) {
             impactAt = now;
             impactPose = snap;
             matSound.play('ippon');
             toast.classList.add('ippon');
-            toast.textContent = '한판!';
+            toast.textContent = snap.ippons > lastPlayerIppon ? '한판!' : '상대 한판!';
             toastUntil = now + IPPON_TOAST_MS;
         }
-        lastIppon = snap.ippons;
+        lastPlayerIppon = snap.ippons;
+        lastIppon = snap.ippons + snap.opponentIppons;
         // Consume the release once, even when a frame contains several substeps.
         pendingKick = cmd.kick = null;
         accumulator -= 1 / HZ;
@@ -441,7 +444,7 @@ function frame(now) {
         [match.opponent.handPosition('left'), match.player.anchorPoint('right').world],
     ];
     gripLines.forEach((line, i) => {
-        line.visible = i < snap.gripCount && !impactPose;
+        line.visible = (i < 2 ? snap.playerGrip : snap.opponentGrip) && !impactPose;
         if (line.visible) line.geometry.setFromPoints(pairs[i]);
     });
 
@@ -466,7 +469,7 @@ function frame(now) {
     prevFalls = { p: snap.player.falls, o: snap.opponent.falls };
     toast.style.opacity = now < toastUntil ? '1' : '0';
     hud.textContent =
-        `한판 ${snap.ippons} · 넘김 ${snap.opponent.falls} · 넘어짐 ${snap.player.falls}` +
+        `한판  나 ${snap.ippons} : ${snap.opponentIppons} 상대 · 낙상 ${snap.player.falls} : ${snap.opponent.falls}` +
         (snap.gripped ? ' · 잡았다!' : snap.gripWeight > 0.25 ? ' · 손이 닿는다…' : ' · 다가가면 자동 잡기');
     renderer.render(scene, camera);
 }

@@ -84,6 +84,39 @@ export class JudoAthlete {
     #control = { left: 0, right: 0 };
     #kick = null;
     #entry = null;
+    #resistance = 0;
+    speedAlong(direction) {
+        return this.momentum().dot(direction) / this.#mass;
+    }
+    get resistance() {
+        return this.#resistance;
+    }
+    get turnProgress() {
+        return this.#turn;
+    }
+    get plantSide() {
+        if (this.#kick) return this.#kick.side === 'left' ? 'right' : 'left';
+        return this.footPosition('left').y <= this.footPosition('right').y ? 'left' : 'right';
+    }
+    // A step needs time and a real foothold to take the slack out of the jacket.
+    // Project motion on the line of the grip; stepping into the opponent
+    // loads their hip instead of supplying a rearward brace.
+    setStance(move, foe) {
+        const line = this.#root.clone().sub(foe.root).setY(0).normalize();
+        const support = this.#support();
+        const away = move.dot(line);
+        const side = Math.abs(move.x * line.z - move.z * line.x);
+        const retreatSpeed = this.speedAlong(line);
+        const planted = support.count === 2 && move.length() < 0.25 && Math.abs(retreatSpeed) < 0.35;
+        const retreat = clamp((away + side * 0.8 - 1.24) / 0.65, 0, 1);
+        const demand = planted ? 0.64 : retreat;
+        const goal =
+            this.gripped && support.count && !this.recovering && !this.#kick
+                ? demand * (0.55 + 0.45 * support.margin) * (1 - this.#turn) * clamp(1 + retreatSpeed * 1.6, 0, 1)
+                : 0;
+        this.#resistance += clamp(goal - this.#resistance, -DT * 7, DT * 6);
+        return { support, line, away, side };
+    }
     get throwing() {
         return !!this.#entry;
     }
@@ -241,6 +274,7 @@ export class JudoAthlete {
                     side: kick,
                     plant,
                     effort: 0,
+                    resistance: 0,
                     power: Math.max(0.12, this.#turn) * (brace ? 1 : 0.15) * (1 - 0.4 * load),
                 };
             }
@@ -317,7 +351,7 @@ export class JudoAthlete {
             this.#control[side] += clamp(controlled - this.#control[side], -rate, rate);
         }
         const lifted = Math.max(this.#lift.left, this.#lift.right);
-        const support = this.#support();
+        const support = command.support;
 
         // Locomotion: desired velocity through the trained drive network,
         // as in taekwondo. Traction depends on actual foot contacts.
@@ -583,11 +617,64 @@ export class JudoAthlete {
             this.#bodies.forEach((b, i) => b.applyImpulse(spin.clone().cross(r[i]).multiplyScalar(b.mass()), true));
         };
     }
-    driveThrow({ entry, drive, age }, foe) {
+    // The reaping foot has to catch the loaded ankle. Sweep it away
+    // while drawing the jacket in the opposite direction.
+    hookSupport(foe, { entry, age }, stance) {
+        if (!entry || age > 0.13 || this.#turn > 0.35 || foe.turnProgress < 0.55 || !stance.support.count) return;
+        if (!this.#floor.contactCollider(entry.plant.collider(0), 0.035)) return;
+        const ankle = foe.bodies[LEG[foe.plantSide] + 2];
+        if (!this.#floor.contactCollider(ankle.collider(0), 0.035)) return;
+        const foot = this.#bodies[LEG[entry.side] + 2];
+        const contact = foot.collider(0).contactCollider(ankle.collider(0), 0.018);
+        if (!contact) return;
+        const sleeve = foe.anchorPoint('right');
+        if (sleeve.world.distanceTo(this.handPosition('left')) > 0.45) return;
+        const force = clamp(stance.away + stance.side * 0.7, 0, 1.6) * foe.turnProgress;
+        const push = stance.line
+            .clone()
+            .multiplyScalar(-1)
+            .setY(0.35)
+            .multiplyScalar(force * DT * 850);
+        ankle.applyImpulseAtPoint(push, contact.point2, true);
+        foot.applyImpulseAtPoint(push.clone().negate(), contact.point1, true);
+        const pull = push.clone().multiplyScalar(-0.72);
+        sleeve.body.applyImpulseAtPoint(pull, sleeve.world, true);
+        this.#bodies[14].applyImpulse(pull.clone().negate(), true);
+        entry.effort += pull.length();
+    }
+    pullBack(foe, { away, side, support }, move) {
+        if (!support.count || !this.#resistance || !foe.turnProgress || this.#turn) return;
+        const exposed = clamp((foe.turnProgress - 0.45) / 0.48, 0, 1);
+        const force = exposed * this.#resistance * clamp((away + side - 0.6) / 1.2, 0, 1);
+        if (!force) return;
+        const anchor = foe.anchorPoint('lapel');
+        if (anchor.world.distanceTo(this.handPosition('right')) > 0.45) return;
+        const pull = move
+            .clone()
+            .setY(0)
+            .normalize()
+            .setY(-0.3)
+            .multiplyScalar(force * DT * 410);
+        anchor.body.applyImpulseAtPoint(pull, anchor.world, true);
+        this.#bodies[11].applyImpulse(pull.negate().multiplyScalar(0.45), true);
+    }
+    upwardSpeed() {
+        return this.#bodies.reduce((sum, b) => sum + b.mass() * b.linvel().y, 0) / this.#mass;
+    }
+    driveThrow({ entry, drive, age }, foe, speed) {
         if (!entry || !this.gripped || !drive) return;
+        // As soon as the lifting leg bears weight, preserve that leverage
+        // through the follow-through. Airborne steering cannot undo takeoff.
+        if (age < 0.13) entry.resistance = Math.max(entry.resistance, foe.resistance);
         const f = entry.forward;
         const lateral = new Vector3(-f.z, 0, f.x).multiplyScalar(this.#turnSide);
-        const pulse = drive * DT * clamp((0.31 - age) / 0.09, 0, 1);
+        // Stop adding lift when a rolling opponent has already cleared the hip.
+        const pulse =
+            drive *
+            DT *
+            clamp((0.31 - age) / 0.09, 0, 1) *
+            (1 - 0.92 * entry.resistance) *
+            clamp((3.45 - speed) / 0.85, 0, 1);
         if (!pulse) return;
         const hip = this.#bodies[0];
         // The hip and lifting leg can only reap a leg touching them.
@@ -664,66 +751,98 @@ export class JudoAthlete {
     }
 }
 
-// Minimal opponent: approach, grip, push/pull steps, and simple defensive
-// reactions (lift the threatened foot, step the weight away, occasionally
-// counter-swing). No complex AI, no scripted outcomes.
+// The practice opponent observes the pelvis and committed steps. Only
+// the opening footwork is a low probe; actual attacks use groundCommand.
 export class JudoOpponent {
     #state = 'approach';
     #timer = 0;
     #liftSide = null;
     #phase = 0;
     #circle = 1;
+    #readTime = 0;
+    #firstStep = true;
+    #release = false;
+    #target = null;
     #seed = 7;
     #rand() {
         this.#seed = (this.#seed * 16807) % 2147483647;
         return this.#seed / 2147483647;
     }
-    command(self, foe, gripped, foeCommand) {
+    command(self, foe, gripped) {
         this.#timer -= DT;
         const toFoe = new Vector3().copy(foe.root).sub(self.root).setY(0);
         const dist = toFoe.length();
         const dir = dist > 1e-6 ? toFoe.clone().divideScalar(dist) : new Vector3(1, 0, 0);
         const side = new Vector3(-dir.z, 0, dir.x);
-        const foeLift = Math.max(foe.lift.left, foe.lift.right);
+
         this.#phase += DT;
         let move = new Vector3();
-        let lift = { left: false, right: false };
+        const lift = { left: false, right: false };
         const aim = {};
 
         if (self.down || self.recovering) {
             this.#state = 'approach';
-            return { move, lift, aim };
+            return self.groundCommand({ move, aim });
         }
 
-        // A lifted foot threatens the near leg. Lift it,
-        // step the weight away, or (sometimes) counter with our own swing.
-        if (gripped && foeLift > 0.55 && (foeCommand.aim?.left || foeCommand.aim?.right) && this.#timer <= 0.15) {
+        // React to a visible pivot, never to the other player's release.
+        // Commit to the chosen direction; the opponent can bait this step.
+        const angle = new Vector3(1, 0, 0).applyQuaternion(foe.bodies[0].rotation()).dot(dir);
+        this.#readTime = gripped && angle > 0.1 ? this.#readTime + DT : 0;
+        if (
+            gripped &&
+            this.#readTime >= 0.25 &&
+            (self.footPosition('left').y < 0.1 || self.footPosition('right').y < 0.1) &&
+            this.#state === 'approach' &&
+            this.#timer <= 0.15
+        ) {
             const roll = this.#rand();
-            if (roll < 0.45) {
-                this.#state = 'evade-lift';
-                this.#liftSide = foe.lift.left > foe.lift.right ? 'right' : 'left';
-                this.#timer = 0.42;
-            } else if (roll < 0.8) {
-                this.#circle = this.#rand() < 0.5 ? 1 : -1;
-                this.#state = 'evade-step';
-                this.#timer = 0.5;
-            } else {
-                this.#state = 'counter';
-                this.#liftSide = this.#rand() < 0.5 ? 'left' : 'right';
-                this.#timer = 0.55;
-            }
+            this.#circle = this.#rand() < 0.5 ? 1 : -1;
+            this.#state = roll < 0.35 ? 'evade-step' : roll < 0.72 ? 'counter' : 'follow';
+            this.#timer = 0.56;
+            this.#liftSide = foe.plantSide;
+            this.#target = new Vector3().copy(foe.footPosition(foe.plantSide)).setY(0);
+            this.#release = false;
         }
+        if (this.#state === 'turn-in' || this.#state === 'counter') {
+            const counter = this.#state === 'counter';
+            const elapsed = (counter ? 0.56 : 0.86) - this.#timer;
+            const release = counter ? 0.2 : 0.45;
+            const turn = !counter && elapsed < 0.7;
+            const kick = gripped && elapsed >= release && !this.#release ? this.#liftSide : null;
+            if (kick) this.#release = true;
+            if (!this.#release && elapsed >= release - 0.2) {
+                if (!this.#target) this.#target = self.root.clone().addScaledVector(dir, 0.43);
+                aim[this.#liftSide] = this.#target;
+            }
+            move = counter
+                ? dir
+                      .clone()
+                      .multiplyScalar(-1)
+                      .addScaledVector(side, this.#circle * 0.75)
+                : elapsed < release
+                  ? dir.clone()
+                  : side.multiplyScalar(this.#circle);
+            move.setLength(TUNING.gripSpeed);
+            if (this.#timer <= 0 || !gripped) {
+                this.#state = 'approach';
+                this.#timer = 0.65;
+            }
+            return self.groundCommand({ move, turn, kick, aim });
+        }
+        if (self.throwing) return self.groundCommand({ move, aim });
 
         switch (this.#state) {
-            case 'evade-lift':
-                lift[this.#liftSide] = true;
-                move = side.multiplyScalar(0.7).addScaledVector(dir, -0.5);
-                break;
             case 'evade-step':
-                move = side.multiplyScalar(this.#circle * 1.1).addScaledVector(dir, -0.8);
+                move = side.multiplyScalar(this.#circle).addScaledVector(dir, -1).setLength(TUNING.gripSpeed);
                 break;
-            case 'counter':
-            case 'attack':
+            case 'circle':
+                move = side.multiplyScalar(this.#circle * 0.72).addScaledVector(dir, -0.35);
+                break;
+            case 'follow':
+                move = dir.clone().multiplyScalar(0.8);
+                break;
+            case 'probe':
                 lift[this.#liftSide] = true;
                 move = dir.clone().multiplyScalar(0.55);
                 break;
@@ -738,9 +857,15 @@ export class JudoOpponent {
                         .multiplyScalar(push)
                         .addScaledVector(side, 0.55 * Math.sin(this.#phase * 3.1));
                     if (this.#timer <= 0 && this.#rand() < 0.012) {
-                        this.#state = 'attack';
+                        // Wait for a step toward us or an exposed base before turning in.
+                        const closing = -foe.speedAlong(dir);
+                        const opening = closing > 0.52 || foe.lift.left + foe.lift.right > 0.3;
+                        this.#state = this.#firstStep ? 'probe' : opening ? 'turn-in' : 'circle';
+                        this.#firstStep = false;
+                        this.#release = false;
+                        this.#target = null;
                         this.#liftSide = this.#rand() < 0.5 ? 'left' : 'right';
-                        this.#timer = 0.62;
+                        this.#timer = this.#state === 'probe' ? 0.62 : 0.86;
                     }
                 } else {
                     move = dir.clone().multiplyScalar(0.8);
@@ -749,19 +874,21 @@ export class JudoOpponent {
         }
         if (lift[this.#liftSide]) {
             const sweep = clamp(1 - this.#timer / 0.32, 0, 1);
-            const evade = this.#state === 'evade-lift';
+
             aim[this.#liftSide] = self.root
                 .clone()
-                .addScaledVector(dir, evade ? 0.12 : 0.58)
+                .addScaledVector(dir, 0.58)
                 .addScaledVector(side, (this.#liftSide === 'left' ? -1 : 1) * (0.16 - sweep * 0.52))
-                .setY(evade ? 0.38 : 0.12);
+                .setY(0.12);
         }
         if (this.#timer <= 0 && this.#state !== 'approach') {
             this.#state = 'approach';
             this.#timer = 0.3 + this.#rand() * 0.5;
         }
         if (move.length() > TUNING.gripSpeed && gripped) move.setLength(TUNING.gripSpeed);
-        return { move, lift, aim };
+        // A low exploratory step has no jacket drive or scoring attempt.
+        if (lift[this.#liftSide]) return { move, lift, aim };
+        return self.groundCommand({ move, aim });
     }
 }
 
@@ -778,8 +905,9 @@ export class JudoMatch {
     #gripWeight = 0;
     #time = 0;
     #downSince = null;
-    #attempt = null;
-    #ippons = 0;
+    #attempts = [null, null];
+    #gripping = [false, false];
+    #ippons = [0, 0];
     gripped = false;
     lastEvent = '';
 
@@ -845,8 +973,8 @@ export class JudoMatch {
         this.#gripCooldown = 0;
         this.#gripWeight = 0;
         this.#downSince = null;
-        this.#attempt = null;
-        this.#ippons = 0;
+        this.#attempts.fill(null);
+        this.#ippons.fill(0);
         this.lastEvent = 'reset';
     }
 
@@ -874,6 +1002,7 @@ export class JudoMatch {
             );
             this.#joints.push(this.#world.createImpulseJoint(joint, hand, target.body, true));
         }
+        this.#gripping.fill(true);
         this.gripped = true;
         this.lastEvent = 'grip';
     }
@@ -882,26 +1011,27 @@ export class JudoMatch {
         for (const joint of this.#joints) this.#world.removeImpulseJoint(joint, true);
         this.#joints = [];
         if (this.gripped) this.lastEvent = 'grip-break:' + reason;
+        this.#gripping.fill(false);
         this.gripped = false;
         this.#gripCooldown = 0.8;
     }
 
     // Only the first hard torso contact in a continuous action can score.
     // Read incoming velocity before the solver removes the impact.
-    #observeLanding(incoming) {
-        const attempt = this.#attempt;
+    #observeLanding(seat, attacker, opponent, incoming) {
+        const attempt = this.#attempts[seat];
         if (!attempt) return;
-        const opponent = this.#opponent;
+
         const trunk = opponent.bodies[1];
         const touch = (body) => this.#floor.contactCollider(body.collider(0), 0.002);
-        if (this.gripped) attempt.control = this.#time;
+        if (this.#gripping[seat]) attempt.control = this.#time;
         const up = new Vector3(0, 1, 0).applyQuaternion(trunk.rotation());
         const back = new Vector3(1, 0, 0).applyQuaternion(trunk.rotation()).y;
         attempt.speed = Math.max(incoming, attempt.speed - 0.11);
         attempt.rotation = Math.max(attempt.rotation, 1 - up.y);
         const impact = touch(trunk);
         if (!impact && touch(opponent.bodies[2])) {
-            this.#attempt = null;
+            this.#attempts[seat] = null;
             return;
         }
         if (!impact && touch(opponent.bodies[0])) attempt.early += DT;
@@ -909,38 +1039,40 @@ export class JudoMatch {
             this.#time - attempt.start > 1.1 ||
             this.#time - attempt.control > 0.38 ||
             attempt.early > 0.09 ||
-            this.#player.down ||
-            this.#player.hipHeight() < 0.42
+            attacker.down ||
+            attacker.hipHeight() < 0.42
         ) {
-            this.#attempt = null;
+            this.#attempts[seat] = null;
             return;
         }
         if (!impact) return;
-        this.#attempt = null;
+        this.#attempts[seat] = null;
         if (
             attempt.entry.effort > 10 &&
             back > 0.64 &&
             Math.abs(up.y) < 0.65 &&
             attempt.rotation > 0.62 &&
             attempt.speed > 1.85 &&
-            this.#player.upright() &&
-            !touch(this.#player.bodies[1])
+            attacker.upright() &&
+            !touch(attacker.bodies[1])
         ) {
-            this.#ippons++;
+            this.#ippons[seat]++;
             if (this.gripped) this.#releaseGrip('landing');
             this.lastEvent = 'ippon';
         }
     }
 
-    // playerCommand: { move, aim, turn, kick }
-    step(playerCommand) {
+    // Both seats accept { move, aim, turn, kick }. A supplied second
+    // command takes the place of the practice opponent for this tick.
+    step(playerCommand, opponentCommand) {
         this.#time += DT;
         this.#gripCooldown = Math.max(0, this.#gripCooldown - DT);
         const dist = this.#player.root.distanceTo(this.#opponent.root);
+        const throwing = this.#player.throwing || this.#opponent.throwing;
         const bothUp = this.#player.upright() && this.#opponent.upright();
 
         // Hands reach as the athletes close in; the grip engages by itself.
-        const reach = this.gripped && this.#player.throwing ? 1 : bothUp ? clamp((1.45 - dist) / 0.45, 0, 1) : 0;
+        const reach = this.gripped && throwing ? 1 : bothUp ? clamp((1.45 - dist) / 0.45, 0, 1) : 0;
         this.#gripWeight += clamp(reach - this.#gripWeight, -DT * 4, DT * 4);
         for (const [athlete, foe] of [
             [this.#player, this.#opponent],
@@ -956,7 +1088,7 @@ export class JudoMatch {
         if (!this.gripped && dist < TUNING.gripRange && bothUp && this.#gripCooldown <= 0) {
             this.#engageGrip();
         }
-        if (this.gripped && (dist > TUNING.gripBreak || (!bothUp && !this.#player.throwing))) {
+        if (this.gripped && (dist > TUNING.gripBreak || (!bothUp && !throwing))) {
             this.#releaseGrip(!bothUp ? 'fall' : 'distance');
         }
         if (this.gripped) {
@@ -972,42 +1104,53 @@ export class JudoMatch {
             if (this.#stretchTime > 0.2) this.#releaseGrip('stretch');
         }
 
-        if (
-            this.gripped &&
-            this.#joints.length === 4 &&
-            this.#player.throwing &&
-            this.#opponent.bodies[1].translation().y < this.#opponent.hipHeight() + 0.09
-        ) {
-            // Once inverted, the defender lets go. Keep the attacker's
-            // sleeve and lapel springs for the rest of the follow-through.
-            for (const j of this.#joints.splice(2)) this.#world.removeImpulseJoint(j, true);
+        const athletes = [this.#player, this.#opponent];
+        // A sleeve can stay attached after the inverted partner lets go.
+        if (this.gripped && this.#joints.length === 4 && throwing) {
+            // Remove the higher pair first when both lose their grip together.
+            for (const i of [1, 0]) {
+                const athlete = athletes[i];
+                if (athletes[1 - i].throwing && athlete.bodies[1].translation().y < athlete.hipHeight() + 0.09) {
+                    for (const joint of this.#joints.splice(i * 2, 2)) this.#world.removeImpulseJoint(joint, true);
+                    this.#gripping[i] = false;
+                }
+            }
+            if (!this.#joints.length) this.#releaseGrip('fall');
         }
         const controls = this.#player.groundCommand(playerCommand);
-        const aiCommand =
-            this.#opponentMode === 'ai'
-                ? this.#ai.command(this.#opponent, this.#player, this.gripped, controls)
-                : {
-                      move: new Vector3(),
-                      lift: { left: false, right: false },
-                      aim: {},
-                  };
-        const a = this.#player.prepare({
-            ...controls,
-            face: this.#opponent.root,
-        });
-        const b = this.#opponent.prepare({
-            ...aiCommand,
-            face: this.#player.root,
-        });
-        if (a.entry && a.age === DT && this.gripped) {
-            this.#attempt = { entry: a.entry, start: this.#time, control: this.#time, early: 0, speed: 0, rotation: 0 };
+        const other = opponentCommand
+            ? this.#opponent.groundCommand(opponentCommand)
+            : this.#opponentMode === 'ai'
+              ? this.#ai.command(this.#opponent, this.#player, this.gripped)
+              : this.#opponent.groundCommand({ move: new Vector3() });
+        const inputs = [controls, other];
+        const stances = athletes.map((athlete, i) => athlete.setStance(inputs[i].move, athletes[1 - i]));
+        // Resolve both stances and drives before either attack applies impulses.
+        const states = athletes.map((athlete, i) =>
+            athlete.prepare({ ...inputs[i], support: stances[i].support, face: athletes[1 - i].root }),
+        );
+        const speeds = athletes.map((athlete, i) => (states[1 - i].entry ? athlete.upwardSpeed() : 0));
+        const incoming = athletes.map((athlete) => -athlete.bodies[1].linvel().y);
+        for (const [i, state] of states.entries()) {
+            if (!this.#gripping[i]) continue;
+            if (state.entry && state.age === DT) {
+                this.#attempts[i] = {
+                    entry: state.entry,
+                    start: this.#time,
+                    control: this.#time,
+                    early: 0,
+                    speed: 0,
+                    rotation: 0,
+                };
+            }
+            athletes[i].driveThrow(state, athletes[1 - i], speeds[1 - i]);
+            athletes[i].pullBack(athletes[1 - i], stances[i], inputs[i].move);
+            athletes[i].hookSupport(athletes[1 - i], state, stances[i]);
         }
-        const incoming = -this.#opponent.bodies[1].linvel().y;
-        if (this.gripped) this.#player.driveThrow(a, this.#opponent);
         this.#world.step();
-        this.#player.finish(a);
-        this.#opponent.finish(b);
-        this.#observeLanding(incoming);
+        for (const [i, athlete] of athletes.entries()) athlete.finish(states[i]);
+        for (const [i, athlete] of athletes.entries())
+            this.#observeLanding(i, athlete, athletes[1 - i], incoming[1 - i]);
 
         // A long scramble on the ground resets the exchange.
         if (this.#player.down || this.#opponent.down) {
@@ -1025,7 +1168,10 @@ export class JudoMatch {
             gripped: this.gripped,
             gripWeight: this.#gripWeight,
             event: this.lastEvent,
-            ippons: this.#ippons,
+            ippons: this.#ippons[0],
+            opponentIppons: this.#ippons[1],
+            playerGrip: this.#gripping[0],
+            opponentGrip: this.#gripping[1],
             gripCount: this.#joints.length,
             player: this.#player.snapshot(),
             opponent: this.#opponent.snapshot(),

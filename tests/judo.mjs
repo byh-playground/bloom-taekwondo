@@ -105,10 +105,11 @@ for (const [omit, release] of [
     ['turn', 171],
     ['placement', 171],
     ['kick', 171],
-    ['headFirst', 166],
+    ['early', 166],
     [null, 169],
     [null, 171],
-    [null, 175],
+    [null, 172],
+    ['late', 175],
     ['earlyReturn', 171],
 ]) {
     const m = new JudoMatch();
@@ -158,6 +159,110 @@ for (const [omit, release] of [
     }
 }
 console.log('pivot, sweep and release ok');
+// Same white entry and release at tick 171. Blue can brace, draw the
+// jacket backwards, or catch the support foot and answer nine ticks later.
+for (const response of ['brace', 'pull', 'hook', 'push']) {
+    const m = new JudoMatch();
+    let point, plant;
+    let whiteAir = 0,
+        blueAir = 0;
+    for (let i = 0; i < 350; i++) {
+        if (i === 145)
+            point = m.player.root.clone().addScaledVector(m.opponent.root.clone().sub(m.player.root).normalize(), 0.44);
+        if (i === 159) plant = new Vector3().copy(m.player.footPosition('left')).setY(0);
+        const white = {
+            move:
+                i < 56 || (i >= 125 && i < 175)
+                    ? new Vector3(1.85, 0, 0)
+                    : i < 96
+                      ? new Vector3()
+                      : new Vector3(0, 0, 1.85),
+            turn: i >= 125 && i < 286,
+            aim: { right: i >= 145 && i < 171 ? point : null },
+            kick: i === 171 ? 'right' : null,
+        };
+        const blue =
+            i < 159
+                ? undefined
+                : {
+                      move: new Vector3(response === 'pull' ? 1.85 : response === 'push' ? -1.85 : 0, 0, 0),
+                      aim: { left: response === 'hook' && i < 180 ? plant : null },
+                      kick: response === 'hook' && i === 180 ? 'left' : null,
+                  };
+        m.step(white, blue);
+        if (i >= 171) {
+            const clearance = (f) => Math.min(f.footPosition('left').y, f.footPosition('right').y);
+            whiteAir = Math.max(whiteAir, clearance(m.player));
+            blueAir = Math.max(blueAir, clearance(m.opponent));
+        }
+    }
+    const snap = m.snapshot();
+    console.log('response', response, snap.player.falls, snap.opponent.falls, whiteAir.toFixed(2), blueAir.toFixed(2));
+    if (response === 'push') {
+        assert.ok(
+            blueAir > 0.6 && snap.opponent.falls === 1,
+            'moving into the hip should still allow a powerful throw',
+        );
+    } else {
+        assert.equal(snap.opponent.falls, 0);
+        assert.equal(snap.ippons, 0);
+        assert.equal(snap.player.falls, response === 'brace' ? 0 : 1);
+        if (response === 'hook') assert.ok(whiteAir > 0.3, 'the later foot sweep should unseat the first attacker');
+    }
+}
+// Reverse the roles with two explicit command streams. The blue seat
+// must be able to finish a throw and must own the point independently.
+{
+    const m = new JudoMatch();
+    let target;
+    for (let i = 0; i < 355; i++) {
+        const dir = m.opponent.root.clone().sub(m.player.root).normalize();
+        if (i === 145) target = m.opponent.root.clone().addScaledVector(dir, -0.44);
+        const white = { ...idle, move: dir.clone().multiplyScalar(i < 50 ? 1.57 : i < 125 ? 0.55 : -1.3) };
+        const blue = {
+            move:
+                i < 56 || (i >= 125 && i < 175)
+                    ? new Vector3(-1.85, 0, 0)
+                    : i < 96
+                      ? new Vector3()
+                      : new Vector3(0, 0, -1.85),
+            turn: i >= 125 && i < 286,
+            aim: { right: i >= 145 && i < 171 ? target : null },
+            kick: i === 171 ? 'right' : null,
+        };
+        m.step(white, blue);
+    }
+    assert.equal(m.snapshot().ippons, 0);
+    assert.equal(m.snapshot().opponentIppons, 1);
+    assert.equal(m.player.falls, 1);
+    assert.equal(m.opponent.falls, 0);
+    m.reset();
+    assert.equal(m.snapshot().opponentIppons, 0);
+}
+// The same response must work in the playable practice match, not
+// just when a test supplies blue's input. Read the turn before attacking.
+for (const hook of [false, true]) {
+    const m = new JudoMatch();
+    let read, plant, blueRelease;
+    for (let i = 0; i < 900; i++) {
+        const blue = m.opponent;
+        if (read === undefined && blue.turnProgress > 0.45) {
+            read = i;
+            plant = new Vector3().copy(blue.footPosition(blue.plantSide)).setY(0);
+        }
+        const react = read !== undefined && i >= read + 12;
+        m.step({
+            move: new Vector3(react ? 0 : 1.85, 0, 0),
+            aim: { left: react && hook && i < read + 34 ? plant : null },
+            kick: react && hook && i === read + 34 ? 'left' : null,
+        });
+        if (blue.throwing) blueRelease ??= i;
+        if (read !== undefined && i > read + 235) break;
+    }
+    assert.ok(blueRelease > read && blueRelease < read + 34, 'AI must commit before our counter');
+    assert.equal(m.player.falls, 0);
+    assert.equal(m.opponent.falls, hook ? 1 : 0);
+}
 // Neither rapidly dragging the ground target nor targeting both feet
 // grants an upward kick.
 for (const both of [false, true]) {
