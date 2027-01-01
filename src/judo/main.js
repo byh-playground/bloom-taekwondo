@@ -2,6 +2,7 @@
 // balance, grip force and falling come from the taekwondo active ragdoll
 // simulation in ./sim.js (PhysicalRig + trained footwork/reaction nets).
 import * as THREE from 'three';
+import { AudioPlayer } from '../../sdk/audio.js';
 import { JudoMatch, READY, HZ, TUNING } from './sim.js';
 import { DobokGeometry } from '../dojang/dobok.js';
 
@@ -328,6 +329,11 @@ function reset() {
         releaseFoot(side, false);
     }
     match.reset();
+    matSound.stopAll();
+    lastIppon = 0;
+    impactAt = -Infinity;
+    impactPose = null;
+    toast.classList.remove('ippon');
     toastUntil = 0;
     prevFalls = { p: 0, o: 0 };
 }
@@ -336,6 +342,27 @@ document.querySelector('#reset').addEventListener('click', reset);
 const match = new JudoMatch();
 const hud = document.querySelector('#hud');
 const toast = document.querySelector('#toast');
+// The initial fabric slap and the deeper compression of the mat are one cue.
+const matSound = new AudioPlayer({
+    headroom: 0.65,
+    synthesis: { attackMs: 2 },
+    sounds: {
+        ippon: {
+            category: 'sfx',
+            layers: [
+                { kind: 'noise', hz: 3300, ms: 76, gain: 0.8 },
+                { kind: 'tone', type: 'sine', hz: 129, end: 43, ms: 310, gain: 0.86, delay: 3 },
+                { kind: 'noise', hz: 900, ms: 205, gain: 0.96, delay: 8 },
+                { kind: 'tone', type: 'sine', hz: 84, end: 47, ms: 390, gain: 0.74, delay: 30 },
+            ],
+        },
+    },
+});
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const IPPON_TOAST_MS = 1350;
+let lastIppon = 0;
+let impactAt = -Infinity;
+let impactPose = null;
 let toastUntil = 0;
 let prevFalls = { p: 0, o: 0 };
 
@@ -380,6 +407,15 @@ function frame(now) {
     let steps = 0;
     while (accumulator >= 1 / HZ && steps < 16) {
         snap = match.step(cmd);
+        if (snap.ippons > lastIppon) {
+            impactAt = now;
+            impactPose = snap;
+            matSound.play('ippon');
+            toast.classList.add('ippon');
+            toast.textContent = '한판!';
+            toastUntil = now + IPPON_TOAST_MS;
+        }
+        lastIppon = snap.ippons;
         // Consume the release once, even when a frame contains several substeps.
         pendingKick = cmd.kick = null;
         accumulator -= 1 / HZ;
@@ -391,8 +427,12 @@ function frame(now) {
         marker.visible = Boolean(aim[side]);
         if (marker.visible) marker.position.copy(reachable(aim[side])).setY(0.025);
     }
-    playerView.update(snap.player.parts);
-    opponentView.update(snap.opponent.parts);
+    // Freeze only the exact landing pose. Fixed steps and input continue.
+    const age = now - impactAt;
+    if (age >= 50 || reducedMotion.matches) impactPose = null;
+    const pose = impactPose ?? snap;
+    playerView.update(pose.player.parts);
+    opponentView.update(pose.opponent.parts);
 
     const pairs = [
         [match.player.handPosition('right'), match.opponent.anchorPoint('lapel').world],
@@ -401,33 +441,33 @@ function frame(now) {
         [match.opponent.handPosition('left'), match.player.anchorPoint('right').world],
     ];
     gripLines.forEach((line, i) => {
-        line.visible = snap.gripped;
-        if (snap.gripped) line.geometry.setFromPoints(pairs[i]);
+        line.visible = i < snap.gripCount && !impactPose;
+        if (line.visible) line.geometry.setFromPoints(pairs[i]);
     });
 
     const mid = new THREE.Vector3(
-        (snap.player.root.x + snap.opponent.root.x) / 2,
+        (pose.player.root.x + pose.opponent.root.x) / 2,
         0.85,
-        (snap.player.root.z + snap.opponent.root.z) / 2,
+        (pose.player.root.z + pose.opponent.root.z) / 2,
     );
     focus.lerp(mid, 0.06);
     const aspect = innerWidth / innerHeight;
     const distance = aspect < 1 ? 4.55 / Math.max(0.45, aspect) : 4.55;
     camera.position.set(focus.x + 0.35, aspect < 1 ? 3.4 : 2.65, focus.z + distance);
-    camera.lookAt(focus.x, 0.75, focus.z);
+    const rebound = age < 180 && !reducedMotion.matches ? 0.052 * Math.cos(age * 0.05) * (1 - age / 180) ** 2 : 0;
+    camera.lookAt(focus.x, 0.75 - rebound, focus.z);
 
-    if (snap.opponent.falls > prevFalls.o) {
-        toast.textContent = '넘겼다!';
-        toastUntil = now + 1600;
-    } else if (snap.player.falls > prevFalls.p) {
-        toast.textContent = '넘어졌다…';
-        toastUntil = now + 1600;
+    // The existing fall counter can update several frames after the impact.
+    if (age >= IPPON_TOAST_MS && (snap.opponent.falls > prevFalls.o || snap.player.falls > prevFalls.p)) {
+        toast.classList.remove('ippon');
+        toast.textContent = snap.player.falls > prevFalls.p ? '넘어졌다…' : '넘겼다!';
+        toastUntil = now + 1000;
     }
     prevFalls = { p: snap.player.falls, o: snap.opponent.falls };
     toast.style.opacity = now < toastUntil ? '1' : '0';
     hud.textContent =
-        `넘긴 횟수 ${snap.opponent.falls} · 넘어진 횟수 ${snap.player.falls}` +
-        (snap.gripped ? ' · 잡았다!' : snap.gripWeight > 0.25 ? ' · 손이 닿는다…' : ' · 가까이 가면 자동으로 잡는다');
+        `한판 ${snap.ippons} · 넘김 ${snap.opponent.falls} · 넘어짐 ${snap.player.falls}` +
+        (snap.gripped ? ' · 잡았다!' : snap.gripWeight > 0.25 ? ' · 손이 닿는다…' : ' · 다가가면 자동 잡기');
     renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);
