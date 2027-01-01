@@ -67,7 +67,7 @@ scene.add(backdrop);
 const roots = [new T.Group(), new T.Group()];
 scene.add(...roots);
 const players = [athleteView(roots[0], 0xfff8eb, 0x086661), athleteView(roots[1], 0x24304b, 0xd66943)];
-const fragments = new CutView(scene, roots);
+const fragments = roots.map(() => new CutView(scene, roots));
 const sword = new T.Group();
 scene.add(sword);
 box(0.26, 0.045, 0.05, 0x151e25, -0.03, 0, 0, sword);
@@ -313,7 +313,10 @@ canvas.onmousedown = (e) => {
     if (e.button === 2 && drag) aim(e, true);
 };
 worker.onmessage = ({ data }) => {
-    if (data.cut?.surfaces || (!data.cut && state?.cut)) fragments.begin(data.cut);
+    data.injuries = data.wounds.map((w, i) => (data.cut?.victim === i ? data.cut : w));
+    data.injuries.forEach((injury, i) => {
+        if (injury?.surfaces || (!injury && state?.injuries[i])) fragments[i].begin(injury);
+    });
     state = data;
     if (!ready) {
         ready = true;
@@ -329,7 +332,10 @@ resize();
 function frame() {
     const { players: poses, hand, tip, target: p, result, ratio } = state;
     players.forEach((v, i) => v.update(poses[i]));
-    fragments.update(state.cut);
+    state.injuries.forEach((injury, i) => {
+        roots[i].visible = !injury;
+        fragments[i].update(injury);
+    });
     const a = new V().copy(poses[0][0][0]),
         b = new V().copy(poses[1][0][0]),
         mid = a.clone().lerp(b, 0.5);
@@ -378,7 +384,12 @@ function frame() {
         mark.children[0].scale.setScalar(1.16 + 0.04 * Math.sin(now * 0.021));
     });
     score.hidden = !rival;
-    const values = ['나　' + state.score[0], state.score[1] + '　상대'];
+    const values = [
+        (state.wounds[0] ? (state.side === 'left' ? '왼손' : '오른손') : '나') + '　' + state.score[0],
+        state.score[1] +
+            '　' +
+            (state.wounds[1] && rival ? (rival.side === 'left' ? '상대 왼손' : '상대 오른손') : '상대'),
+    ];
     values.forEach((value, i) => {
         if (score.children[i].textContent !== value) score.children[i].textContent = value;
     });
@@ -393,7 +404,7 @@ function frame() {
     if (p) target.position.copy(p);
     if (result && result.id !== lastId) {
         if (result.impulse) clang();
-        if (state.cut && audio?.state === 'running') {
+        if (result.metrics && audio?.state === 'running') {
             const t = audio.currentTime,
                 tone = audio.createOscillator(),
                 gain = audio.createGain();

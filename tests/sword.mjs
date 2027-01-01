@@ -1,7 +1,39 @@
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { SwordLab, READY, HZ } from '../src/sword/sim.js';
+import { EdgeSweep } from '../src/sword/contact.js';
 await READY;
+function pass(speed, depth, flat = false, follow = false) {
+    const center = new Vector3(0.5, 0, 0);
+    const collider = {
+        radius: () => 0.1,
+        halfHeight: () => 0.35,
+        translation: () => center,
+        rotation: () => ({ x: 0, y: 0, z: 0, w: 1 }),
+        isEnabled: () => true,
+    };
+    const hand = new Vector3(0, 0, -0.2);
+    const blade = {
+        body: { translation: () => hand },
+        direction: () => new Vector3(1, 0, 0),
+        attack: { center: new Vector3(1, 0, 0), axis: flat ? new Vector3(0, 1, 0) : new Vector3(0, 0, 1) },
+        foe: { bodies: [{ isEnabled: () => true, collider: () => collider }] },
+    };
+    const sweep = new EdgeSweep(0.1, 1, HZ);
+    sweep.sample(blade, false);
+    while (hand.z < depth - 0.1) {
+        hand.z = Math.min(depth - 0.1, hand.z + speed / HZ);
+        if (follow) center.z = hand.z + 0.2;
+        const hit = sweep.sample(blade, true);
+        if (hit) return hit;
+    }
+    return null;
+}
+assert.ok(pass(14, 0.1));
+assert.equal(pass(3, 0.1), null);
+assert.equal(pass(14, 0.03), null);
+assert.equal(pass(14, 0.1, true), null);
+assert.equal(pass(14, 0.1, false, true), null);
 const lab = new SwordLab({ sparring: false });
 function run(ticks = HZ) {
     for (let i = 0; i < ticks; i++) lab.step();
@@ -79,12 +111,12 @@ for (const mode of ['tip', 'center']) {
             const label = [mode, incoming, guard].join('/');
             if (incoming === guard) {
                 assert.equal(duel.result?.label, '막기', label);
-                assert.ok(!duel.cut);
+                assert.ok(!duel.cut && !duel.wounds[0]);
                 assert.ok(duel.result.impulse > 0 && deflection > 0.01, label);
                 assert.deepEqual(duel.score, [0, 0]);
             } else {
                 assert.deepEqual(duel.score, [0, 1], label);
-                assert.equal(duel.cut.victim, 0);
+                assert.equal((duel.cut ?? duel.wounds[0]).victim, 0);
             }
             duel.world.free();
         }
@@ -124,17 +156,17 @@ for (const mode of ['tip', 'center']) {
 for (const [lane, height, area] of [
     [-1, 0.5, '다리'],
     [1, 1.14, '팔'],
-    [0, 1.14, '몸통'],
-    [0, 1.5, '머리'],
+    [0, 1.5, '몸통'],
+    [1, 1.5, '머리'],
 ]) {
     const duel = new SwordLab({ sparring: false });
     duel.place(pose(lane));
-    for (let i = 0; i < 220 && !duel.cut; i++) {
+    for (let i = 0; i < 220 && !duel.cut && !duel.wounds[1]; i++) {
         if (i === 120) duel.strike(new Vector3(0.67, height, 0));
         duel.step();
     }
-    const cut = duel.cut;
-    assert.equal(duel.result.label, area + ' 적중');
+    const cut = duel.cut ?? duel.wounds[1];
+    assert.ok(duel.result.label.includes(area));
     assert.equal(cut.victim, 1);
     assert.ok(Math.abs(cut.normal.dot(cut.drive)) < 1e-5);
     assert.ok(cut.point.distanceTo(duel.result.pos) < 0.1);
@@ -149,10 +181,13 @@ for (const [lane, height, area] of [
     }
     if (cut.part >= 3)
         assert.ok(cut.fragments[1].bones.every((b) => Math.floor(b.part / 3) === Math.floor(cut.part / 3)));
+    for (const half of structuredClone(cut.snapshot()).transforms)
+        for (const [, q] of half) assert.ok(Math.abs(Math.hypot(q.x, q.y, q.z, q.w) - 1) < 0.001);
     const initial = cut.fragments.map((f) => f.bones[0].center);
-    while (!cut.finished) duel.step();
+    for (let tick = 0; tick < 2 * HZ && !cut.finished; tick++) duel.step();
     assert.deepEqual(duel.score, [1, 0]);
     for (const [i, f] of cut.fragments.entries()) {
+        if (cut.live && i === 0) continue;
         assert.ok(initial[i].distanceTo(f.bones[0].body.translation()) > 0.035);
         for (const { body } of f.bones) {
             const pos = body.translation();
@@ -162,3 +197,46 @@ for (const [lane, height, area] of [
     duel.world.free();
 }
 console.log('Contact plane, capped surfaces, retained joints, free fall and score passed.');
+{
+    const duel = new SwordLab({ sparring: false });
+    duel.place(pose(0));
+    for (let i = 0; i < 240; i++) {
+        if (i === 120) duel.strike(new Vector3(0.67, 1.14, 0));
+        duel.step();
+    }
+    assert.match(duel.result.label, /스침/);
+    assert.ok(!duel.cut && !duel.wounds[1]);
+    assert.ok(duel.result.metrics.depth < 0.64 * duel.result.metrics.radius);
+    duel.world.free();
+}
+for (const lane of [-1, 0, 1]) {
+    const duel = new SwordLab();
+    for (let i = 0; i < 740 && !duel.cut; i++) {
+        if (i === 40) duel.place(pose(lane));
+        if (duel.wounds[0]?.age === 100) duel.strike(duel.actors[1].bodies[1].translation());
+        duel.step();
+    }
+    assert.ok(duel.wounds.every(Boolean));
+    for (const wound of duel.wounds) {
+        const end = wound.arm === 'right' ? 11 : 14;
+        if (wound.part < end) {
+            assert.ok(!wound.fragments[0].bones.some((b) => b.part === end));
+            assert.ok(wound.fragments[1].bones.some((b) => b.part === end));
+        }
+    }
+    assert.equal(duel.blades[0].side, lane < 0 ? 'left' : 'right');
+    assert.equal(duel.blades[1].side, lane < 0 ? 'left' : 'right');
+    for (const [i, wound] of duel.wounds.entries()) {
+        assert.ok(!duel.actors[i].bodies[wound.arm === 'right' ? 11 : 14].isEnabled());
+    }
+    if (lane === 1) {
+        assert.equal(duel.cut.victim, 0);
+        assert.ok(!duel.snapshot().wounds[0]);
+    } else {
+        assert.deepEqual(duel.score, [1, 1]);
+        assert.ok(!duel.cut);
+        if (!lane) assert.equal(duel.result.label, '막기');
+    }
+    duel.world.free();
+}
+console.log('Shallow contact, hand switching, counter, guard and subsequent cut passed.');
