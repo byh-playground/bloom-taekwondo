@@ -187,6 +187,37 @@ const blurred = await input(page);
 assert.ok(!blurred.turn && !blurred.aim.left && !blurred.aim.right && !blurred.kick);
 await page.keyboard.up('Space');
 
+// Enter on either side of the same ankle. These are actual canvas drags,
+// with no pivot, automatic foot override or secondary mouse input.
+for (const [label, y, dy] of [
+    ['inside', 535, 65],
+    ['outside', 575, -65],
+]) {
+    await page.reload();
+    await page.waitForFunction(() => globalThis.__judo, null, { polling: 50 });
+    await page.keyboard.down('KeyD');
+    assert.equal(await advance(130), 130);
+    await page.mouse.move(760, y);
+    await page.mouse.down();
+    assert.equal(chosen(await input(page)), 'right');
+    await advance(23);
+    await shot(page, label + '-hook');
+    for (let i = 1; i <= 5; i++) {
+        await page.mouse.move(760 - 19 * i, y + (dy * i) / 5);
+        await advance(4);
+    }
+    await page.mouse.up();
+    await advance(130);
+    await page.keyboard.up('KeyD');
+    await shot(page, label + '-fall');
+    const outcome = await page.evaluate(() => {
+        const { player, opponent } = globalThis.__judo.match;
+        return [player.falls, opponent.falls];
+    });
+    console.log(label, outcome);
+    assert.deepEqual(outcome, [0, 1], label + ' sweep should drop only the opponent');
+}
+
 // Mobile viewport + touch buttons.
 const mobile = await browser.newPage({
     viewport: { width: 390, height: 844 },

@@ -28,6 +28,7 @@ export const TUNING = Object.freeze({
     gripSpeed: 1.85,
     liftRate: 5.2, // foot lift ease per second
     stepReach: 0.48, // horizontal reach from the pelvis on the mat
+    reapStep: 0.19, // return the reaping foot to the gait
     kickRise: 0.23,
     kickDuration: 0.55,
     gripRange: 1.08,
@@ -84,6 +85,13 @@ export class JudoAthlete {
     #control = { left: 0, right: 0 };
     #kick = null;
     #entry = null;
+    #step = null;
+    #reap = null;
+    // Ignore the completed stroke until the pointer moves to a new mat point.
+    #spent = null;
+    get stepConsumed() {
+        return !!this.#spent;
+    }
     #resistance = 0;
     speedAlong(direction) {
         return this.momentum().dot(direction) / this.#mass;
@@ -118,7 +126,7 @@ export class JudoAthlete {
         return { support, line, away, side };
     }
     get throwing() {
-        return !!this.#entry;
+        return !!this.#entry && !this.#kick?.reap;
     }
 
     #aim = { left: null, right: null };
@@ -241,12 +249,22 @@ export class JudoAthlete {
         const targets = {};
         const lift = { left: false, right: false };
         if (this.recovering || this.down) {
+            this.#spent = null;
             this.#entry = null;
             this.#kick = null;
             return { move, turn, lift, aim: targets };
         }
+        if (this.#spent && !aim?.[this.#spent.side]) this.#spent = null;
         for (const side of ['left', 'right']) {
             const point = aim?.[side];
+            if (this.#spent?.side === side && point) {
+                if (point.distanceTo(this.#spent.point) < 0.06) continue;
+                this.#spent = null;
+            }
+            if (this.#reap?.side === side && this.#reap.elapsed >= TUNING.reapStep && point) {
+                this.#spent = { side, point: point.clone() };
+                continue;
+            }
             if (!point) continue;
             targets[side] = point
                 .clone()
@@ -290,18 +308,31 @@ export class JudoAthlete {
                     : (TUNING.kickDuration - elapsed) / (TUNING.kickDuration - TUNING.kickRise);
             const height = Math.sin((phase * Math.PI) / 2);
             targets[side] = origin.clone().setY(0.065 + height * 0.98);
-            if (this.#entry && elapsed > TUNING.kickRise) {
+            if (this.#kick.reap) {
+                // Curl around the ankle instead of lifting straight through it.
+                const arc = clamp(elapsed / 0.18, 0, 1);
+                targets[side] = origin
+                    .clone()
+                    .addScaledVector(this.#kick.reap, arc * 0.48)
+                    .setY(0.065 + Math.sin(Math.PI * arc) * 0.11);
+            }
+            if (this.#kick.reap && elapsed > 0.15) {
+                targets[side].lerp(
+                    this.#root.clone().addScaledVector(this.#velocity, 0.16).setY(0.065),
+                    clamp((elapsed - 0.15) / 0.12, 0, 1),
+                );
+            } else if (this.#entry && elapsed > TUNING.kickRise) {
                 const follow = clamp((elapsed - TUNING.kickRise) / 0.24, 0, 1);
                 targets[side].lerp(this.#root.clone().addScaledVector(this.#velocity, 0.18).setY(0.065), follow);
             }
-            lift[side] = true;
+            lift[side] = !this.#kick.reap;
             this.#kick.elapsed += DT;
             if (this.#kick.elapsed >= TUNING.kickDuration) {
                 this.#kick = null;
                 this.#entry = null;
             }
         }
-        return { move, turn, lift, aim: targets };
+        return { move, turn, lift, aim: targets, mat: aim };
     }
 
     // Movement and foot targets are world-space for both athletes.
@@ -319,6 +350,16 @@ export class JudoAthlete {
             command.support.count > 0 &&
             hip.y > 0.75 &&
             this.#bodies[1].translation().y - hip.y > 0.15;
+        // Finish the sweep by stepping under the moving pelvis instead of
+        // leaving the reaping foot stretched behind the advancing body.
+        if (this.#reap && this.#reap.elapsed > 0.1) {
+            const target = command.aim[this.#reap.side];
+            if (target)
+                target.lerp(
+                    this.#root.clone().addScaledVector(this.#velocity, 0.14).setY(0.075),
+                    clamp((this.#reap.elapsed - 0.1) / 0.08, 0, 1),
+                );
+        }
         const assist = this.#recovery.update(standing);
         if (this.#recovery.passive()) {
             this.#recovery.coast();
@@ -373,6 +414,10 @@ export class JudoAthlete {
                   .setY(0)
                   .multiplyScalar(authority)
                   .addScaledVector(hipVel, 1 - authority);
+        if (this.#reap && this.#reap.elapsed > TUNING.reapStep) {
+            const advancing = want.dot(this.#reap.forward);
+            if (advancing > 0) want.addScaledVector(this.#reap.forward, -advancing * 0.8);
+        }
         const run = clamp(Math.hypot(this.#velocity.x, this.#velocity.z) / MOVE_SPEED, 0, 1);
         const accelerate = (error) => {
             if (Math.abs(error) < 0.01) return error;
@@ -398,7 +443,7 @@ export class JudoAthlete {
         if (!this.#base) this.#base = origin.clone();
         const baseDelta = origin.clone().sub(this.#base).setY(0);
         // Keep a free stride under the pelvis when the jacket lets go.
-        const baseStep = (this.gripped || baseDelta.length() < 0.18 ? 1.3 : MOVE_SPEED) * DT;
+        const baseStep = ((this.gripped && !this.#reap) || baseDelta.length() < 0.18 ? 1.3 : MOVE_SPEED) * DT;
         if (baseDelta.length() > baseStep) baseDelta.setLength(baseStep);
         this.#base.add(baseDelta);
         origin.x = this.#base.x;
@@ -624,6 +669,111 @@ export class JudoAthlete {
             this.#bodies.forEach((b, i) => b.applyImpulse(spin.clone().cross(r[i]).multiplyScalar(b.mass()), true));
         };
     }
+    // A planted ankle is a pivot. Drag the foot across it or lift the
+    // hooked foot while driving the jacket over the opposite edge.
+    #trackStep(command) {
+        const last = this.#step;
+        this.#step = null;
+        const side = command.aim.left ? 'left' : command.aim.right ? 'right' : null;
+        if (side && command.mat?.[side] && !this.#kick && !command.lift[side]) {
+            const point = command.mat[side];
+            const delta = last?.side === side ? point.clone().sub(last.point).setY(0) : new Vector3();
+            // Pointer events are less frequent than the physics clock.
+            const stroke =
+                delta.length() > 0.003
+                    ? delta
+                    : last?.side === side
+                      ? last.stroke.clone().multiplyScalar(0.8)
+                      : new Vector3();
+            this.#step = { side, point: point.clone(), stroke };
+        }
+        return last;
+    }
+    #catchAnkle(foe, forward, last) {
+        const step = this.#step;
+        const footSide = last.side;
+        const leg = LEG[footSide];
+        const foot = this.#bodies[leg + 2];
+        const across = new Vector3(-forward.z, 0, forward.x);
+        if (this.#control[footSide] <= 0.55 || this.#kick?.reap) return;
+        const stroke = step?.side === footSide ? step.stroke : new Vector3();
+        const lifting = this.#kick?.side === footSide && this.#kick.elapsed === DT;
+        if (!lifting && stroke.length() < 0.003) return;
+        for (const j of [5, 8]) {
+            const ankle = foe.bodies[j];
+            const delta = new Vector3().copy(foot.translation()).sub(ankle.translation());
+            const flank = delta.dot(across);
+            if (ankle.translation().y > 0.16 || delta.dot(forward) < -0.17 || Math.abs(flank) < 0.035) continue;
+            const toward = stroke.dot(forward);
+            const crosses = stroke.dot(across) * Math.sign(flank) <= -0.001;
+            if (!lifting && (toward > 0.01 || (!crosses && toward > -0.004))) continue;
+            if (!foot.collider(0).contactCollider(ankle.collider(0), 0.018)) continue;
+            const sweep = forward
+                .clone()
+                .negate()
+                .addScaledVector(across, -Math.sign(flank) * 0.85)
+                .normalize();
+            const opposite = foe.bodies[j === 5 ? 8 : 5];
+            const outward = new Vector3().copy(ankle.translation()).sub(opposite.translation()).setY(0).normalize();
+            const inside = delta.dot(outward) < 0;
+            return { side: footSide, ankle, sweep, forward, inside, elapsed: 0, effort: 0 };
+        }
+    }
+    reap(foe, command, stance, gripping) {
+        if ((!gripping && !this.#reap) || this.recovering || this.#turn > 0.15 || foe.turnProgress > 0.15) {
+            this.#reap = null;
+            this.#step = null;
+            return;
+        }
+        const last = this.#trackStep(command);
+        if (!this.#reap && last) this.#reap = this.#catchAnkle(foe, stance.line.clone().negate(), last);
+        const hook = this.#reap;
+        if (!hook) return;
+        const foot = this.#bodies[LEG[hook.side] + 2];
+        const plant = this.#bodies[hook.side === 'right' ? 8 : 5];
+        hook.elapsed += DT;
+        if (hook.elapsed > 0.45) {
+            this.#reap = null;
+            return;
+        }
+        if (this.#kick && this.#kick.side === hook.side && (this.#kick.reap || hook.elapsed < TUNING.reapStep)) {
+            this.#kick.reap = hook.sweep;
+            if (this.#kick.elapsed > TUNING.reapStep) {
+                this.#kick = null;
+                this.#entry = null;
+            }
+        }
+        if (!gripping || foe.recovering || hook.elapsed > 0.27 || !this.#floor.contactCollider(plant.collider(0), 0.04))
+            return;
+        const contact = foot.collider(0).contactCollider(hook.ankle.collider(0), 0.018);
+        const load = clamp(-stance.away / 1.5, 0, 1) * (1 - 0.85 * foe.resistance);
+        const power = (0.28 + 0.72 * load) * DT;
+        if (contact) {
+            const push = hook.sweep
+                .clone()
+                .setY(0.32)
+                .multiplyScalar(1900 * power);
+            hook.ankle.applyImpulseAtPoint(push, contact.point2, true);
+            foot.applyImpulseAtPoint(push.negate(), contact.point1, true);
+            hook.effort += push.length();
+        }
+        // Once the feet separate, only the hands can follow through.
+        // Drive across the trapped heel on an outside reap and straight
+        // back as an inside reap opens the stance.
+        if (hook.effort > 0) {
+            const anchor = foe.anchorPoint('lapel');
+            if (anchor.world.distanceTo(this.handPosition('right')) < 0.45) {
+                const push = hook.forward
+                    .clone()
+                    .addScaledVector(hook.sweep, hook.inside ? -0.2 : -0.75)
+                    .setY(-0.08)
+                    .multiplyScalar((hook.inside ? 1370 : 1020) * power * clamp(hook.effort / 22, 0, 1));
+                anchor.body.applyImpulseAtPoint(push, anchor.world, true);
+                this.#bodies[11].applyImpulse(push.negate().multiplyScalar(0.3), true);
+            }
+        }
+        return hook;
+    }
     // The reaping foot has to catch the loaded ankle. Sweep it away
     // while drawing the jacket in the opposite direction.
     hookSupport(foe, { entry, age }, stance) {
@@ -669,7 +819,7 @@ export class JudoAthlete {
         return this.#bodies.reduce((sum, b) => sum + b.mass() * b.linvel().y, 0) / this.#mass;
     }
     driveThrow({ entry, drive, age }, foe, speed) {
-        if (!entry || !this.gripped || !drive) return;
+        if (!entry || !this.gripped || !drive || this.#kick?.reap) return;
         // As soon as the lifting leg bears weight, preserve that leverage
         // through the follow-through. Airborne steering cannot undo takeoff.
         if (age < 0.13) entry.resistance = Math.max(entry.resistance, foe.resistance);
@@ -1144,10 +1294,11 @@ export class JudoMatch {
         const speeds = athletes.map((athlete, i) => (states[1 - i].entry ? athlete.upwardSpeed() : 0));
         const incoming = athletes.map((athlete) => -athlete.bodies[1].linvel().y);
         for (const [i, state] of states.entries()) {
+            const hook = athletes[i].reap(athletes[1 - i], inputs[i], stances[i], this.#gripping[i]);
             if (!this.#gripping[i]) continue;
-            if (state.entry && state.age === DT) {
+            if (hook?.elapsed === DT || (!hook && state.entry && state.age === DT)) {
                 this.#attempts[i] = {
-                    entry: state.entry,
+                    entry: hook ?? state.entry,
                     start: this.#time,
                     control: this.#time,
                     early: 0,

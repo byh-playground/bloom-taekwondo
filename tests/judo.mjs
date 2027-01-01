@@ -99,6 +99,53 @@ for (const side of ['left', 'right']) {
 }
 console.log('ground aim, one-shot kick and landing ok');
 
+// Reap the same ankle from the inside and outside without turning.
+// Compare continued pressure, a miss, a held placement, and a low kick.
+for (const offset of [-0.14, 0.17]) {
+    for (const action of ['drag', 'kick', 'hold', 'miss', 'noDrive']) {
+        const m = new JudoMatch();
+        let target, stroke;
+        let nearest = Infinity;
+        let highest = 0;
+        for (let i = 0; i < 300; i++) {
+            if (i === 130) {
+                const forward = m.opponent.root.clone().sub(m.player.root).normalize();
+                const across = new Vector3(-forward.z, 0, forward.x);
+                target = new Vector3()
+                    .copy(m.opponent.footPosition('left'))
+                    .setY(0)
+                    .addScaledVector(forward, action === 'miss' ? -0.6 : 0.12)
+                    .addScaledVector(across, offset);
+                target.sub(m.player.root).clampLength(0, 0.48).add(m.player.root);
+                stroke = forward.multiplyScalar(-0.49).addScaledVector(across, -Math.sign(offset) * 0.45);
+            }
+            const t = i - 153;
+            const drag = action === 'hold' ? 0 : Math.max(0, Math.min(1, t / 18));
+            const right =
+                i >= 130 && !(action === 'kick' && t >= 0) ? target.clone().addScaledVector(stroke, drag) : null;
+            m.step({
+                ...idle,
+                move: new Vector3(i >= 130 && action === 'noDrive' ? 0 : 1.85, 0, 0),
+                aim: { right },
+                kick: action === 'kick' && t === 0 ? 'right' : null,
+            });
+            if (t >= -4 && t < 18) {
+                const foot = m.player.bodies[5].collider(0);
+                const contact = foot.contactCollider(m.opponent.bodies[8].collider(0), 0.2);
+                if (contact) nearest = Math.min(nearest, contact.distance);
+                highest = Math.max(highest, m.player.footPosition('right').y);
+            }
+        }
+        const success = action === 'drag' || action === 'kick';
+        assert.equal(m.opponent.falls, success ? 1 : 0, `reap ${offset} ${action}`);
+        if (success) {
+            assert.ok(nearest < 0.018 && highest < 0.32, 'the foot must sweep low through contact');
+            assert.ok(!m.player.falls && m.player.upright(), 'recover the attacking leg after the sweep');
+        }
+        if (action === 'miss') assert.ok(nearest > 0.018);
+    }
+}
+console.log('inside and outside reaps ok');
 // Hold a single mat coordinate during the pivot. Repeat the same entry
 // without each component to distinguish a sweep from an automatic throw.
 for (const [omit, release] of [
