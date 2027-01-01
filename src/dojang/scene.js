@@ -777,6 +777,37 @@ export class DojangScene {
             this.#display.updateMatrixWorld();
         }
         this.#renderer.render(this.#scene, this.#display);
+        const loss = f.match?.ring?.loss;
+        if (loss !== 'player' && loss !== 'opponent') {
+            this.#fall = undefined;
+            return;
+        }
+        const body = loss === 'player' ? f : opponent;
+        // Include the extent of the head, gloves and feet beyond their pivots.
+        let top = -Infinity;
+        for (const [p] of body.parts) top = Math.max(top, this.#projected.copy(p).project(this.#display).y);
+        const remaining = (top + 1) * 0.5 + (0.3 * this.#display.zoom) / this.#cameraHeight;
+        const priorExit = this.#fall && this.#fall.clock <= f.clock ? this.#fall.outAt : undefined;
+        this.#fall = {
+            clock: f.clock,
+            remaining,
+            outAt: remaining <= 0 ? (priorExit ?? performance.now()) : undefined,
+        };
+    }
+    #fall;
+    get fall() {
+        return this.#fall;
+    }
+    // On unusually tall screens the last recorded pose can still peek into
+    // the bottom of the frame. Finish the pan without inventing more physics.
+    finishFall(dt) {
+        const fall = this.#fall;
+        const rise = Math.min(fall.remaining, dt * 1.8);
+        this.#display.translateY((rise * this.#cameraHeight) / this.#display.zoom);
+        this.#display.updateMatrixWorld();
+        this.#renderer.render(this.#scene, this.#display);
+        fall.remaining -= rise;
+        if (fall.remaining <= 0) fall.outAt = performance.now();
     }
     #projected = new T.Vector3();
     get width() {

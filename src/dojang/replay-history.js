@@ -147,7 +147,7 @@ export class ReplayHistory {
         while (this.#at(start - 1)?.clock >= hit - 0.75) start--;
         if (hit - this.#at(start).clock < 0.12) return null;
         const frames = [];
-        for (let i = start; i < this.#end && this.#at(i).clock <= finish + 1.1; i++) {
+        for (let i = start; i < this.#end && (ring || this.#at(i).clock <= finish + 1.1); i++) {
             const pose = this.#pose(i);
             if (frames.length && pose.clock - frames.at(-1).clock > 0.06) return null;
             frames.push(pose);

@@ -285,9 +285,9 @@ export class RingScene {
         const t = root ? smooth(f.clock - this.#fallAt, 0, 0.36) : 0;
         const yaw = this.#orbit * t;
         offset.set(Math.sin(yaw) * 10, 4.65 - 2 * t, Math.cos(yaw) * 10);
-        return RingScene.frame(f, focus, aspect, offset);
+        return RingScene.frame(f, focus, aspect, offset, this.#reduced.matches);
     }
-    static frame(f, focus, aspect, offset) {
+    static frame(f, focus, aspect, offset, reduced = false) {
         const [x, , z] = f.root,
             [a, , c] = f.opponent.root;
         const span = Math.hypot(offset.x, offset.z);
@@ -322,6 +322,23 @@ export class RingScene {
             (top - bottom) / 0.68,
         );
         focus.y = T.MathUtils.clamp(0.61, top - 0.302 * height, bottom + 0.378 * height) / up;
-        return height;
+        if (reduced || (ring.loss !== 'player' && ring.loss !== 'opponent')) return height;
+        // Stop zooming away to fit two diverging bodies. Follow the actual
+        // descent into the mist, then give the survivor the frame back.
+        const lost = ring.loss === 'player' ? f : f.opponent;
+        const winner = lost === f ? f.opponent : f;
+        const hip = lost.parts[0][0];
+        const elapsed = f.clock - ring.time;
+        const follow = smooth(elapsed, 0, 0.48);
+        const returnToMat = smooth(elapsed, 0.68, 1.43);
+        const shot = Math.max(5.8, 3.94 / aspect);
+        const lerp = T.MathUtils.lerp;
+        const aimX = lerp(hip.x, winner.root[0], returnToMat);
+        const aimZ = lerp(hip.z, winner.root[2], returnToMat);
+        const aimY = lerp(Math.max(-4.6, hip.y) + 0.17 * shot, 0.56, returnToMat);
+        focus.x = lerp(focus.x, aimX, follow);
+        focus.z = lerp(focus.z, aimZ, follow);
+        focus.y = lerp(focus.y, aimY, follow);
+        return lerp(height, shot, follow);
     }
 }

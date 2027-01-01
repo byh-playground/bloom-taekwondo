@@ -97,6 +97,7 @@ const slide = record({
 assert.equal(slide.hit, 10);
 assert.equal(slide.finish, 10.8);
 assert.equal(slide.ring, true);
+assert.ok(slide.frames.at(-1).clock >= slide.finish + 1.45, 'keep the full recorded drop after the verdict');
 assert.ok(record({ drop: 1, path: (i) => (i > 0 ? 2.56 : 2.54) }).clip(ring), 'instant crossing');
 assert.equal(record({ drop: 48, contact: false }).clip(ring), null, 'unassisted exit');
 assert.equal(
