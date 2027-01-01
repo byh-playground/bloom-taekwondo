@@ -2,6 +2,17 @@ import { Vector3 } from 'three';
 import { startHook, hookCommand } from './foot-aim.js';
 
 const sides = ['left', 'right'];
+const movement = ['D', 'D + S', 'S', 'S + A', 'A', 'A + W', 'W', 'W + D'];
+const arrows = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
+
+function gapPoint(left, right) {
+    const mid = { x: (left.x + right.x) / 2, y: (left.y + right.y) / 2 };
+    // If the ankles project onto one another, keep a separate touch
+    // target just above them, between the knees.
+    if (Math.hypot(left.x - right.x, left.y - right.y) < 32) mid.y = Math.min(left.y, right.y) - 19;
+    return mid;
+}
+
 const ring = (key) => document.getElementById(key);
 function position(el, p) {
     el.style.left = p.x + 'px';
@@ -13,6 +24,7 @@ export class Gestures {
     constructor(canvas, match, camera) {
         this.match = match;
         this.camera = camera;
+        this.mobile = matchMedia('(pointer:coarse)');
         this.clear();
         canvas.addEventListener('contextmenu', (e) => e.preventDefault());
         canvas.addEventListener('pointerdown', (e) => {
@@ -38,6 +50,7 @@ export class Gestures {
         this.hover = null;
     }
     point(key) {
+        if (key === 'inside') return gapPoint(this.point('left'), this.point('right'));
         const blue = this.match.opponent;
         if (key === 'player') {
             const p = new Vector3().copy(this.match.player.bodies[1].translation()).project(this.camera);
@@ -53,14 +66,19 @@ export class Gestures {
         const x = e.clientX,
             y = e.clientY,
             id = e.pointerId;
-        const distance = (key) => {
-            const p = this.point(key);
-            return Math.hypot(p.x - x, p.y - y);
-        };
-        const target = distance('left') < distance('right') ? 'left' : 'right';
-        this.hover = mouse && distance(target) < 48 ? target : null;
+        const left = this.point('left'),
+            right = this.point('right');
+        const distance = (p) => Math.hypot(p.x - x, p.y - y);
+        const dl = distance(left),
+            dr = distance(right);
+        const span = Math.hypot(left.x - right.x, left.y - right.y);
+        const gap = distance(gapPoint(left, right));
+        const inside = gap <= Math.max(15, span * 0.27) && gap < Math.min(dl, dr);
+        // Browser events may round a subpixel midpoint in either direction.
+        const target = dl + (inside ? 1.5 : 0) < dr ? 'left' : 'right';
+        this.hover = mouse && Math.min(dl, dr, gap) < 48 ? (inside ? 'inside' : target) : null;
         if (!down && this.hand?.id !== id && this.leg?.id !== id) return;
-        const lower = y > (this.point('chest').y + this.point(target).y) / 2;
+        const lower = inside || y > (this.point('chest').y + this.point(target).y) / 2;
         const wantsLeg = mouse ? e.buttons & 2 : down ? lower : this.leg?.id === id;
         const wantsHand = mouse ? e.buttons & 1 : down ? !lower : this.hand?.id === id;
         if (!wantsLeg && this.leg?.id === id) {
@@ -73,7 +91,7 @@ export class Gestures {
         if (!wantsHand && this.hand?.id === id) this.hand = null;
         const origin = { x, y, id, dx: 0, dy: 0 };
         if (wantsHand && !this.hand) this.hand = { ...origin };
-        if (wantsLeg && !this.leg) this.leg = { ...origin, hook: startHook(this.match, target) };
+        if (wantsLeg && !this.leg) this.leg = { ...origin, hook: startHook(this.match, target, inside) };
         // With both mouse buttons down, keep the arm load while steering the leg.
         const g = this.leg?.id === id ? this.leg : this.hand?.id === id ? this.hand : null;
         if (g) {
@@ -94,38 +112,75 @@ export class Gestures {
             const g = this.leg;
             const drag = vector(g.dx, Math.max(0, g.dy)).multiplyScalar(0.55).clampLength(0, 0.65);
             drag.y = Math.min(0.85, Math.max(0, (-g.dy / scale) * 0.55));
-            // A horizontal pull toward white should still pull toward the
-            // player when the camera sees the athletes almost end-on.
-            if (this.match.hooked) {
-                g.toward ??= this.match.player.root.clone().sub(this.match.opponent.root).normalize();
-                g.sign ??= this.point('player').x < this.point('chest').x ? -1 : 1;
-                if (g.sign * g.dx > Math.abs(g.dy))
-                    drag.copy(g.toward).multiplyScalar(Math.min(0.65, (Math.abs(g.dx) * 0.55) / scale));
-            }
+            g.hook.pivot = turn;
             const result = hookCommand(this.match, g.hook, drag);
+            // The entry step positions a foot. Only deliberate player movement
+            // can supply a push against the blocked leg.
+            if (result.reap) result.reap.drive = move.clone();
             if (!move.lengthSq() && result.step) move.copy(result.step);
+            if (this.match.hooked) g.wasHooked = true;
             Object.assign(cmd, result);
         }
         return cmd;
     }
+    legGuide(stage, ready) {
+        const label = ring('leg-guide');
+        const hook = this.leg?.hook;
+        const block = this.match.hooked && hook && this.match.blockDirection;
+        const lesson = stage !== null;
+        const suggest = !lesson && !this.hand && !ready && this.match.gripped;
+        label.hidden =
+            (this.leg?.wasHooked &&
+                !block &&
+                (!this.match.opponent.upright() || this.match.opponent.onMat || this.match.opponent.recovering)) ||
+            !(hook || suggest) ||
+            !!hook?.fired ||
+            (lesson && stage !== 2 && stage !== 3);
+        label.classList.toggle('lesson', lesson);
+        if (label.hidden) return;
+        const mobile = this.mobile.matches;
+        label.classList.toggle('locked', !!block);
+        const technique = (hook ? hook.inside : this.hover === 'inside') ? '안다리' : '밭다리';
+        let message;
+        if (block) {
+            const octant = (Math.round((Math.atan2(block.z, block.x) * 4) / Math.PI) + 8) % 8;
+            const action = mobile ? '스틱' : movement[octant];
+            message = technique + ' · ' + action + ' ' + arrows[octant] + ' 밀기';
+        } else if (hook) {
+            message = technique + (this.match.time - hook.start > 1 ? ' · 손을 떼고 다시 걸어요' : ' · 발 넣는 중');
+        } else if (this.hover) {
+            message = technique + ' · 우클릭 유지';
+        } else {
+            message = (mobile ? '꾹 누르기' : '우클릭 유지') + '    ○ 밭다리   ◇ 안다리';
+        }
+        if (label.textContent !== message) label.textContent = message;
+    }
     draw(stage) {
         const ready = this.match.shoulderReady && !this.leg;
-        const selected = this.leg?.hook.targetSide;
+        const selected = this.match.opponent.onMat || this.match.opponent.recovering ? null : this.leg?.hook.targetSide;
+        this.legGuide(stage, ready);
+        const gap = ring('inside');
+        gap.hidden = ready || !!this.hand || !!selected || !(stage === 2 || (stage === null && this.match.gripped));
+        if (!gap.hidden) {
+            position(gap, this.point('inside'));
+            gap.classList.toggle('active', this.hover === 'inside');
+        }
         for (const key of ['chest', ...sides]) {
             const el = ring(key);
             const active = key === 'chest' ? !!this.hand : selected === key;
             const hint =
                 key === 'chest'
                     ? stage === 1 || ready
-                    : !selected && (stage === 2 || stage === 3 || this.hover === key);
+                    : !selected && (!gap.hidden || stage === 3 || this.hover === key);
             el.hidden = !(active || hint);
             if (el.hidden) continue;
             position(el, this.point(key));
             el.classList.toggle('active', active);
+            el.classList.toggle('outer', key !== 'chest' && !selected && this.hover !== key);
             el.classList.toggle('touching', key === selected && this.match.hooked);
         }
         const arrow = ring('direction');
-        const g = this.leg ?? this.hand;
+        const g = selected ? this.leg : this.hand;
         if (ready && (!g || Math.hypot(g.dx, g.dy) < 10)) {
             const dir = this.match.throwDirection.applyQuaternion(this.camera.quaternion.clone().invert());
             const angle = Math.atan2(-dir.y, dir.x);
@@ -136,12 +191,14 @@ export class Gestures {
             arrow.style.transform = 'rotate(' + angle + 'rad)';
             return;
         }
-        if (this.match.hooked && this.leg?.sign && Math.hypot(g.dx, g.dy) < 10) {
+        if (selected && this.match.hooked && this.match.blockDirection) {
+            const dir = this.match.blockDirection.clone().applyQuaternion(this.camera.quaternion.clone().invert());
+            const angle = Math.atan2(-dir.y, dir.x);
+            const p = this.point('chest');
             arrow.hidden = false;
-            const p = this.point(selected);
-            position(arrow, { x: p.x + g.sign * 19, y: p.y });
-            arrow.style.width = '55px';
-            arrow.style.transform = 'rotate(' + (g.sign < 0 ? Math.PI : 0) + 'rad)';
+            position(arrow, { x: p.x + 18 * Math.cos(angle), y: p.y + 18 * Math.sin(angle) });
+            arrow.style.width = '62px';
+            arrow.style.transform = 'rotate(' + angle + 'rad)';
             return;
         }
         arrow.hidden = !g || Math.hypot(g.dx, g.dy) < 10;

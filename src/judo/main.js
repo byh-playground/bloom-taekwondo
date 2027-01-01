@@ -241,7 +241,7 @@ function frame(now) {
 
         snap = match.step(cmd, lesson.opponent);
         if (snap.hooked && !wasHooked) matSound.play('brush', 0.7);
-        lesson.observe(snap, cmd, gestures);
+        lesson.observe(snap, cmd);
         lastCommand = cmd;
         if (snap.ippons + snap.opponentIppons > lastIppon) {
             impactAt = now;

@@ -180,6 +180,9 @@ export class JudoMatch {
     }
     #hook = null;
     #broken = null;
+    get blockDirection() {
+        return this.#hook?.direction.clone() ?? null;
+    }
     get hooked() {
         return !!this.#hook;
     }
@@ -492,10 +495,16 @@ export class JudoMatch {
             ankle = b.bodies[LEG[r.targetSide] + 2];
         const gap = new Vector3().copy(ankle.translation()).sub(foot.translation());
         if (this.#hook?.start !== r.start) this.#hook = null;
-        // Capture only the selected low leg during the inward part of the arc.
+        const spare = b.footPosition(r.targetSide === 'right' ? 'left' : 'right');
+        const stance = new Vector3().copy(ankle.translation()).sub(spare).setY(0);
+        // An inside entry needs room between the legs. An outside entry
+        // must reach around the shin rather than stick to its inner face.
         if (
             !this.#hook &&
             r.contact &&
+            (r.inside
+                ? stance.length() > 0.26 && gap.dot(stance) > 0
+                : gap.dot(r.outside) < 0.05 && gap.dot(stance) < 0.05 * stance.length()) &&
             r.age > 0.11 &&
             foot.translation().y < 0.32 &&
             ankle.translation().y < 0.28 &&
@@ -503,12 +512,17 @@ export class JudoMatch {
             this.#broken !== r.start &&
             gap.length() < 0.35
         ) {
-            this.#hook = { start: r.start, rest: gap.clone(), active: false };
+            const outward = stance.normalize();
+            const direction = r.forward
+                .clone()
+                .addScaledVector(outward, r.inside ? 0.48 : 0.82)
+                .normalize();
+            this.#hook = { start: r.start, rest: gap.clone(), active: false, direction, outward };
         }
         const hook = this.#hook;
         if (!hook) return;
         const error = gap.sub(hook.rest);
-        if (error.length() > 0.4 || (hook.since && this.#time - hook.since > 0.4)) {
+        if (error.length() > 0.32 || ankle.translation().y > 0.55) {
             this.#hook = null;
             this.#broken = r.start;
             return;
@@ -517,27 +531,36 @@ export class JudoMatch {
         const force = error
             .multiplyScalar(3600)
             .addScaledVector(new Vector3().copy(ankle.linvel()).sub(foot.linvel()), 95);
-        const drag = r.drag.clone().setY(0);
-        const strength = clamp((drag.length() - 0.09) / 0.35, 0, 1);
-        hook.active = false;
-        drag.normalize();
-        if (strength > 0) {
-            if (!hook.since) hook.since = this.#time;
-            const load = strength * clamp(1 - (this.#time - hook.since - 0.22) / 0.18, 0, 1);
-            hook.active = load > 0;
-            force.addScaledVector(drag, -390 * load);
-            force.y -= 315 * load;
-            if (a.grounded() && (a.holds.left || a.holds.right)) {
-                // A planted attacker can twist the jacket against the hooked
-                // leg. Resolve the couple across the actual ankle/shoulder span,
-                // with no net linear push and no prescribed landing.
-                if (load > 0.15) b.loseSupport();
-                const lever = drag.clone().multiplyScalar(460 * load * DT);
-                const shoulder = new Vector3().copy(b.bodies[1].translation());
-                shoulder.y += 0.2;
-                b.bodies[1].applyImpulseAtPoint(lever, ankle.translation(), true);
-                b.bodies[1].applyImpulseAtPoint(lever.negate(), shoulder, true);
-            }
+        // A sweep loads the ankle only. Entry assistance isn't a player push.
+        const drive = (r.drive ?? new Vector3()).clone().multiplyScalar(1 / TUNING.walkSpeed);
+        if (cmd.pull) drive.add(cmd.pull);
+        drive.clampLength(0, 1);
+        const push = clamp((drive.dot(hook.direction) - 0.42) / 0.58, 0, 1);
+        // The unblocked foot can step under a push toward that foot.
+        const cover = clamp(new Vector3().copy(spare).sub(b.root).setY(0).dot(drive) / 0.42, 0, 1);
+        const load = (a.holds.left || a.holds.right) && a.grounded() ? push * (1 - 0.48 * cover) : 0;
+        hook.active = load > 0.05;
+        const center = new Vector3().copy(b.bodies[1].translation()).lerp(b.root, 0.5).setY(0);
+        const margin = center.sub(spare).dot(drive);
+        hook.tipping = load > 0.18 && (margin > 0 || b.hipHeight() < 0.74);
+        const drag = r.drag.clone().setY(0).clampLength(0, 0.55);
+        force.addScaledVector(drag, -580);
+        if (hook.active) {
+            // Hold the heel back from outside or open the stance from inside.
+            // Chest pressure follows the explicit drive, never the foot drag.
+            const block = r.inside
+                ? hook.outward.clone().addScaledVector(r.forward, -0.3).normalize()
+                : r.forward.clone().negate();
+            force.addScaledVector(block, -770 * load);
+            force.y -= 310 * load;
+            const chest = b.bodies[1];
+            const pressure = drive.clone().multiplyScalar(1550 * load * DT);
+            chest.applyImpulseAtPoint(
+                pressure,
+                new Vector3().copy(chest.translation()).add(new Vector3(0, 0.34, 0)),
+                true,
+            );
+            a.bodies[0].applyImpulse(pressure.negate(), true);
         }
         const impulse = force.clampLength(0, 2200).multiplyScalar(DT);
         foot.applyImpulse(impulse, true);
@@ -576,7 +599,7 @@ export class JudoMatch {
             if (this.#pivot.dir) controls.pivotYaw = this.#pivot.yaw;
         }
         const a = this.#player.prepare({ ...controls, face: this.#opponent.root });
-        const b = this.#opponent.prepare({ ...other, face: this.#player.root });
+        const b = this.#opponent.prepare({ ...other, constrained: this.#hook?.tipping, face: this.#player.root });
         this.#shoulder(playerCommand);
         this.#reap(playerCommand);
         const incoming = athletes.map((a) => -a.bodies[1].linvel().y);
