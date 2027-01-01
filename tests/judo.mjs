@@ -8,7 +8,7 @@ import { JudoMatch, READY, HZ } from '../src/judo/sim.js';
 await READY;
 const idle = {
     move: new Vector3(),
-    lift: { left: false, right: false },
+    kick: null,
     aim: {},
     turn: false,
 };
@@ -78,63 +78,73 @@ for (const axis of ['x', 'z'])
     assert.ok(facing() > 0.8, 'return to face the opponent');
     assert.equal(m.player.falls + m.opponent.falls, 0);
 }
-// Compare the same entry and lateral step with and without the pivot
-// or leg. No command specifies a technique, hit, or fall.
-for (const [pivot, leg] of [
-    [false, true],
-    [true, false],
-    [true, true],
-]) {
+// A floor target moves the sole in X/Z, even if a caller supplies a
+// spurious height. On release, a single kick finishes without a pointer.
+for (const side of ['left', 'right']) {
+    const m = new JudoMatch({ opponentMode: 'still' });
+    const p = m.player;
+    const point = p.root.clone().add(new Vector3(0.27, 0.9, side === 'left' ? -0.15 : 0.15));
+    for (let i = 0; i < 45; i++) m.step({ ...idle, aim: { [side]: point } });
+    const foot = new Vector3().copy(p.footPosition(side));
+    assert.ok(foot.y < 0.12 && p.lift[side] === 0);
+    assert.ok(foot.clone().setY(0).distanceTo(point.clone().setY(0)) < 0.1);
+    m.step({ ...idle, kick: side });
+    const other = side === 'right' ? 'left' : 'right';
+    for (let i = 0; i < 32; i++) m.step({ ...idle, kick: i === 12 ? other : null });
+    const peak = new Vector3().copy(p.footPosition(side));
+    assert.ok(peak.y > 0.7 && p.lift[other] === 0);
+    assert.ok(peak.setY(0).distanceTo(foot.setY(0)) < 0.15, 'rise from actual foot position');
+    for (let i = 0; i < 65; i++) m.step(idle);
+    assert.ok(p.footPosition(side).y < 0.17 && p.lift[side] === 0, 'plant after one sweep');
+}
+console.log('ground aim, one-shot kick and landing ok');
+
+// Hold a single mat coordinate during the pivot. Repeat the same entry
+// without each component to distinguish a sweep from an automatic throw.
+for (const omit of ['turn', 'placement', 'kick', null]) {
     const m = new JudoMatch();
     let released = false;
+    let point;
     for (let i = 0; i < 4 * HZ; i++) {
-        const turn = pivot && i >= 96 && i < 286;
-        const right = leg && i >= 145 && i < 235;
-        const arc = Math.max(0, Math.min(1, (i - 171) / 32));
-        const dir = m.opponent.root.clone().sub(m.player.root).normalize();
-        const target = m.player.root
-            .clone()
-            .addScaledVector(dir, 0.45 + arc * 0.25)
-            .setY(0.15 + arc * 0.94);
+        const turn = omit !== 'turn' && i >= 125 && i < 286;
+        if (i === 145) {
+            const dir = m.opponent.root.clone().sub(m.player.root).normalize();
+            point = m.player.root.clone().addScaledVector(dir, 0.44);
+        }
+        const right = omit !== 'placement' && i >= 145 && i < 171 ? point : null;
         const move =
-            i < 56 || (i >= 96 && i < 175) ? new Vector3(1.85, 0, 0) : i < 96 ? new Vector3() : new Vector3(0, 0, 1.85);
-        m.step({ move, turn, lift: { left: false, right }, aim: { right: right ? target : null } });
+            i < 56 || (i >= 125 && i < 175)
+                ? new Vector3(1.85, 0, 0)
+                : i < 96
+                  ? new Vector3()
+                  : new Vector3(0, 0, 1.85);
+        m.step({ move, turn, kick: omit !== 'kick' && i === 171 ? 'right' : null, aim: { right } });
         if (m.opponent.falls && !m.gripped) released = true;
     }
-    assert.equal(m.opponent.falls, pivot && leg ? 1 : 0);
-    if (pivot && leg) {
+    assert.equal(m.opponent.falls, omit ? 0 : 1);
+    if (!omit) {
         assert.equal(m.player.falls, 0);
         assert.ok(released, 'release grip after the fall');
     }
 }
 console.log('pivot, sweep and release ok');
-// Mouse-shake spam is not a dominant strategy.
-{
-    const { m } = run(12, (t, match) => ({
+// Neither rapidly dragging the ground target nor targeting both feet
+// grants an upward kick.
+for (const both of [false, true]) {
+    const { m, maxLift } = run(6, (t, match) => ({
         ...idle,
         move: new Vector3(match.gripped ? 0.3 : 1.6, 0, 0),
-        lift: { left: false, right: match.gripped },
         aim: {
+            left: both ? match.player.root.clone().setY(0.55) : null,
             right: match.player.root
                 .clone()
                 .add(new Vector3(Math.sin(t * 14) * 0.8, 0.35 + 0.25 * Math.cos(t * 11), 0)),
         },
     }));
+    assert.equal(maxLift, 0);
     assert.equal(m.opponent.falls, 0, 'shaking should not throw a defending opponent');
-    console.log('shake spam ok');
 }
-// Both feet up wins nothing and endangers the attacker.
-{
-    const { m, minP } = run(10, (t, match) => ({
-        ...idle,
-        move: new Vector3(match.gripped ? 0 : 1.6, 0, 0),
-        lift: { left: match.gripped, right: match.gripped },
-        aim: { left: match.player.root.clone().setY(0.55), right: match.player.root.clone().setY(0.55) },
-    }));
-    assert.equal(m.opponent.falls, 0, 'both-feet-up should not throw the opponent');
-    assert.ok(minP < 0.72, 'both-feet-up should destabilise the attacker');
-    console.log('both-lift tradeoff ok');
-}
+console.log('shake spam ok');
 // Defence from the same verbs: step away from the threat, or counter-swing.
 {
     const still = run(30, () => idle);

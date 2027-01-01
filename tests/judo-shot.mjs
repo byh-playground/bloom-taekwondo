@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
 const root = process.cwd();
-const shot = (page, name) => page.screenshot({ path: join(tmpdir(), `judo-aim-${name}.png`) });
+const shot = (page, name) => page.screenshot({ path: join(tmpdir(), `judo-ground-${name}.png`) });
 const types = {
     '.html': 'text/html',
     '.js': 'text/javascript',
@@ -33,83 +33,76 @@ page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
 page.on('console', (m) => {
     if (m.type() === 'error') console.log('CONSOLE', m.text());
 });
-await page.goto(`http://localhost:${port}/judo.html`);
-await page.waitForFunction(() => globalThis.__judo, null, { timeout: 20000 });
-await page.waitForTimeout(600);
-await shot(page, '1-start');
-// Walk toward opponent (D = +x) until grip, then turn while aiming.
+// Use fixed animation ticks so screenshots and the short kick peak are
+// sampled at the same point even on software WebGL.
+async function openMatch(view) {
+    await view.addInitScript(() => {
+        let clock = 0;
+        performance.now = () => clock;
+        window.requestAnimationFrame = (callback) => (window.frameStep = () => callback((clock += 1000 / 30)));
+    });
+    await view.goto(`http://localhost:${port}/judo.html`);
+    await view.waitForFunction(() => globalThis.__judo, null, { polling: 50, timeout: 20000 });
+}
+function sample(view, frames, side = 'right') {
+    return view.evaluate(
+        ([frames, side]) => {
+            for (let n = 0; n < frames; n++) window.frameStep();
+            const { match, command } = globalThis.__judo;
+            const { aim, turn, move, kick } = command();
+            return { aim: aim[side], turn, move, kick, foot: match.player.footPosition(side), grip: match.gripped };
+        },
+        [frames, side],
+    );
+}
+await openMatch(page);
 await page.keyboard.down('KeyD');
-await page.waitForFunction(() => globalThis.__judo.match.gripped, null, { timeout: 8000 });
+await sample(page, 14);
 await page.keyboard.up('KeyD');
-await page.waitForTimeout(400);
-await shot(page, '2-grip');
-await page.mouse.move(640, 420);
+assert.ok((await sample(page, 16)).grip);
+await page.mouse.move(635, 520);
 await page.mouse.down({ button: 'right' });
 await page.keyboard.down('Space');
 await page.keyboard.down('KeyA');
-await page.waitForTimeout(450);
-const turning = await page.evaluate(() => globalThis.__judo.command());
-assert.ok(turning.turn && turning.aim.right && turning.move.x < 0);
+const turning = await sample(page, 15);
+assert.ok(turning.turn && turning.aim && turning.move.x < 0);
 await shot(page, 'turn');
 await page.keyboard.up('Space');
 await page.keyboard.up('KeyA');
-assert.equal(await page.evaluate(() => globalThis.__judo.command().turn), false);
-await shot(page, '3-lift');
-for (let i = 0; i < 6; i++) {
-    await page.mouse.move(640 + (i % 2 ? -260 : 260), 520, { steps: 4 });
-    await page.waitForTimeout(120);
-}
-await shot(page, '4-swing');
 await page.mouse.up({ button: 'right' });
-await page.waitForTimeout(900);
-await shot(page, '5-after');
-const state = await page.evaluate(() => {
-    const m = globalThis.__judo.match;
-    return {
-        gripped: m.gripped,
-        pHip: m.player.hipHeight(),
-        oHip: m.opponent.hipHeight(),
-        pFalls: m.player.falls,
-        oFalls: m.opponent.falls,
-        dist: m.player.root.distanceTo(m.opponent.root),
-    };
-});
-console.log(JSON.stringify(state));
-// Use physics time so slower WebGL renderers also get a full lift and release.
-async function sample(side, seconds) {
-    const until = (await page.evaluate(() => globalThis.__judo.match.time)) + seconds;
-    await page.waitForFunction((t) => globalThis.__judo.match.time >= t, until);
-    return page.evaluate((side) => {
-        const { match, command } = globalThis.__judo;
-        const { aim, lift } = command();
-        return { aim: aim[side], lift, height: match.player.footPosition(side).y };
-    }, side);
-}
-
+assert.equal((await sample(page, 1)).turn, false);
 for (const button of ['left', 'right']) {
     await page.keyboard.press('KeyR');
+    await sample(page, 18);
     await page.mouse.move(545, 532);
     await page.mouse.down({ button });
-    const low = await sample(button, 0.3);
-    assert.deepEqual(low.lift, { left: button === 'left', right: button === 'right' });
-    await page.mouse.move(565, 375, { steps: 5 });
-    const high = await sample(button, 0.3);
-    const held = await sample(button, 0.2);
-    console.log(button, { low, high, held });
-    assert.ok(high.aim.y > low.aim.y + 0.3, 'drag upward should raise the target');
-    assert.ok(high.height > low.height + 0.15, 'the physical foot should follow the cursor');
-    assert.ok(held.height > low.height + 0.15, 'stopping the cursor should keep the foot raised');
-    await shot(page, `hold-${button}`);
+    const near = await sample(page, 9, button);
+    await page.mouse.move(565, 375, { steps: 4 });
+    const far = await sample(page, 10, button);
+    await shot(page, 'place-' + button);
+    const held = await sample(page, 5, button);
+    assert.deepEqual(held.aim, far.aim, 'camera movement must not change the mat point');
+    assert.equal(far.aim.y, 0);
+    assert.ok(far.aim.z < near.aim.z - 0.1, 'dragging up moves across the mat');
+    assert.ok(held.foot.y < 0.27, 'placement stays low');
     await page.mouse.up({ button });
-    const planted = await sample(button, 0.4);
-    assert.equal(planted.aim, null);
-    assert.equal(planted.lift[button], false);
-    assert.ok(planted.height < held.height - 0.1, 'release should lower the foot');
+    assert.equal((await sample(page, 0, button)).kick, button);
+    const high = await sample(page, 7, button);
+    await shot(page, 'kick-' + button);
+    const down = await sample(page, 17, button);
+    console.log(button, 'placement, peak, landing', held.foot.y, high.foot.y, down.foot.y);
+    assert.ok(Math.abs(held.foot.z - held.aim.z) < 0.18, 'the foot must travel across the mat');
+    assert.equal(high.aim, null);
+    assert.equal(high.kick, null);
+    assert.ok(high.foot.y > held.foot.y + 0.3);
+    assert.ok(down.foot.y < high.foot.y - 0.25);
 }
-
 await page.keyboard.down('Space');
+await page.mouse.down();
 await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-assert.equal(await page.evaluate(() => globalThis.__judo.command().turn), false);
+await page.mouse.up();
+const blurred = await sample(page, 0, 'left');
+assert.ok(!blurred.turn && !blurred.aim && !blurred.kick);
 await page.keyboard.up('Space');
 
 // Mobile viewport + touch buttons.
@@ -118,9 +111,8 @@ const mobile = await browser.newPage({
     hasTouch: true,
     isMobile: true,
 });
-await mobile.goto(`http://localhost:${port}/judo.html`);
-await mobile.waitForFunction(() => globalThis.__judo, null, { timeout: 20000 });
-await mobile.waitForTimeout(800);
+await openMatch(mobile);
+await sample(mobile, 18);
 await shot(mobile, '6-mobile');
 const touch = await mobile.context().newCDPSession(mobile);
 const box = await mobile.locator('#foot-right').boundingBox();
@@ -130,11 +122,17 @@ await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: 
 const start = await mobile.evaluate(() => globalThis.__judo.command().aim.right);
 await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 100 }] });
 const dragged = await mobile.evaluate(() => globalThis.__judo.command());
-assert.ok(dragged.lift.right && !dragged.lift.left);
-assert.ok(dragged.aim.right.y > start.y + 0.15, 'dragging outside the button should raise the target');
+assert.ok(dragged.aim.right && !dragged.aim.left);
+assert.ok(dragged.aim.right.z < start.z - 0.1);
+assert.equal(dragged.aim.right.y, 0);
+const low = await sample(mobile, 9);
 await shot(mobile, 'mobile-drag');
 await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-assert.equal(await mobile.evaluate(() => globalThis.__judo.command().aim.right), null);
+const lifted = await sample(mobile, 7);
+assert.equal(lifted.aim, null);
+assert.ok(lifted.foot.y > low.foot.y + 0.3);
+await shot(mobile, 'release');
+await sample(mobile, 17);
 // Two thumbs can turn, move and aim together. Cancelling must not leave
 // the player turning, walking or balancing on one leg.
 const pad = await mobile.locator('#turn').boundingBox();
@@ -149,10 +147,11 @@ await sendTouch('touchStart', turn, foot);
 await sendTouch('touchMove', { ...turn, x: turn.x + 50 }, { ...foot, y: y - 100 });
 const combined = await mobile.evaluate(() => globalThis.__judo.command());
 assert.ok(combined.turn && combined.move.x > 0 && combined.aim.right);
+await sample(mobile, 10);
 await shot(mobile, 'turn-drag');
 await sendTouch('touchCancel');
 const cancelled = await mobile.evaluate(() => globalThis.__judo.command());
-assert.ok(!cancelled.turn && !cancelled.aim.right && cancelled.move.x === 0);
+assert.ok(!cancelled.kick && !cancelled.turn && !cancelled.aim.right && cancelled.move.x === 0);
 await browser.close();
 server.close();
 console.log('done');

@@ -27,6 +27,9 @@ export const TUNING = Object.freeze({
     walkSpeed: 1.85,
     gripSpeed: 1.85,
     liftRate: 5.2, // foot lift ease per second
+    stepReach: 0.48, // horizontal reach from the pelvis on the mat
+    kickRise: 0.23,
+    kickDuration: 0.55,
     gripRange: 1.08,
     gripBreak: 1.45,
     gripStiffness: 1900,
@@ -78,6 +81,8 @@ export class JudoAthlete {
     #feedbackTicks = 0;
     #mass;
     #lift = { left: 0, right: 0 };
+    #control = { left: 0, right: 0 };
+    #kick = null;
     #aim = { left: null, right: null };
     #downTime = 0;
     #wasDown = false;
@@ -192,6 +197,49 @@ export class JudoAthlete {
         return REACTION([x, y, d, 0]);
     }
 
+    // The mat only specifies X/Z. Capture the real foot at takeoff so a
+    // missed step cannot turn into a distant strike or steer in midair.
+    groundCommand({ move, turn, aim, kick }) {
+        const targets = {};
+        const lift = { left: false, right: false };
+        if (this.recovering || this.down) {
+            this.#kick = null;
+            return { move, turn, lift, aim: targets };
+        }
+        for (const side of ['left', 'right']) {
+            const point = aim?.[side];
+            if (!point) continue;
+            targets[side] = point
+                .clone()
+                .sub(this.#root)
+                .setY(0)
+                .clampLength(0, TUNING.stepReach)
+                .add(this.#root)
+                .setY(0.065);
+        }
+        if (!this.#kick && (kick === 'left' || kick === 'right')) {
+            const foot = this.#bodies[LEG[kick] + 2];
+            const origin = new Vector3().copy(foot.translation());
+            this.#kick = { side: kick, origin, elapsed: 0 };
+            // The supporting hip takes the opposite impulse.
+            foot.applyImpulse(new Vector3(0, 5, 0), true);
+            this.#bodies[0].applyImpulse(new Vector3(0, -5, 0), true);
+        }
+        if (this.#kick) {
+            const { side, origin, elapsed } = this.#kick;
+            const phase =
+                elapsed < TUNING.kickRise
+                    ? elapsed / TUNING.kickRise
+                    : (TUNING.kickDuration - elapsed) / (TUNING.kickDuration - TUNING.kickRise);
+            const height = Math.sin((phase * Math.PI) / 2);
+            targets[side] = origin.clone().setY(0.065 + height * 0.98);
+            lift[side] = true;
+            this.#kick.elapsed += DT;
+            if (this.#kick.elapsed >= TUNING.kickDuration) this.#kick = null;
+        }
+        return { move, turn, lift, aim: targets };
+    }
+
     // Movement and foot targets are world-space for both athletes.
     prepare(command) {
         this.#clock += DT;
@@ -203,6 +251,7 @@ export class JudoAthlete {
         const assist = this.#recovery.update();
         if (this.#recovery.passive()) {
             this.#recovery.coast();
+            this.#control.left = this.#control.right = 0;
             this.#lift.left = Math.max(0, this.#lift.left - DT * 3);
             this.#lift.right = Math.max(0, this.#lift.right - DT * 3);
             return { passive: true };
@@ -218,19 +267,20 @@ export class JudoAthlete {
         const turning = command.turn && this.gripped && !this.#recovery.mode;
         if (turning && !this.#turn) {
             const cross = toFoe.z * command.move.x - toFoe.x * command.move.z;
-            this.#turnSide = Math.abs(cross) > 0.1 ? Math.sign(cross) : command.lift.left ? -1 : 1;
+            this.#turnSide = Math.abs(cross) > 0.1 ? Math.sign(cross) : command.aim.left ? -1 : 1;
         }
         this.#turn += clamp((turning ? 1 : 0) - this.#turn, -DT * 2.5, DT * 2.5);
         const turn = this.#turn ** 2 * (3 - 2 * this.#turn);
         const heading = this.#yaw + this.#turnSide * turn * Math.PI;
 
-        // Foot lift ownership: while a foot is lifted the stride network no
-        // longer owns its ankle target; the mockup layer does. Releasing
-        // hands it back and the plant network re-plants it.
+        // Placing the foot takes over the stride without triggering the
+        // raised-leg pose, attack motors or the opponent’s evasive response.
         for (const side of ['left', 'right']) {
             const target = command.lift[side] && !this.#recovery.mode ? 1 : 0;
             const rate = TUNING.liftRate * DT;
             this.#lift[side] += clamp(target - this.#lift[side], -rate, rate);
+            const controlled = command.aim[side] && !this.#recovery.mode ? 1 : 0;
+            this.#control[side] += clamp(controlled - this.#control[side], -rate, rate);
         }
         const lifted = Math.max(this.#lift.left, this.#lift.right);
         const support = this.#support();
@@ -329,8 +379,8 @@ export class JudoAthlete {
             stance.y += this.#recovery.mode === 'rise' ? this.#recovery.lowering : 0;
             stance.x += this.#recovery.footOffset;
             ankle.copy(stance);
-            const lift = this.#lift[side];
-            if (lift > 0) {
+            const blend = this.#control[side];
+            if (blend > 0) {
                 const target = command.aim?.[side];
                 if (target) {
                     // Aim the foot center in rig space. Two-bone IK limits reach.
@@ -342,7 +392,7 @@ export class JudoAthlete {
                 }
                 const hook = this.#aim[side] ?? stance;
                 hook.y = Math.max(0.05, hook.y);
-                ankle.lerp(hook, lift * lift * (3 - 2 * lift));
+                ankle.lerp(hook, blend * blend * (3 - 2 * blend));
             }
         });
 
@@ -679,7 +729,7 @@ export class JudoMatch {
         this.#gripCooldown = 0.8;
     }
 
-    // playerCommand: { move, lift, aim, turn }
+    // playerCommand: { move, aim, turn, kick }
     step(playerCommand) {
         this.#time += DT;
         this.#gripCooldown = Math.max(0, this.#gripCooldown - DT);
@@ -719,16 +769,17 @@ export class JudoMatch {
             if (this.#stretchTime > 0.2) this.#releaseGrip('stretch');
         }
 
+        const controls = this.#player.groundCommand(playerCommand);
         const aiCommand =
             this.#opponentMode === 'ai'
-                ? this.#ai.command(this.#opponent, this.#player, this.gripped, playerCommand)
+                ? this.#ai.command(this.#opponent, this.#player, this.gripped, controls)
                 : {
                       move: new Vector3(),
                       lift: { left: false, right: false },
                       aim: {},
                   };
         const a = this.#player.prepare({
-            ...playerCommand,
+            ...controls,
             face: this.#opponent.root,
         });
         const b = this.#opponent.prepare({
