@@ -15,6 +15,12 @@ const browser = await chromium.launch({
 // subsequent animation callback. Do not substitute a local pointer highlight.
 function observe() {
     window.results = [];
+    window.route = [];
+    const create = RTCPeerConnection.prototype.createDataChannel;
+    RTCPeerConnection.prototype.createDataChannel = function (...args) {
+        window.route.push(args[0]);
+        return create.apply(this, args);
+    };
     window.damage = [];
     const Base = Worker;
     window.Worker = class extends Base {
@@ -26,7 +32,13 @@ function observe() {
                 window.pending = { start: performance.now() };
                 window.results.push(window.pending);
             }
-            return super.postMessage(data, ...args);
+            if (data.channel || data.command?.channel) window.route.push('transfer');
+            try {
+                return super.postMessage(data, ...args);
+            } catch (e) {
+                window.route.push(e.message);
+                throw e;
+            }
         }
         constructor(...args) {
             super(...args);
@@ -95,6 +107,7 @@ async function match(game, rtt) {
                 role: document.body.dataset.seat || document.body.dataset.mode,
                 net: window.net,
                 rows: window.results,
+                route: window.route,
             }));
             const stats = (key) => {
                 const v = result.rows
@@ -112,11 +125,12 @@ async function match(game, rtt) {
                     prediction: stats('ms'),
                     raf: stats('raf'),
                     sent: result.rows.length,
+                    route: result.route,
                     net: result.net,
                 }),
             );
             assert.ok(stats('ms')[0] > 0);
-            assert.equal(result.net.direct, true, 'worker channel must be active in Chromium');
+            routes.push(result.net.direct);
         }
         if (!sword) {
             const attacker = pages[rtt === 50 || rtt === 200 ? 1 : 0];
@@ -156,8 +170,10 @@ async function match(game, rtt) {
         await both((p) => p.context().close());
     }
 }
+const routes = [];
 try {
     for (const game of ['sword', 'tkd']) for (const rtt of [0, 50, 100, 200]) await match(game, rtt);
+    assert.ok(routes.every(Boolean), 'Worker channel must be active in Chromium');
 } finally {
     await browser.close();
 }
