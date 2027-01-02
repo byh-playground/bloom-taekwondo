@@ -50,6 +50,7 @@ export class Arena {
         });
         id('match-start').onclick = () => this.start('ai');
         id('practice').onclick = () => this.start('practice');
+        id('fruit').onclick = () => this.start('fruit');
         id('menu').onclick = () => this.menu();
         id('online').onclick = () =>
             this.panel.show('온라인 1대1', [
@@ -72,6 +73,7 @@ export class Arena {
             if (data.ready) {
                 id('match-start').disabled = false;
                 id('guide-open').disabled = false;
+                id('fruit').disabled = false;
                 id('version').textContent = 'v' + GAME_VERSION;
                 if (!this.epoch) this.start('demo');
                 if (location.hash.startsWith('#invite='))
@@ -94,7 +96,7 @@ export class Arena {
             }
             this.bindInjuries(local);
             this.render(local);
-            if (!local.net && this.mode !== 'demo') this.replay.record(local);
+            if (!local.net && this.mode !== 'demo' && !local.fruit) this.replay.record(local);
             if (!local.ended) return;
 
             if (this.mode === 'demo') return this.restartDemo();
@@ -234,6 +236,18 @@ export class Arena {
             id('watching').hidden = false;
             this.replay.play(performance.now());
         };
+        if (this.latest.fruit) {
+            const { cuts, total } = this.latest.fruit;
+            this.panel.show(
+                '절단전 종료',
+                [
+                    ['다시 도전', again],
+                    ['처음으로', () => this.home()],
+                ],
+                '과일 ' + cuts + ' / ' + total + '개 절단',
+            );
+            return;
+        }
         this.panel.show(
             this.mode === 'practice' ? '연습 완료' : this.latest.cut.victim ? '승리' : '패배',
             [

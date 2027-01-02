@@ -7,6 +7,7 @@ import { changeVolume, impactSound, swing } from './audio/steel.js';
 import { PracticeHall } from './view/hall.js';
 import { Stroke } from './simulation/stroke.js';
 import { CutView } from './view/cut-view.js';
+import { FruitView } from './view/fruit-view.js';
 import * as T from 'three';
 import { fighter as athleteView } from './view/fighter.js';
 /* global WORKER_CODE */
@@ -41,6 +42,8 @@ function box(w, h, d, color, x, y, z, parent = scene, flat = false) {
 scene.add(new PracticeHall());
 const roots = [new T.Group(), new T.Group()];
 scene.add(...roots);
+const fruitViews = [new FruitView(), new FruitView()];
+scene.add(...fruitViews);
 const faces = roots.map((_, i) => new SwordFace(scene, i));
 const players = [athleteView(roots[0], 0xfff8eb, 0x086661), athleteView(roots[1], 0x24304b, 0xd66943)];
 const fragments = roots.map(() => new CutView(scene, roots));
@@ -243,6 +246,7 @@ function present(data) {
     if (data.tick < (state?.tick || 0)) {
         lastId = flash = 0;
         steel.reset();
+        fruitViews.forEach((view) => view.clearFruit());
     }
     if (data.phase === 'swing' && state?.phase !== 'swing') swing(data.kind === 'heavy');
 
@@ -290,7 +294,7 @@ function frame() {
     const { players: poses, hand, tip, target: p, result, ratio } = state;
     players.forEach((v, i) => v.update(poses[i]));
     state.injuries.forEach((injury, i) => {
-        roots[i].visible = !injury;
+        roots[i].visible = !injury && !(i === 1 && state.fruit);
         fragments[i].update(injury);
     });
     const a = new V().copy(poses[0][0][0]),
@@ -327,7 +331,11 @@ function frame() {
     camera.lookAt(mid.x, 1.16, mid.z);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    faces.forEach((face) => face.paint(camera, state));
+    faces.forEach((face, i) => {
+        face.paint(camera, state);
+        if (i === 1 && state.fruit) face.head.visible = false;
+    });
+    fruitViews.forEach((view, i) => view.update(state.fruit?.targets[i]));
     if (arena.playing && pointer && !state.cut) hover(pointer);
     sword.position.copy(hand);
     sword.quaternion.setFromUnitVectors(new V(1, 0, 0), new V().subVectors(tip, hand).normalize());
@@ -355,13 +363,19 @@ function frame() {
         if (warning) mark.children[0].rotation.z = state.warningAngle - (Math.PI - (i * Math.PI) / 2);
         mark.children[0].material.opacity = 0.75 + 0.25 * Math.sin(now * 0.021);
     });
-    score.hidden = !rival;
+    score.hidden = !rival && !state.fruit;
     const values = [
         (state.wounds[0] ? (state.side === 'left' ? '왼손' : '오른손') : '나') + '　' + state.score[0],
         state.score[1] +
             '　' +
             (state.wounds[1] && rival ? (rival.side === 'left' ? '상대 왼손' : '상대 오른손') : '상대'),
     ];
+    if (state.fruit) {
+        values[0] = '절단 ' + state.fruit.cuts + ' / ' + state.fruit.total;
+        values[1] = state.fruit.target
+            ? state.fruit.target.name + ' · ' + Math.ceil(state.fruit.target.remaining / 1000) + '초'
+            : '종료';
+    }
     values.forEach((value, i) => {
         if (score.children[i].textContent !== value) score.children[i].textContent = value;
     });

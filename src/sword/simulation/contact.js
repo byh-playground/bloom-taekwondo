@@ -38,14 +38,14 @@ export class EdgeSweep {
         this.length = length;
         this.hz = hz;
     }
-    sample(blade, active, injury = null) {
+    sample(blade, active, injury = null, bodies = blade.foe.bodies) {
         const dir = blade.direction(),
             hand = new V().copy(blade.body.translation());
         const start = hand.clone().addScaledVector(dir, this.guard),
             end = hand.addScaledVector(dir, this.length);
         const attack = blade.attack;
         const flatNormal = attack.center.clone().cross(attack.axis).normalize();
-        for (const [part, body] of blade.foe.bodies.entries()) {
+        for (const [part, body] of bodies.entries()) {
             const collider = body.collider(0);
             if (!body.isEnabled() || !collider.isEnabled()) continue;
             const center = new V().copy(collider.translation()),
