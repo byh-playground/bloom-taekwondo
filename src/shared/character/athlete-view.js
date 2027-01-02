@@ -55,12 +55,15 @@ export function athleteView(scene, giColor, beltColor, simpleEyes = true) {
     belt.castShadow = true;
     groups[0].add(belt);
     return {
-        update(parts) {
+        groups,
+        belt,
+        skin: SKIN,
+        update(parts, fitCuffs = false) {
             for (let i = 0; i < 15; i++) {
                 groups[i].position.copy(parts[i][0]);
                 groups[i].quaternion.copy(parts[i][1]);
             }
-            gi.geometry.pose(groups);
+            gi.geometry.pose(groups, fitCuffs);
         },
     };
 }
