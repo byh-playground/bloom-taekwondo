@@ -46,6 +46,7 @@ async function exercise(invite, rtt) {
                             this.addEventListener('message', ({ data }) => {
                                 if (!data.local || document.body.dataset.screen !== 'play') return;
                                 window.frameState = data.local;
+                                if (data.confirmed?.length) window.stable = data.confirmed.at(-1);
                                 for (const f of data.confirmed ?? []) {
                                     if (!f.result || f.result.seat !== undefined || f.result.id === window.lastEvent)
                                         continue;
@@ -112,7 +113,7 @@ async function exercise(invite, rtt) {
         assert.deepEqual(await b.evaluate(() => window.actions), ['light', 'heavy']);
         await b.waitForFunction(() => window.swung === 'heavy' && !window.frameState.phase);
         console.log('Touch tap and hold both completed');
-        await a.mouse.move(570, 166);
+        await a.mouse.move(560, 166);
         await a.evaluate(() => {
             window.advancing = true;
         });
@@ -120,14 +121,21 @@ async function exercise(invite, rtt) {
         await a.waitForFunction(() => !window.advancing);
         await a.keyboard.up('w');
         await b.waitForTimeout(600);
-        await b.touchscreen.tap(251, 174);
-        await b.waitForFunction(() => !window.frameState.outside);
-        await b.waitForTimeout(500);
+        // The attack comes from the upper right. Cover its mirror on the
+        // guest's guard arc and wait until both peers have confirmed the pose.
+        const guard = { x: 231, y: 154 };
+        await b.touchscreen.tap(guard.x, guard.y);
+        await b.waitForFunction(() => window.stable && !window.stable.outside && window.stable.pose.x < -0.45);
+        const settled = await b.evaluate(() => window.stable.tick + 30);
+        await all((p) => p.waitForFunction((t) => window.stable?.tick >= t, settled));
+        const poses = await all((p) => p.evaluate(() => window.stable.pose));
+        console.log('Confirmed attack and guard', poses);
+        assert.ok(poses[0].x > 0 && poses[1].x < 0 && poses[0].y > 0 && poses[1].y > 0);
         await a.mouse.click(560, 166, { button: 'right' });
         await a.waitForTimeout(1400);
         await all((p) => p.waitForFunction(() => window.events.some((e) => /막기|방어|쳐내기/.test(e[1]))));
         assert.deepEqual(await b.evaluate(() => window.actions), ['light', 'heavy']);
-        await touch('touchStart', 251, 174);
+        await touch('touchStart', guard.x, guard.y);
         await touch('touchMove', 490, 102);
         await touch('touchEnd');
         await b.waitForFunction(() => window.frameState.outside);
