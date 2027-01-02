@@ -89,9 +89,9 @@ export class SwordAdapter {
     boundary = 0;
     rows = new Map();
     end = null;
-    constructor(index) {
+    constructor(index, ring = false) {
         this.index = index;
-        this.game = new SwordLab({ dual: true });
+        this.game = new SwordLab({ dual: true, ring });
         this.record();
     }
     record() {
@@ -138,7 +138,7 @@ export class SwordAdapter {
             for (let n = 0; n < HZ / tickRate; n++) {
                 if (!g.pause) this.physics = null;
                 g.step(this.seats[0].move, this.seats[1].move);
-                if (g.cut?.finished) {
+                if (g.ended) {
                     this.end = tick + 1;
                     break;
                 }
@@ -163,14 +163,14 @@ export class SwordAdapter {
 }
 export class SwordSession {
     controls = new SwordInput();
-    constructor({ seat, id, transport, clock, onEvent }) {
-        this.adapter = new SwordAdapter(seat === 'a' ? 0 : 1);
+    constructor({ seat, id, transport, clock, onEvent, ring = false }) {
+        this.adapter = new SwordAdapter(seat === 'a' ? 0 : 1, ring);
         this.session = createSession({
             players: ['a', 'b'],
             localPlayerId: seat,
             authorityPlayerId: 'a',
             sessionId: id,
-            simulationVersion: 'sword-rapier-v1',
+            simulationVersion: ring ? 'sword-ring-rapier-v1' : 'sword-rapier-v1',
             recordReplay: false,
             inputSize: SwordInput.size,
             seed: 1,

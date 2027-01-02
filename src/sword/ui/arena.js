@@ -52,12 +52,27 @@ export class Arena {
         id('practice').onclick = () => this.start('practice');
         id('fruit').onclick = () => this.start('fruit');
         id('menu').onclick = () => this.menu();
-        id('online').onclick = () =>
+        id('ring-start').onclick = () => {
+            this.duel.selectMode('sword-ring');
+            this.panel.show(
+                '목검 장외전',
+                [
+                    ['AI 대결', () => this.start('ring')],
+                    ['온라인 매칭', () => this.duel.search()],
+                    ['친구 초대', () => this.duel.friend(false)],
+                    ['취소', () => this.home()],
+                ],
+                '목검으로 상대를 밀어내고 발판 밖으로 떨어뜨리세요.',
+            );
+        };
+        id('online').onclick = () => {
+            this.duel.selectMode('sword');
             this.panel.show('온라인 1대1', [
                 ['공개 매칭', () => this.duel.search()],
                 ['친구 초대', () => this.duel.friend(false)],
                 ['취소', () => this.home()],
             ]);
+        };
         id('guide-open').onclick = () => this.guide(() => this.panel.close(), true);
         id('lesson-close').onclick = () => this.endLesson();
         id('angle').onclick = () => this.replay.next();
@@ -76,11 +91,13 @@ export class Arena {
                 id('fruit').disabled = false;
                 id('version').textContent = 'v' + GAME_VERSION;
                 if (!this.epoch) this.start('demo');
-                if (location.hash.startsWith('#invite='))
+                if (location.hash.startsWith('#invite=')) {
+                    this.duel.selectMode(this.duel.inviteMode(location.href));
                     this.panel.show('친구 대전', [
                         ['입장', () => this.duel.friend(true)],
                         ['취소', () => this.home()],
                     ]);
+                }
                 return;
             }
             if (data.epoch !== this.epoch) return;
@@ -118,7 +135,7 @@ export class Arena {
         this.worker.postMessage({ type, value, seat, epoch: this.epoch });
     }
     input(type, value) {
-        if (!this.playing || !this.latest || this.latest.cut) return;
+        if (!this.playing || !this.latest || this.latest.cut || this.latest.ring?.loss) return;
         if (this.lessonStep === 1 && type === 'blade' && value.kind === 'hover')
             this.lessonAim = !Stroke.outside(value.point);
         this.post(type, value);
@@ -249,13 +266,23 @@ export class Arena {
             return;
         }
         this.panel.show(
-            this.mode === 'practice' ? '연습 완료' : this.latest.cut.victim ? '승리' : '패배',
+            this.mode === 'practice'
+                ? '연습 완료'
+                : this.latest.ring
+                  ? this.latest.ring.loss === 'both'
+                      ? '무승부'
+                      : this.latest.ring.loss === 'opponent'
+                        ? '승리'
+                        : '패배'
+                  : this.latest.cut.victim
+                    ? '승리'
+                    : '패배',
             [
                 [this.mode === 'practice' ? '다시 연습' : '재대결', again],
                 ['결정타 다시 보기', replay],
                 ['처음으로', () => this.home()],
             ],
-            this.latest.result.label + '　·　적중 ' + this.latest.score.join(' 대 '),
+            (this.latest.ring ? '장외' : this.latest.result.label) + '　·　적중 ' + this.latest.score.join(' 대 '),
         );
     }
     review(now) {

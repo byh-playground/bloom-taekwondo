@@ -117,6 +117,9 @@ export class FruitLab extends SwordLab {
     fruits = [];
     wait = 0;
     finished = false;
+    get ended() {
+        return this.finished;
+    }
     constructor() {
         super({ sparring: false });
         // The inherited practice rig supplies the existing aim reference.

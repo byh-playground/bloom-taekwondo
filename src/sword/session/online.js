@@ -2,7 +2,7 @@ import { bindSimulationPacketTransport } from '../../../sdk/simulation-host.js';
 import { roundTransport } from '../../shared/round-transport.js';
 import { connectOneToOneMatch, InviteSession, createInviteLink, readInviteLink } from '../../../sdk/transport.js';
 /* global GAME_VERSION */
-const queue = { gameCode: 'taekwondo', mode: 'sword', version: GAME_VERSION };
+const queue = { gameCode: 'taekwondo', version: GAME_VERSION };
 const endpoint = 'wss://bloom-matchmaking.byh-playground.workers.dev/matchmaking';
 const encode = new TextEncoder(),
     decode = new TextDecoder();
@@ -10,8 +10,14 @@ export class Duel {
     round = 0;
     constructor(view) {
         this.view = view;
+        this.selectMode('sword');
+    }
+    selectMode(mode) {
+        this.close();
+        this.queue = { ...queue, mode };
+        const view = this.view;
         this.invite = new InviteSession({
-            ...queue,
+            ...this.queue,
             onReady: ({ room }) => {
                 this.invite.complete();
                 this.attach(room);
@@ -26,7 +32,7 @@ export class Duel {
         clearInterval(this.timer);
         this.link?.close();
         this.link = null;
-        this.invite.cancel();
+        this.invite?.cancel();
         const room = this.room;
         this.room = null;
         this.request?.abort();
@@ -44,7 +50,7 @@ export class Duel {
         const request = (this.request = new AbortController());
         this.view.wait('상대를 찾고 있어요');
         try {
-            const { room } = await connectOneToOneMatch({ ...queue, url: endpoint, signal: request.signal });
+            const { room } = await connectOneToOneMatch({ ...this.queue, url: endpoint, signal: request.signal });
             if (this.request !== request) return room.close();
             this.view.wait('상대와 연결 중');
             await room.opened;
@@ -54,6 +60,14 @@ export class Duel {
             if (this.request === request) this.fail();
         }
     }
+    inviteMode(url) {
+        try {
+            const link = readInviteLink({ ...queue, url });
+            return link?.mode === 'sword-ring' ? 'sword-ring' : 'sword';
+        } catch {
+            return 'sword';
+        }
+    }
     friend(join) {
         this.close();
         try {
@@ -61,8 +75,8 @@ export class Duel {
                 location.protocol === 'file:'
                     ? 'https://byh-playground.github.io/bloom-taekwondo/sword/'
                     : location.href;
-            const invite = (join ? readInviteLink : createInviteLink)({ ...queue, url });
-            if (!invite || invite.mode !== queue.mode || invite.playerCount !== 2) throw Error('invite');
+            const invite = (join ? readInviteLink : createInviteLink)({ ...this.queue, url });
+            if (!invite || invite.mode !== this.queue.mode || invite.playerCount !== 2) throw Error('invite');
             this.view.wait(join ? '친구와 연결 중' : '친구에게 초대 링크를 보내세요', join ? '' : invite.url);
             this.invite.begin(invite);
         } catch {
@@ -106,7 +120,7 @@ export class Duel {
         this.round = round;
         this.mine = this.theirs = this.finished = false;
         this.link?.close();
-        const id = 'sword:' + round;
+        const id = this.queue.mode + ':' + round;
         this.view.start(this.guest ? 'guest' : 'host', id, this.room.peerConnection, round);
         this.link = bindSimulationPacketTransport({
             id,
