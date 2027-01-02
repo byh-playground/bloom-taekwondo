@@ -17,7 +17,10 @@ try {
             constructor(...args) {
                 super(...args);
                 this.addEventListener('message', ({ data }) => {
-                    if (data.local?.ring) window.pose = data.local;
+                    if (data.local?.ring) {
+                        window.pose = data.local;
+                        if (['draw', 'swing'].includes(data.local.phase)) window.strikeSeen = true;
+                    }
                 });
             }
         };
@@ -26,10 +29,11 @@ try {
     await p.waitForSelector('#match-start:enabled');
     await p.locator('#ring-start').click();
     await p.getByRole('button', { name: 'AI 대결' }).click();
-    await p.waitForFunction(() => window.pose?.ring?.radius === 2.05);
+    await p.waitForFunction(() => window.pose?.ring?.radius === 2.05 && window.pose.tick > 0);
+    await p.evaluate(() => (window.strikeSeen = false));
     await p.mouse.move(820, 260);
     await p.mouse.click(820, 260, { button: 'right' });
-    await p.waitForFunction(() => window.pose?.phase === 'draw' || window.pose?.phase === 'swing');
+    await p.waitForFunction(() => window.strikeSeen);
     await p.keyboard.down('s');
     await p.waitForFunction(() => window.pose?.ring?.loss !== null, {}, { timeout: 15000 });
     await p.keyboard.up('s');
@@ -41,10 +45,30 @@ try {
     await p.waitForFunction(() => document.body.dataset.screen === 'replay');
     await p.locator('#finish').click();
     await p.locator('#panel[open]').waitFor();
+    // The rematch begins from the normal spawn. Let the rival earn a real
+    // knock-off, then witness both automatic shots and the natural result.
+    await p.evaluate(() => {
+        window.replayEvents = [];
+        const node = document.querySelector('#watching');
+        const save = () => {
+            if (document.body.dataset.screen === 'replay') window.replayEvents.push(node.dataset.cut || '0');
+        };
+        new MutationObserver(save).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
+        new MutationObserver(save).observe(node, { attributes: true, attributeFilter: ['data-cut'] });
+    });
     await p.locator('#content button').first().click();
     await p.waitForFunction(() => window.pose?.tick < 30 && !window.pose.ended);
+    await p.waitForFunction(() => window.pose?.ring.loss === 'player', {}, { timeout: 25000 });
+    assert.ok(await p.evaluate(() => window.pose.score[1] > 0 && window.pose.result?.transfer > 0));
+    await p.waitForFunction(
+        () => window.replayEvents.includes('0') && window.replayEvents.includes('1'),
+        {},
+        { timeout: 20000 },
+    );
+    await p.waitForFunction(() => document.body.dataset.screen === 'result', {}, { timeout: 20000 });
+    assert.equal(await p.locator('#heading').textContent(), '패배');
     assert.deepEqual(errors, []);
-    console.log('Desktop ring UI, right-click draw, actual falling loss, replay and rematch passed');
+    console.log('Desktop ring: manual walk-off replay, rematch, earned impact and automatic two-angle replay passed');
 } finally {
     await browser.close();
 }

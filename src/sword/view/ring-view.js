@@ -33,6 +33,8 @@ class RingMeshBuilder {
 
 export class SwordRingView {
     #view;
+    #scene;
+    #prepared = false;
     #focus = new T.Vector3();
     #offset = new T.Vector3();
     #projected = new T.Vector3();
@@ -44,7 +46,16 @@ export class SwordRingView {
         return this.#exitAt !== undefined && performance.now() - this.#exitAt >= 125;
     }
     constructor(scene, hall) {
+        this.#scene = scene;
         this.#view = new RingScene(scene, new RingMeshBuilder(), [hall]);
+    }
+    prepare(renderer, camera) {
+        if (this.#prepared) return;
+        this.#view.prepare(renderer);
+        this.#view.select(true);
+        renderer.compile(this.#scene, camera);
+        this.#view.select(false);
+        this.#prepared = true;
     }
     select(ring) {
         this.#view.select(ring);

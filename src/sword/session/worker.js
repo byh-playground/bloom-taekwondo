@@ -18,7 +18,9 @@ class Match {
             maxBacklogTicks: 6,
             pulse: (_, { due }) => this.advance(Math.max(1, due)),
         });
-        this.clock.start();
+        this.admitted = mode !== 'ring';
+        if (this.admitted) this.clock.start();
+        else this.publish();
     }
     close() {
         this.clock?.stop();
@@ -26,9 +28,12 @@ class Match {
     }
     receive(data) {
         if (data.epoch !== this.epoch) return;
-        if (data.type === 'paused') {
+        if (data.type === 'presented' && !this.admitted) {
+            this.admitted = true;
+            this.clock.start();
+        } else if (data.type === 'paused') {
             if (data.value) this.clock.stop();
-            else if (!this.ended && !this.clock.running) this.clock.start();
+            else if (this.admitted && !this.ended && !this.clock.running) this.clock.start();
         } else if (!this.ended && this.mode !== 'demo') this.seat.apply(this.world, data);
     }
     demonstrate() {
@@ -57,6 +62,10 @@ class Match {
                 this.clock.stop();
             }
         }
+        this.publish();
+    }
+    publish() {
+        const w = this.world;
         const local = w.snapshot();
         for (const [i, injury] of [...w.wounds, w.cut].entries()) {
             if (!injury || this.sent.has(injury)) continue;

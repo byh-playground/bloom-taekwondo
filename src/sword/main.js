@@ -140,7 +140,7 @@ function stop() {
     pointer = null;
     clearStick();
 }
-const arena = new Arena(worker, present, stop, changeVolume);
+const arena = new Arena(worker, present, stop, changeVolume, () => ringView.prepare(renderer, camera));
 window.onblur = stop;
 document.onvisibilitychange = () => {
     if (document.hidden) stop();
@@ -465,6 +465,9 @@ function frame() {
     if (status.dataset.tone !== tone) status.dataset.tone = tone;
     if (status.textContent !== label) status.textContent = label;
     renderer.render(scene, camera);
-    if (state.ring) arena.completeRing(ringView.finishedFall);
+    if (state.ring) {
+        arena.presentedRing(state);
+        arena.completeRing(ringView.finishedFall);
+    }
     requestAnimationFrame(frame);
 }

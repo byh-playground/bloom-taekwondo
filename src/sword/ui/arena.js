@@ -17,10 +17,11 @@ export class Arena {
     get playing() {
         return document.body.dataset.screen === 'play' && !this.panel.element.open && !this.paused;
     }
-    constructor(worker, render, stop, volume) {
+    constructor(worker, render, stop, volume, prepareRing) {
         this.worker = worker;
         this.render = render;
         this.stop = stop;
+        this.prepareRing = prepareRing;
         this.duel = new Duel({
             start: (...args) => this.start(...args),
             wait: (message, url) => {
@@ -54,6 +55,7 @@ export class Arena {
         id('menu').onclick = () => this.menu();
         id('ring-start').onclick = () => {
             this.duel.selectMode('sword-ring');
+            this.prepareRing();
             this.panel.show(
                 '목검 장외전',
                 [
@@ -92,7 +94,9 @@ export class Arena {
                 id('version').textContent = 'v' + GAME_VERSION;
                 if (!this.epoch) this.start('demo');
                 if (location.hash.startsWith('#invite=')) {
-                    this.duel.selectMode(this.duel.inviteMode(location.href));
+                    const mode = this.duel.inviteMode(location.href);
+                    if (mode === 'sword-ring') this.prepareRing();
+                    this.duel.selectMode(mode);
                     this.panel.show('친구 대전', [
                         ['입장', () => this.duel.friend(true)],
                         ['취소', () => this.home()],
@@ -144,6 +148,7 @@ export class Arena {
         this.post(type, value);
     }
     start(mode, roundId, connection, round) {
+        if (mode === 'ring' || roundId?.startsWith('sword-ring:')) this.prepareRing();
         this.endLesson();
         this.stop();
         this.epoch++;
@@ -151,6 +156,7 @@ export class Arena {
         this.mode = mode;
         this.paused = false;
         this.pendingRingResult = false;
+        this.ringPresented = false;
         this.replay = new Replay();
         this.panel.close();
         id('main-menu').hidden = mode !== 'demo';
@@ -237,6 +243,12 @@ export class Arena {
     resume() {
         this.panel.close();
         if (!this.online) this.post('paused', false);
+    }
+    presentedRing(frame) {
+        if (this.mode === 'ring' && !this.ringPresented && frame === this.latest) {
+            this.ringPresented = true;
+            this.post('presented');
+        }
     }
     completeRing(finishedFall) {
         if (!finishedFall) return;
