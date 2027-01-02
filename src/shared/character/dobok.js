@@ -115,7 +115,7 @@ export class DobokGeometry extends BufferGeometry {
             this.attributes.position.setXYZ(ring[i], p.x, p.y, p.z);
         }
     }
-    #shapeLimb(parts, { index, leg, side, rings }) {
+    #shapeLimb(parts, { index, leg, side, rings }, fitCuffs) {
         const base = parts[leg ? 0 : 1],
             upper = parts[index],
             lower = parts[index + 1];
@@ -136,6 +136,14 @@ export class DobokGeometry extends BufferGeometry {
             .applyQuaternion(lower.quaternion)
             .add(lower.position);
         b.lerp(this.#point, 0.5);
+        // Under grip tension the rendered wrist can separate from the lower
+        // arm. Finish the same continuous sleeve just inside the moving hand.
+        if (fitCuffs) {
+            const end = parts[index + 2];
+            c.set(0, leg ? -0.066 : -0.032, 0)
+                .applyQuaternion(end.quaternion)
+                .add(end.position);
+        }
         const u = this.#incoming.subVectors(b, a).normalize(),
             v = this.#outgoing.subVectors(c, b).normalize();
         this.#axis.set(0, leg ? -1 : 0, leg ? 0 : side).applyQuaternion(base.quaternion);
@@ -167,7 +175,7 @@ export class DobokGeometry extends BufferGeometry {
         this.#section(rings[8], p.lerpVectors(b, c, 0.77), v, leg ? 0.084 : 0.072);
         this.#section(rings[9], c, v, leg ? 0.066 : 0.057);
     }
-    pose(parts) {
+    pose(parts, fitCuffs = false) {
         for (const { ring, part, y, width, depth } of this.#rings) {
             for (let i = 0; i < 12; i++) {
                 if (ring[i] === null) continue;
@@ -177,7 +185,7 @@ export class DobokGeometry extends BufferGeometry {
         }
         for (let i = 0; i < 5; i++)
             this.#local(this.#seam[i], parts[0], (i - 2) * 0.041, -0.092 + 0.009 * (i - 2) ** 2, 0);
-        for (const limb of this.#limbs) this.#shapeLimb(parts, limb);
+        for (const limb of this.#limbs) this.#shapeLimb(parts, limb, fitCuffs);
         this.attributes.position.needsUpdate = true;
         this.computeVertexNormals();
     }
