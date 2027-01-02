@@ -2,6 +2,7 @@ const id = (name) => document.getElementById(name);
 export class Panel {
     element = id('panel');
     show(title, actions, text = '') {
+        this.element.classList.remove('guide-panel');
         const content = id('content');
         content.replaceChildren();
         id('heading').textContent = title;

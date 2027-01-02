@@ -2,6 +2,7 @@ import { WorkerPacketRoute } from '../../../sdk/simulation-host.js';
 import { Duel } from '../session/online.js';
 import { Panel } from './panel.js';
 import { Replay } from '../view/replay.js';
+import { Stroke } from '../simulation/stroke.js';
 /* global GAME_VERSION */
 const id = (name) => document.getElementById(name);
 export class Arena {
@@ -9,6 +10,7 @@ export class Arena {
     panel = new Panel();
     replay = new Replay();
     mode = 'demo';
+    lessonStep = 0;
     get online() {
         return this.mode === 'host' || this.mode === 'guest';
     }
@@ -55,7 +57,8 @@ export class Arena {
                 ['친구 초대', () => this.duel.friend(false)],
                 ['취소', () => this.home()],
             ]);
-        id('guide-open').onclick = () => this.guide(() => this.panel.close());
+        id('guide-open').onclick = () => this.guide(() => this.panel.close(), true);
+        id('lesson-close').onclick = () => this.endLesson();
         id('angle').onclick = () => this.replay.next();
         id('finish').onclick = () => this.result();
         id('volume').oninput = () => volume(+id('volume').value);
@@ -68,6 +71,7 @@ export class Arena {
         worker.onmessage = ({ data }) => {
             if (data.ready) {
                 id('match-start').disabled = false;
+                id('guide-open').disabled = false;
                 id('version').textContent = 'v' + GAME_VERSION;
                 if (!this.epoch) this.start('demo');
                 if (location.hash.startsWith('#invite='))
@@ -83,6 +87,7 @@ export class Arena {
             const local = data.local;
             if (!local) return;
             this.latest = local;
+            this.updateLesson(local);
             for (const frame of data.confirmed ?? []) {
                 this.bindInjuries(frame);
                 this.replay.record(frame);
@@ -112,9 +117,12 @@ export class Arena {
     }
     input(type, value) {
         if (!this.playing || !this.latest || this.latest.cut) return;
+        if (this.lessonStep === 1 && type === 'blade' && value.kind === 'hover')
+            this.lessonAim = !Stroke.outside(value.point);
         this.post(type, value);
     }
     start(mode, roundId, connection, round) {
+        this.endLesson();
         this.stop();
         this.epoch++;
         this.latest = this.previous = null;
@@ -133,8 +141,9 @@ export class Arena {
         id('tip').hidden = true;
         if (!this.taught && ['ai', 'practice'].includes(mode)) {
             this.taught = true;
-            if (matchMedia('(any-pointer: coarse)').matches)
-                id('tip').textContent = '안쪽은 막기 · 바깥은 탭해 베기, 꾹 눌러 강베기';
+            id('tip').textContent = matchMedia('(any-pointer: coarse)').matches
+                ? '안쪽은 막기 · 바깥은 탭해 베기, 꾹 눌러 강베기'
+                : '표시 안에서 막기 · 밖에서 베기';
             id('tip').hidden = false;
             this.hint = setTimeout(() => (id('tip').hidden = true), 2600);
         }
@@ -144,16 +153,45 @@ export class Arena {
         if (location.hash.startsWith('#invite=')) history.replaceState(null, '', location.pathname + location.search);
         this.start('demo');
     }
-    guide(back) {
-        const mobile = matchMedia('(any-pointer:coarse)').matches;
-        this.panel.show(
-            '검날 중심으로 조준',
-            [['확인', back]],
-            '주황색 표시 안에 검을 두면 막습니다. 표시 밖으로 검을 빼고 베면 그 방향에서 공격합니다. 몸통이나 머리 등으로 결정타를 내면 승리합니다. ' +
-                (mobile
-                    ? '왼쪽 스틱으로 이동하세요. 표시 안을 터치하면 막고, 바깥을 탭하면 그 위치에서 벱니다. 바깥을 꾹 누르면 강베기가 한 번 나갑니다.'
-                    : 'WASD로 이동하고 마우스로 조준하세요. 왼쪽 클릭은 베기, 오른쪽 클릭은 강베기입니다.'),
-        );
+    guide(back, canPractice = false) {
+        const actions = canPractice
+            ? [
+                  ['연습하기', () => this.startLesson()],
+                  ['닫기', back],
+              ]
+            : [['계속하기', back]];
+        this.panel.show('검 다루기', actions);
+        this.panel.element.classList.add('guide-panel');
+        id('content').prepend(id('guide-template').content.cloneNode(true));
+    }
+    startLesson() {
+        this.start('practice');
+        clearTimeout(this.hint);
+        id('tip').hidden = true;
+        this.lessonStep = 1;
+        this.lessonAim = false;
+        this.lessonTouch = matchMedia('(any-pointer: coarse)').matches;
+        id('lesson-text').textContent = this.lessonTouch
+            ? '1/2 · 표시 안쪽을 터치해 보세요'
+            : '1/2 · 표시 안쪽으로 마우스를 움직여 보세요';
+        id('lesson').hidden = false;
+    }
+    updateLesson(frame) {
+        if (this.lessonStep === 1 && this.lessonAim && !frame.outside && !frame.phase) {
+            this.lessonStep = 2;
+            id('lesson-text').textContent = this.lessonTouch
+                ? '2/2 · 표시 바깥을 탭해 베어 보세요'
+                : '2/2 · 표시 바깥에서 좌클릭해 보세요';
+        } else if (this.lessonStep === 2 && frame.outside && frame.phase === 'draw') {
+            this.endLesson();
+            id('tip').textContent = '좋아요! 안쪽에서 막고 바깥에서 베어요';
+            id('tip').hidden = false;
+            this.hint = setTimeout(() => (id('tip').hidden = true), 2600);
+        }
+    }
+    endLesson() {
+        this.lessonStep = 0;
+        id('lesson').hidden = true;
     }
     menu() {
         if (!this.playing) return;
@@ -182,6 +220,7 @@ export class Arena {
         if (!this.online) this.post('paused', false);
     }
     result() {
+        this.endLesson();
         this.duel.finished = true;
         id('tip').hidden = true;
         id('watching').hidden = true;
