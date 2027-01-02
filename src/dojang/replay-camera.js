@@ -7,6 +7,7 @@ export class ReplayCamera {
     #edge;
     #lockAt;
     #foot;
+    #blade;
     #opponentAttacks;
     #relative = new Vector3();
 
@@ -20,6 +21,7 @@ export class ReplayCamera {
         const source = this.#source(contact);
         const feet = source.parts;
         const point = new Vector3().copy(impact);
+        this.#blade = !!(source.hand && source.tip);
         this.#foot = point.distanceToSquared(feet[5][0]) < point.distanceToSquared(feet[8][0]) ? 5 : 8;
         const axis = new Vector3().subVectors(target.parts[0][0], source.parts[0][0]).setY(0);
         if (axis.lengthSq() < 0.01) axis.subVectors(point, source.parts[1][0]).setY(0);
@@ -33,7 +35,8 @@ export class ReplayCamera {
             this.#lockAt = finish + 0.14;
         }
         const normal = new Vector3(-axis.z, 0, axis.x);
-        const approach = this.#source(nearest(hit - 0.08)).parts[this.#foot][0];
+        const approaching = this.#source(nearest(hit - 0.08));
+        const approach = this.#blade ? approaching.tip : approaching.parts[this.#foot][0];
         const candidates = [];
         for (const side of [1, -1]) {
             for (const angle of [-0.16, 0.16]) {
@@ -108,12 +111,20 @@ export class ReplayCamera {
         const source = this.#source(f),
             target = this.#target(f);
         for (const fighter of [source, target]) {
+            if (this.#blade && (!cut || ageMs <= 150) && fighter.hand && fighter.tip) {
+                include(fighter.hand, 0.12);
+                include(fighter.tip, 0.12);
+            }
             for (const [i, [p]] of fighter.parts.entries()) {
                 if (cut) {
                     // Follow a falling athlete below the lip. For an indoor KO,
                     // widen out to keep the winner's silhouette above the fall.
                     if (this.#edge && fighter === source && ageMs > 150) continue;
-                    if (ageMs <= 150 && i > 2 && !(fighter === source && (i === this.#foot || i === this.#foot - 1)))
+                    if (
+                        ageMs <= 150 &&
+                        i > 2 &&
+                        !(fighter === source && (this.#blade ? i >= 9 : i === this.#foot || i === this.#foot - 1))
+                    )
                         continue;
                 }
                 include(p, i === 2 ? 0.28 : 0.17);

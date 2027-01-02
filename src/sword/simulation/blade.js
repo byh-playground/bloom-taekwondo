@@ -1,11 +1,12 @@
 import { HZ } from '../../shared/physics/athlete.js';
 import { Stroke } from './stroke.js';
 import { EdgeSweep } from './contact.js';
+import { BladeGeometry } from './geometry.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 as V, Quaternion } from 'three';
-export const LENGTH = 1.06,
-    GUARD = 0.1,
-    BLADE_CENTER = (GUARD + LENGTH) / 2;
+export const LENGTH = BladeGeometry.length,
+    GUARD = BladeGeometry.guard,
+    BLADE_CENTER = BladeGeometry.center;
 export const clip = (n, l, h) => Math.min(h, Math.max(n, l));
 const point = (b) => new V().copy(b.translation());
 export const duration = Math.round(0.48 * HZ);

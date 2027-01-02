@@ -17,10 +17,11 @@ export class Arena {
     get playing() {
         return document.body.dataset.screen === 'play' && !this.panel.element.open && !this.paused;
     }
-    constructor(worker, render, stop, volume) {
+    constructor(worker, render, stop, volume, prepareRing) {
         this.worker = worker;
         this.render = render;
         this.stop = stop;
+        this.prepareRing = prepareRing;
         this.duel = new Duel({
             start: (...args) => this.start(...args),
             wait: (message, url) => {
@@ -54,6 +55,7 @@ export class Arena {
         id('menu').onclick = () => this.menu();
         id('ring-start').onclick = () => {
             this.duel.selectMode('sword-ring');
+            this.prepareRing();
             this.panel.show(
                 '목검 장외전',
                 [
@@ -92,7 +94,9 @@ export class Arena {
                 id('version').textContent = 'v' + GAME_VERSION;
                 if (!this.epoch) this.start('demo');
                 if (location.hash.startsWith('#invite=')) {
-                    this.duel.selectMode(this.duel.inviteMode(location.href));
+                    const mode = this.duel.inviteMode(location.href);
+                    if (mode === 'sword-ring') this.prepareRing();
+                    this.duel.selectMode(mode);
                     this.panel.show('친구 대전', [
                         ['입장', () => this.duel.friend(true)],
                         ['취소', () => this.home()],
@@ -117,7 +121,10 @@ export class Arena {
             if (!local.ended) return;
 
             if (this.mode === 'demo') return this.restartDemo();
-            this.result();
+            if (local.ring) {
+                this.pendingRingResult = true;
+                this.duel.finished = true;
+            } else this.result();
         };
     }
     bindInjuries(frame) {
@@ -141,12 +148,15 @@ export class Arena {
         this.post(type, value);
     }
     start(mode, roundId, connection, round) {
+        if (mode === 'ring' || roundId?.startsWith('sword-ring:')) this.prepareRing();
         this.endLesson();
         this.stop();
         this.epoch++;
         this.latest = this.previous = null;
         this.mode = mode;
         this.paused = false;
+        this.pendingRingResult = false;
+        this.ringPresented = false;
         this.replay = new Replay();
         this.panel.close();
         id('main-menu').hidden = mode !== 'demo';
@@ -234,7 +244,32 @@ export class Arena {
         this.panel.close();
         if (!this.online) this.post('paused', false);
     }
+    presentedRing(frame) {
+        if (this.mode === 'ring' && !this.ringPresented && frame === this.latest) {
+            this.ringPresented = true;
+            this.post('presented');
+        }
+    }
+    completeRing(finishedFall) {
+        if (!finishedFall) return;
+        if (this.pendingRingResult) {
+            this.pendingRingResult = false;
+            if (this.replay.prepareRing()) this.watchReplay();
+            else this.result();
+        } else if (this.replay.angle && this.replay.timeline) this.result();
+    }
+    watchReplay() {
+        this.endLesson();
+        this.duel.finished = true;
+        this.panel.close();
+        document.body.dataset.screen = 'replay';
+        id('watching').hidden = false;
+        id('angle').hidden = !!this.replay.timeline;
+        id('replay-label').hidden = !this.replay.timeline;
+        this.replay.play(performance.now());
+    }
     result() {
+        this.pendingRingResult = false;
         this.endLesson();
         this.duel.finished = true;
         id('tip').hidden = true;
@@ -247,21 +282,16 @@ export class Arena {
             this.panel.show('재대결 요청 중', [['처음으로', () => this.home()]], '상대가 수락하면 바로 시작합니다.');
             this.duel.again();
         };
-        const replay = () => {
-            this.panel.close();
-            document.body.dataset.screen = 'replay';
-            id('watching').hidden = false;
-            this.replay.play(performance.now());
-        };
+        const replay = () => this.watchReplay();
         if (this.latest.fruit) {
             const { cuts, total } = this.latest.fruit;
             this.panel.show(
-                '절단전 종료',
+                '과일 베기 완료',
                 [
                     ['다시 도전', again],
                     ['처음으로', () => this.home()],
                 ],
-                '과일 ' + cuts + ' / ' + total + '개 절단',
+                '자른 과일 ' + cuts + ' / ' + total + '개',
             );
             return;
         }
@@ -288,7 +318,9 @@ export class Arena {
     review(now) {
         if (!this.replay.angle) return;
         const frame = this.replay.sample(now);
-        if (frame) this.render(frame);
-        else this.result();
+        if (frame) {
+            id('watching').dataset.cut = String(this.replay.cut);
+            this.render(frame);
+        } else this.result();
     }
 }

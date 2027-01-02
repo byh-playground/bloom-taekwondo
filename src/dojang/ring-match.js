@@ -1,13 +1,14 @@
 // The collider and the danger cue use the same edge. Only the cue starts early.
 const RADIUS = 2.55;
-const danger = ({ x, z }) => x * x + z * z >= (RADIUS - 0.5) ** 2;
+const danger = ({ x, z }, radius) => x * x + z * z >= (radius - 0.5) ** 2;
 
 export class RingMatch {
+    static finishSeconds = 1.5;
     get radius() {
         return RADIUS;
     }
     falling({ x, z }) {
-        return x * x + z * z > RADIUS * RADIUS;
+        return x * x + z * z > this.radius ** 2;
     }
     // Match the impulse to the measured closing speed, including for balanced targets.
     transfer(hit) {
@@ -21,10 +22,10 @@ export class RingMatch {
     #time = null;
     snapshot(blue, red) {
         return {
-            radius: RADIUS,
-            playerOutside: danger(blue),
+            radius: this.radius,
+            playerOutside: danger(blue, this.radius),
             playerFalling: this.falling(blue),
-            opponentOutside: danger(red),
+            opponentOutside: danger(red, this.radius),
             opponentFalling: this.falling(red),
             loss: this.#loss,
             point: this.#point,
@@ -52,14 +53,14 @@ export class RingMatch {
     steer(input, root, towards, range, canMove) {
         const r = Math.hypot(root.x, root.z);
         if (!canMove) return;
-        if (r < RADIUS - 0.78) {
+        if (r < this.radius - 0.78) {
             this.#escape = 0;
             return;
         }
         const nx = root.x / r,
             nz = root.z / r;
         const outward = nx * input.x + nz * input.z;
-        if (!this.#escape && (r >= RADIUS - 0.18 || (r >= RADIUS - 0.58 && outward > 0.1)))
+        if (!this.#escape && (r >= this.radius - 0.18 || (r >= this.radius - 0.58 && outward > 0.1)))
             this.#escape = nx * towards.z - nz * towards.x > 0 ? -1 : 1;
         if (!this.#escape) return;
         const blocked = range < 1.45 && nx * towards.x + nz * towards.z < -0.48;

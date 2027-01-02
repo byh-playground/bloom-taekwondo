@@ -170,7 +170,7 @@ export class SwordSession {
             localPlayerId: seat,
             authorityPlayerId: 'a',
             sessionId: id,
-            simulationVersion: ring ? 'sword-ring-rapier-v1' : 'sword-rapier-v1',
+            simulationVersion: ring ? 'sword-ring-rapier-v2' : 'sword-rapier-v1',
             recordReplay: false,
             inputSize: SwordInput.size,
             seed: 1,

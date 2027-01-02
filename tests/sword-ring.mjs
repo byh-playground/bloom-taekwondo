@@ -46,17 +46,17 @@ function scenario(shift, action) {
     assert.ok(duel.actors.every((a) => a.bodies.every((b) => b.isEnabled())));
     assert.ok(!duel.cut && duel.wounds.every((w) => !w));
     if (lossAt !== null) {
-        assert.ok(duel.elapsed - lossAt >= 0.35 * HZ);
+        assert.ok(duel.elapsed - lossAt >= 1.49 * HZ);
         assert.ok(foe.hipHeight() < -1);
         assert.equal(duel.snapshot(1).ring.loss, 'player');
     }
     duel.world.free();
     return result;
 }
-const edge = scenario(2.3, 'heavy'),
+const edge = scenario(1.65, 'heavy'),
     center = scenario(0, 'heavy'),
-    idle = scenario(2.3, 'none'),
-    guard = scenario(2.3, 'guard');
+    idle = scenario(1.65, 'none'),
+    guard = scenario(1.65, 'guard');
 console.log({ edge, center, idle, guard });
 assert.equal(edge.loss, 'opponent');
 assert.ok(edge.transfer > 100 && edge.peak - edge.start > 1.5);
@@ -67,6 +67,49 @@ assert.equal(guard.loss, null);
 assert.deepEqual(idle.score, [0, 0]);
 assert.deepEqual(guard.score, [0, 0]);
 
+// Default ring start, normal movement and two actual commands, no placement or
+// impulses injected. A clean first blow should push the opponent by ~1.5m,
+// not itself decide the match; a follow-up from the new position can ring out.
+{
+    const duel = new SwordLab({ ring: true, dual: true });
+    assert.equal(duel.ring.radius, 2.05);
+    assert.equal(duel.actors[0].root.distanceTo(duel.actors[1].root), 2.7);
+    const forward = new V(0, 0, -1);
+    const details = [];
+    for (let attempt = 0; attempt < 2; attempt++) {
+        for (let n = 0; n < HZ * 3 && duel.actors[0].root.distanceTo(duel.actors[1].root) > 1.36; n++)
+            duel.step(forward, attempt === 0 ? forward : zero);
+        for (let n = 0; n < 20; n++) duel.step(zero, zero);
+        const foe = duel.actors[1];
+        const before = foe.root.clone();
+        duel.input('hover', { x: 0, y: -1.1, rayX: 0.61, rayY: 0.5 });
+        duel.input('heavy');
+        let peak = 0;
+        for (let n = 0; n < 4 * HZ && !duel.ended; n++) {
+            duel.step(zero, zero);
+            peak = Math.max(peak, foe.root.distanceTo(before));
+        }
+        details.push({
+            attempt,
+            peak,
+            radial: foe.root.length(),
+            impulse: duel.result?.transfer,
+            loss: duel.ring.loss,
+        });
+        assert.equal(duel.score[0], attempt + 1);
+        assert.ok(duel.result.transfer > 190);
+        if (!attempt) {
+            assert.ok(peak > 1.2 && peak < 2);
+            assert.equal(duel.ring.loss, null);
+            assert.ok(foe.root.length() > duel.ring.radius - 0.5);
+        }
+    }
+    assert.equal(duel.ring.loss, 'opponent');
+    assert.ok(duel.ended);
+    console.log('default physical ring exchange', details);
+    duel.world.free();
+}
+
 // The very same ring state evaluates actual body height and contact strength.
 const rules = new WoodenRing();
 const near = { root: new V(2.7, 0, 0), hipHeight: () => 0.25 };
@@ -75,17 +118,14 @@ rules.settle([inside, near], 1);
 assert.equal(rules.loss, null);
 rules.settle([inside, { ...near, hipHeight: () => -0.01 }], 1.1);
 assert.equal(rules.loss, 'opponent');
-assert.ok(!rules.finished(1.1) && rules.finished(1.5));
+assert.ok(!rules.finished(1.1) && rules.finished(2.61));
 const vectors = [];
 const blade = {
     foe: {
-        bodies: [
-            {
-                applyImpulseAtPoint(v) {
-                    vectors.push(v.length());
-                },
-            },
-        ],
+        receiveRingImpact(hit, speed) {
+            vectors.push(speed * 42);
+            return speed * 42;
+        },
     },
 };
 const hit = { part: 0, depth: 0.08, radius: 0.1, runup: 1, incidence: 1, drive: new V(1, 0, 0) };
@@ -161,6 +201,97 @@ for (const rtt of [0, 50, 100, 200]) {
     assert.equal(reference, a.adapter.end);
     peers.forEach((p) => p.close());
 }
+// Check actual blade contact as well as a fall-only match.
+let contactHash;
+for (const rtt of [0, 50, 100, 200]) {
+    let now = 0,
+        tick = 0,
+        last = 0;
+    const packets = [],
+        listeners = [],
+        log = [];
+    const peers = [0, 1].map(
+        (i) =>
+            new SwordSession({
+                seat: i ? 'b' : 'a',
+                id: 'ring-contact',
+                ring: true,
+                clock: () => now,
+                onEvent: (e) => assert.notEqual(e.type, 'desync'),
+                transport: {
+                    subscribe(fn) {
+                        listeners[i] = fn;
+                        return () => {};
+                    },
+                    send(bytes) {
+                        packets.push({ at: now + rtt / 2, target: 1 - i, bytes: bytes.slice() });
+                        return true;
+                    },
+                },
+            }),
+    );
+    for (let n = 0; n < 4000; n++, now += 5) {
+        while (packets.length && packets[0].at <= now) {
+            const p = packets.shift();
+            listeners[p.target](p.bytes);
+        }
+        for (const p of peers) {
+            p.session.poll();
+            assert.equal(p.session.failure, null);
+        }
+        const boundary = Math.min(...peers.map((p) => p.session.confirmedBoundary));
+        while (last < boundary) {
+            last++;
+            const [a, b] = peers.map((p) => p.adapter.rows.get(last)?.frame);
+            assert.deepEqual(a.score, b.score.slice().reverse());
+            if (a.result?.transfer && !log.some((x) => x.id === a.result.id))
+                log.push({ id: a.result.id, boundary: last, impulse: a.result.transfer, score: a.score });
+        }
+        if (n % 10 || !peers.every((p) => p.session.ready)) continue;
+        if (tick >= 180) {
+            if (peers.every((p) => p.session.confirmedBoundary === 180)) break;
+            continue;
+        }
+        if (tick === 0) for (const p of peers) p.input('move', { x: 0, z: -1 });
+        if (tick === 11) for (const p of peers) p.input('move', { x: 0, z: 0 });
+        if (tick === 80) peers[0].input('move', { x: 0, z: -1 });
+        if (tick === 94) peers[0].input('move', { x: 0, z: 0 });
+        if (tick === 15 || tick === 98) {
+            peers[0].input('blade', { kind: 'hover', point: { x: 0, y: -1.1, rayX: 0.61, rayY: 0.5 } });
+            peers[0].input('blade', { kind: 'heavy' });
+        }
+        for (const p of peers) assert.equal(p.advance().status, 'advanced');
+        tick++;
+    }
+    const [a, b] = peers;
+    console.log(
+        rtt,
+        tick,
+        last,
+        log,
+        a.adapter.frame.score,
+        a.adapter.frame.ring.loss,
+        a.session.getStateHash(),
+        b.session.getStateHash(),
+        a.session.metrics.rollbacks,
+        b.session.metrics.rollbacks,
+    );
+    assert.equal(last, 180);
+    assert.equal(a.session.getStateHash(), b.session.getStateHash());
+    contactHash ??= a.session.getStateHash();
+    assert.equal(contactHash, a.session.getStateHash());
+    assert.deepEqual(log, [
+        { id: 1, boundary: 25, impulse: 201.096, score: [1, 0] },
+        { id: 2, boundary: 108, impulse: 201.096, score: [2, 0] },
+    ]);
+    assert.ok(a.resultConfirmed && b.resultConfirmed);
+    assert.equal(a.adapter.end, 148);
+    assert.equal(a.adapter.end, b.adapter.end);
+    assert.equal(a.adapter.frame.ring.loss, 'opponent');
+    assert.equal(b.adapter.frame.ring.loss, 'player');
+    peers.forEach((p) => p.close());
+}
+
 const config = { gameCode: 'taekwondo', version: '0.13.4', url: 'https://example.test/sword/' };
 for (const mode of ['sword', 'sword-ring']) {
     const link = createInviteLink({ ...config, mode });
