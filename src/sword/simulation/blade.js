@@ -283,7 +283,9 @@ export class Blade {
                 // on low guards to intercept rising cuts before they hit a leg.
                 const compact = 1 - rim;
                 const lean =
-                    0.18 + compact * 1.5 + Math.max(0, -y / radius) * 1.2 + (compact * 1.2 * Math.abs(x)) / radius;
+                    0.18 +
+                    Math.min(0.5, compact * 1.5 + (compact * 1.2 * Math.abs(x)) / radius) +
+                    Math.max(0, -y / radius) * 1.2;
                 this.command = tangent.clone().addScaledVector(away, lean).normalize();
             }
             // Centre the edge with the wrist and compensate for the arm pulling inward.
