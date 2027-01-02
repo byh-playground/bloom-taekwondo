@@ -80,10 +80,13 @@ const html = (await readFile('index.html', 'utf8'))
     .replace('<head>', '<head><meta name="bloom-version" content="' + pkg.version + '">');
 await writeFile(
     'portable.html',
-    html.replace(
-        /<script type="module".*?<\/script>/s,
-        () => '<script>' + main.replace(/<\/script/gi, '<\\/script') + '</script>',
-    ),
+    html
+        .replace('href="./sword/"', 'href="https://byh-playground.github.io/bloom-taekwondo/sword/"')
+        .replace('href="./judo/"', 'href="https://byh-playground.github.io/bloom-taekwondo/judo/"')
+        .replace(
+            /<script type="module".*?<\/script>/s,
+            () => '<script>' + main.replace(/<\/script/gi, '<\\/script') + '</script>',
+        ),
 );
 const outDir = 'site';
 await rm(outDir, { recursive: true, force: true });

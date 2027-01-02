@@ -18,6 +18,17 @@ try {
                 if (message.type() === 'error') errors.push(message.text());
             });
             await page.goto(process.env.SITE);
+            for (const [name, route] of [
+                ['BLOOM 검술', 'sword'],
+                ['BLOOM 유도', 'judo'],
+            ]) {
+                const link = page.getByRole('link', { name });
+                if (touch) await link.tap();
+                else await link.click();
+                await page.waitForURL('**/' + route + '/');
+                assert.match(await page.title(), new RegExp(name));
+                await page.goBack();
+            }
             if (touch) await page.locator('#practice-start').tap();
             else await page.locator('#match-start').click();
             const arena = page.locator('#arena[data-renderer="webgl2"][data-x]:focus');

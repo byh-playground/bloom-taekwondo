@@ -846,6 +846,36 @@ body[data-ring] #finish-call {
     width: 1px;
     background: #ffffff40;
 }
+.other-games {
+    display: flex;
+    gap: 8px;
+    pointer-events: auto;
+}
+.other-games a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid #ffffff50;
+    border-radius: 14px;
+    background: #10223be8;
+    color: #fff8e8;
+    font-size: 14px;
+    font-weight: 800;
+    text-decoration: none;
+}
+.other-games a span {
+    margin-left: 6px;
+    color: #ffca58;
+}
+.other-games a:hover {
+    background: #324e73;
+}
+.other-games a:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+}
 .menu-actions button:enabled:hover,
 .mode-choices button:hover {
     filter: brightness(1.2);
@@ -970,6 +1000,11 @@ body[data-ring] #finish-call {
     }
 }
 @media (min-width: 511px) and (orientation: landscape) {
+    .other-games {
+        position: absolute;
+        right: max(12px, env(safe-area-inset-right));
+        top: max(64px, env(safe-area-inset-top));
+    }
     .more-modes {
         position: absolute;
         right: max(3vw, env(safe-area-inset-right));
@@ -1023,6 +1058,13 @@ body[data-ring] #finish-call {
     }
     .more-modes {
         right: max(12px, env(safe-area-inset-right));
+    }
+}
+@media (min-width: 511px) and (max-width: 700px) and (orientation: landscape) {
+    .other-games {
+        right: auto;
+        left: max(12px, env(safe-area-inset-left));
+        top: 96px;
     }
 }
 @media (max-height: 370px) and (min-width: 511px) {
