@@ -141,9 +141,7 @@ export class Arena {
         id('tip').hidden = true;
         if (!this.taught && ['ai', 'practice'].includes(mode)) {
             this.taught = true;
-            id('tip').textContent = matchMedia('(any-pointer: coarse)').matches
-                ? '안쪽은 막기 · 바깥은 탭해 베기, 꾹 눌러 강베기'
-                : '표시 안에서 막기 · 밖에서 베기';
+            id('tip').textContent = '원 안: 막기 가능 · 원 밖: 베기 가능, 막기 불가';
             id('tip').hidden = false;
             this.hint = setTimeout(() => (id('tip').hidden = true), 2600);
         }
@@ -171,20 +169,18 @@ export class Arena {
         this.lessonStep = 1;
         this.lessonAim = false;
         this.lessonTouch = matchMedia('(any-pointer: coarse)').matches;
-        id('lesson-text').textContent = this.lessonTouch
-            ? '1/2 · 표시 안쪽을 터치해 보세요'
-            : '1/2 · 표시 안쪽으로 마우스를 움직여 보세요';
+        id('lesson-text').textContent = '1/2 · 원 안의 검은 상대의 칼을 막을 수 있어요';
         id('lesson').hidden = false;
     }
     updateLesson(frame) {
         if (this.lessonStep === 1 && this.lessonAim && !frame.outside && !frame.phase) {
             this.lessonStep = 2;
             id('lesson-text').textContent = this.lessonTouch
-                ? '2/2 · 표시 바깥을 탭해 베어 보세요'
-                : '2/2 · 표시 바깥에서 좌클릭해 보세요';
+                ? '2/2 · 원 밖에서 탭하면 베지만 막을 수 없어요'
+                : '2/2 · 원 밖에서 좌클릭하면 베지만 막을 수 없어요';
         } else if (this.lessonStep === 2 && frame.outside && frame.phase === 'draw') {
             this.endLesson();
-            id('tip').textContent = '좋아요! 안쪽에서 막고 바깥에서 베어요';
+            id('tip').textContent = '원 안에서는 막기, 원 밖에서는 베기가 가능해요';
             id('tip').hidden = false;
             this.hint = setTimeout(() => (id('tip').hidden = true), 2600);
         }
