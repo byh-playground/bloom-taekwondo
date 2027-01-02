@@ -4,12 +4,20 @@ import { JudoRound } from '../simulation/round.js';
 import { OnlineMatch } from './online-match.js';
 
 const localRate = 60;
+// The home screen supplies only controller input to an ordinary AI match.
+function demonstration(tick) {
+    if (tick < 104) return { x: 1 };
+    if (tick < 130) return { x: 1, turn: true, leg: 2 };
+    if (tick < 135) return { turn: true, leg: 2 };
+    if (tick < 165) return { turn: tick < 159, leg: 2, dy: 0.55 };
+    return {};
+}
 class LocalMatch {
     inputs = [{}, {}];
     constructor({ value, epoch }) {
         this.epoch = epoch;
         this.mode = value;
-        this.round = new JudoRound(value);
+        this.round = new JudoRound(value === 'demo' ? 'ai' : value);
         this.clock = createDeadlineScheduler({
             getIntervalMs: () => 1000 / localRate,
             maxBacklogTicks: 6,
@@ -24,7 +32,10 @@ class LocalMatch {
         self.postMessage({ epoch: this.epoch, local });
     }
     advance(due) {
-        for (let n = 0; n < due * (HZ / localRate); n++) this.round.step(this.inputs);
+        for (let n = 0; n < due * (HZ / localRate); n++) {
+            if (this.mode === 'demo') this.inputs[0] = demonstration(this.round.elapsed);
+            this.round.step(this.inputs);
+        }
         this.publish();
         if (this.ended) this.clock.stop();
     }

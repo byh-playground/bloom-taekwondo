@@ -59,6 +59,11 @@ function pause(value) {
 function start(next, id) {
     mode = next;
     online = !!id;
+    lesson.select(mode);
+    menu.play(online ? 'online' : mode);
+    beginRound(id);
+}
+function beginRound(id) {
     epoch++;
     paused = false;
     lastInput = null;
@@ -68,8 +73,6 @@ function start(next, id) {
     hall.reset();
     frames = new PoseBuffer(online);
     hud.textContent = '';
-    lesson.select(mode);
-    menu.play(online ? 'online' : mode);
     post('start', mode, id);
 }
 function home() {
@@ -131,8 +134,14 @@ worker.onmessage = ({ data }) => {
     if (!f) return;
     const now = performance.now();
     frames.accept(f, now);
-    if (mode === 'demo') return;
     effects(f, now);
+    if (mode === 'demo' && f.ended) {
+        // Let the final pose and its impact play out without closing an open menu.
+        setTimeout(() => {
+            if (epoch !== data.epoch) return;
+            beginRound();
+        }, 1600);
+    }
     if (online && f.ended && !duel.finished) {
         duel.finished = true;
         duel.agree();

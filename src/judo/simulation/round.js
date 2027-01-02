@@ -57,8 +57,7 @@ export class JudoRound {
     constructor(mode = 'online') {
         this.mode = mode;
         this.game = new JudoMatch({
-            opponentMode:
-                mode === 'online' || mode === 'lesson' || mode === 'practice' || mode === 'demo' ? 'idle' : 'ai',
+            opponentMode: mode === 'online' || mode === 'lesson' || mode === 'practice' ? 'idle' : 'ai',
         });
         if (mode === 'lesson') this.lesson = new LessonProgress();
         this.competitive = mode === 'online' || mode === 'ai';
@@ -69,13 +68,8 @@ export class JudoRound {
     step([first, second] = []) {
         if (this.ended) return;
         const g = this.game;
-        const a = command(g.seat(0), this.seats[0], this.mode === 'demo' && this.elapsed < 40 ? { x: 0.65 } : first);
-        const b =
-            this.mode === 'online'
-                ? command(g.seat(1), this.seats[1], second)
-                : this.mode === 'demo'
-                  ? command(g.seat(1), this.seats[1], this.elapsed < 40 ? { x: -0.65 } : {})
-                  : undefined;
+        const a = command(g.seat(0), this.seats[0], first);
+        const b = this.mode === 'online' ? command(g.seat(1), this.seats[1], second) : undefined;
         const snap = g.step(a, b);
         this.elapsed++;
         this.lesson?.observe(snap, a);
