@@ -263,39 +263,37 @@ export class Blade {
         this.lane = y > Math.abs(x) * 1.15 ? 0 : x < 0 ? -1 : 1;
         const goal = point(this.owner.bodies[1]).add(this.vector(Stroke.guardDepth, y, x));
         if (!Stroke.outside(this.pose)) {
-            // Keep the hand behind the blade. Blend into a hanging
-            // high guard or an upright side guard near the marked arcs.
-            const side = clip(x / Stroke.guardSpan, -1, 1),
-                high = clip((y - Math.abs(x) * 0.65) / Stroke.guardSpan, 0, 1);
-            const lean = Math.abs(side) * (1 - high);
-            const dir = new V(
-                0.82 - 0.7 * Math.max(high, lean),
-                clip(y * 0.86, -0.95, 0.6) * (1 - lean) * (1 - high) + lean * 0.94 + high * 0.28,
-                side * 0.5 - high * 0.94,
-            ).normalize();
-            // Lower the cross-body guard earlier to keep the wrist behind the edge.
-            const across = this.side === 'right' ? x < 0 : x > 0;
-            const low = Stroke.mark(this.pose) === 3 || y < -Math.abs(x) * (across ? 0.21 : 0.8);
-            if (low) dir.set(0.18, -0.38, -0.91).normalize();
-            const wrist = new V(Stroke.guardDepth, y - dir.y * BLADE_CENTER, x - dir.z * BLADE_CENTER);
-            if (low && across && y < 0) wrist.y += clip(0.35 + y, 0, Math.min(0.045, -y * 0.16));
-            if (low) wrist.z = 0.32 + x * 0.24;
-            wrist.y = clip(wrist.y, -0.44, 0.5);
-            wrist.z = clip(wrist.z, -0.46, 0.46);
-            this.offset.lerp(wrist.clampLength(0, 0.65), 0.3);
-            const guard = this.vector(dir.x, dir.y, dir.z);
-            // Keep the low guard across the legs. Tilting it toward the
-            // pointer here exposes the wrist to a rising cut.
-            if (low) {
-                this.command = guard;
-                return;
+            // In the guard plane (lateral, up), rotate the radius by 90 degrees.
+            // Keep the hilt on the sword-hand side, tip up for a side guard.
+            const radius = Math.hypot(x, y);
+            const rim = Math.min(1, radius / Stroke.guardSpan);
+            let tangent = this.command;
+            if (radius > 0) {
+                tangent = this.vector(0, x / radius, -y / radius);
+                const hand = this.side === 'right' ? 1 : -1;
+                const alignment = tangent.dot(this.command);
+                const reverse = Math.abs(y) < 0.2 * Math.abs(x) ? x < 0 : y * hand < 0;
+                // Small drags across a stance boundary must not swap tip and hilt.
+                const tracking = Math.abs(alignment) > 0.96 && this.pose.distanceTo(this.cursor) < 0.1;
+                if (tracking ? alignment < 0 : reverse) tangent.negate();
+                // Lean the tip away along the viewing ray. Its projection
+                // stays tangent while the edge meets a cut before the wrist.
+                const away = this.vector(1, -(this.rayY ?? 0), -(this.rayX ?? 0));
+                // A compact guard foreshortens the blade. Reach farther down
+                // on low guards to intercept rising cuts before they hit a leg.
+                const compact = 1 - rim;
+                const lean =
+                    0.18 + compact * 1.5 + Math.max(0, -y / radius) * 1.2 + (compact * 1.2 * Math.abs(x)) / radius;
+                this.command = tangent.clone().addScaledVector(away, lean).normalize();
             }
-            const aim = goal.sub(this.hand);
-            const ray = this.vector(-1, this.rayY ?? 0, this.rayX ?? 0).normalize();
-            // Correct the projected midpoint while preserving the blocking angle.
-            const error = aim.addScaledVector(guard, -BLADE_CENTER);
-            error.addScaledVector(ray, -error.dot(ray)).clampLength(0, 0.19);
-            this.command = guard.multiplyScalar(BLADE_CENTER).add(error).normalize();
+            // Centre the edge with the wrist and compensate for the arm pulling inward.
+            const wrist = goal.sub(this.pivot).addScaledVector(tangent, -BLADE_CENTER);
+            const depth = 0.26 + 0.36 * rim ** 2;
+            wrist.addScaledVector(this.vector(0, y, x), 1.5 * (1 - rim));
+            const offset = new V(depth, wrist.y, wrist.dot(this.lateral));
+            // Let the edge turn before exposing the forearm on high or same-side reaches.
+            const sameSide = (this.side === 'right' ? x : -x) > Math.abs(y);
+            this.offset.lerp(offset.clampLength(0, 0.65), sameSide || y > Math.abs(x) ? 0.18 : 0.3);
             return;
         }
         const local = goal.clone().sub(this.pivot);
@@ -366,9 +364,13 @@ export class Blade {
         }
         const self = this.owner;
         self.reachWeight = 1;
+        // Tuck the free hand behind the guard on cross-body blocks.
+        const guarding = this.cursor && !this.attack && !this.extended;
         self.gripTargets = {
             [this.side]: this.pivot.add(this.vector(this.offset.x, this.offset.y, this.offset.z)),
-            [this.side === 'right' ? 'left' : 'right']: point(self.bodies[1]).add(this.vector(0.24, -0.12, -0.23)),
+            [this.side === 'right' ? 'left' : 'right']: point(self.bodies[1]).add(
+                this.vector(guarding ? 0.08 : 0.24, -0.12, -0.23),
+            ),
         };
     }
 }
