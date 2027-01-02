@@ -29,7 +29,7 @@ assert.deepEqual(Plan.browser('changed', ['src/dojang/replay-history.js']).at(-1
 });
 assert.throws(() => Plan.browser('typo'));
 const full = Plan.browser('full');
-assert.equal(full.length, 19);
+assert.equal(full.length, 20);
 assert.deepEqual(names('src/judo/session/rollback.js'), [
     ...basic,
     'judo-online.browser.mjs',
