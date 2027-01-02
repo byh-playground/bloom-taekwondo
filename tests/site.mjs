@@ -9,6 +9,11 @@ const suites = VerificationPlan.browser(mode, mode === 'changed' ? VerificationP
 console.log('Browser checks (' + mode + '):', suites.map(({ file, args }) => [file, ...args].join(' ')).join(', '));
 const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/favicon.ico') {
+        res.writeHead(204);
+        res.end();
+        return;
+    }
     let file = url.pathname.replace(/^\/(?:bloom-taekwondo\/)?/, '') || 'index.html';
     if (file === 'sword/' || file === 'judo/') file += 'index.html';
     if (url.searchParams.get('isolation') === 'shared') {
