@@ -288,7 +288,7 @@ function resize() {
 window.onresize = resize;
 resize();
 function stance({ x, y }) {
-    if (!state.outside) return '방어 자세 · 표시 밖에서 베기';
+    if (!state.outside) return state.fruit ? '표시 밖에서 베기' : '방어 자세 · 표시 밖에서 베기';
     const side = x < 0 ? '왼쪽' : '오른쪽';
     if (Math.abs(y) < Math.abs(x) * 0.42) return side + ' 횡베기';
     const verticalCut = y > 0 ? '내려베기' : '올려베기';
@@ -302,7 +302,7 @@ function frame() {
     arena.review(performance.now());
     const demo = arena.mode === 'demo',
         angle = arena.replay.angle;
-    const controls = !demo && !angle;
+    const controls = !demo && !angle && !state.ring?.loss && !state.fruit?.finished;
 
     const { players: poses, hand, tip, target: p, result, ratio } = state;
     players.forEach((v, i) => v.update(poses[i]));
@@ -390,7 +390,9 @@ function frame() {
     if (state.fruit) {
         values[0] = '절단 ' + state.fruit.cuts + ' / ' + state.fruit.total;
         values[1] = state.fruit.target
-            ? state.fruit.target.name + ' · ' + Math.ceil(state.fruit.target.remaining / 1000) + '초'
+            ? state.fruit.target.whole
+                ? state.fruit.target.name + ' · ' + Math.ceil(state.fruit.target.remaining / 1000) + '초'
+                : state.fruit.target.name + ' 절단 성공'
             : '종료';
     }
     values.forEach((value, i) => {
@@ -439,7 +441,7 @@ function frame() {
                   ? action + ' 준비'
                   : state.phase === 'swing'
                     ? state.cutting
-                        ? action + ' · 절단 가능'
+                        ? action + (state.ring ? ' · 타격 가능' : ' · 절단 가능')
                         : action
                     : state.phase === 'recover' && !(remain > 0 && result)
                       ? '자세 회복'

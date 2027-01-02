@@ -137,6 +137,13 @@
             footer {
                 pointer-events: none;
             }
+            .fruit-control-help,
+            body[data-mode='fruit'] .duel-control-help {
+                display: none;
+            }
+            body[data-mode='fruit'] .fruit-control-help {
+                display: inline;
+            }
             #stick {
                 display: none;
             }
@@ -724,7 +731,10 @@
         <div id="status" role="status">선수 불러오는 중…</div>
         <footer>
             <span><b>마우스 이동</b>검날 중심</span
-            ><span>안쪽 막기　<b>바깥 베기</b>　<b style="color: #ffab77">주황</b>상대 공격</span
+            ><span class="duel-control-help"
+                >안쪽 막기　<b>바깥 베기</b>　<b style="color: #ffab77">주황</b>상대 공격</span
+            >
+            <span class="fruit-control-help">안쪽 자세 조정　<b>바깥 베기</b></span
             ><span><b>좌클릭</b>베기　<b>우클릭</b>강베기</span><span><b>WASD</b>이동</span>
         </footer>
 

@@ -6,18 +6,18 @@ import { FruitShape } from './fruit-shape.js';
 
 const stages = [
     { radius: 0.28, skin: 0xc63b26, flesh: 0xffe9bb, kind: 'fixed', name: '사과' },
-    { radius: 0.18, skin: 0xffa01c, flesh: 0xffcf54, kind: 'fixed', name: '귤' },
-    { radius: 0.38, skin: 0x357c3d, flesh: 0xef4f64, kind: 'fixed', name: '수박' },
+    { radius: 0.18, skin: 0xffa01c, flesh: 0xffcf54, bare: true, kind: 'fixed', name: '귤' },
+    { radius: 0.38, skin: 0x357c3d, flesh: 0xef4f64, striped: true, bare: true, kind: 'fixed', name: '수박' },
     [
-        { radius: 0.17, skin: 0xffa01c, flesh: 0xffcf54, kind: 'fixed', name: '귤', offset: -0.2 },
+        { radius: 0.17, skin: 0xffa01c, flesh: 0xffcf54, bare: true, kind: 'fixed', name: '귤', offset: -0.2 },
         { radius: 0.17, skin: 0xb9ca49, flesh: 0xffffc9, kind: 'fixed', name: '배', offset: 0.2 },
     ],
     { radius: 0.23, skin: 0xb9ca49, flesh: 0xffffc9, kind: 'moving', name: '배' },
-    { radius: 0.18, skin: 0xffa01c, flesh: 0xffcf54, kind: 'moving', name: '귤' },
-    { radius: 0.32, skin: 0x357c3d, flesh: 0xef4f64, kind: 'moving', name: '수박' },
+    { radius: 0.18, skin: 0xffa01c, flesh: 0xffcf54, bare: true, kind: 'moving', name: '귤' },
+    { radius: 0.32, skin: 0x357c3d, flesh: 0xef4f64, striped: true, bare: true, kind: 'moving', name: '수박' },
     { radius: 0.25, skin: 0xc63b26, flesh: 0xffe9bb, kind: 'falling', name: '사과' },
     { radius: 0.18, skin: 0xb9ca49, flesh: 0xffffc9, kind: 'falling', name: '배' },
-    { radius: 0.34, skin: 0x357c3d, flesh: 0xef4f64, kind: 'falling', name: '수박' },
+    { radius: 0.34, skin: 0x357c3d, flesh: 0xef4f64, striped: true, bare: true, kind: 'falling', name: '수박' },
 ];
 const total = stages.flat().length;
 

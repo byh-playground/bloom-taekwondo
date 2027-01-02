@@ -279,7 +279,7 @@ export class Arena {
                     : '패배',
             [
                 [this.mode === 'practice' ? '다시 연습' : '재대결', again],
-                ['결정타 다시 보기', replay],
+                [this.latest.ring ? '장외 다시 보기' : '결정타 다시 보기', replay],
                 ['처음으로', () => this.home()],
             ],
             (this.latest.ring ? '장외' : this.latest.result.label) + '　·　적중 ' + this.latest.score.join(' 대 '),

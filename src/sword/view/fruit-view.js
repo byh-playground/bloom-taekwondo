@@ -19,24 +19,48 @@ export class FruitView extends T.Group {
         this.targetId = null;
         this.split = false;
     }
-    mesh(data, color) {
+    skinMaterial(geometry, fruit) {
+        const data = geometry.attributes.position;
+        const normals = new Float32Array(data.count * 3);
+        const colors = new Float32Array(data.count * 3);
+        const p = new T.Vector3(),
+            light = new T.Color(fruit.skin),
+            dark = new T.Color(0x184927),
+            shade = new T.Color();
+        for (let i = 0; i < data.count; i++) {
+            p.fromBufferAttribute(data, i)
+                .normalize()
+                .toArray(normals, i * 3);
+            const stripe = Math.cos(9 * Math.atan2(p.z, p.x) + 0.65 * Math.sin(p.y * 10));
+            shade
+                .copy(light)
+                .lerp(dark, fruit.striped ? Math.max(0, stripe) * 0.9 : 0)
+                .toArray(colors, i * 3);
+        }
+        geometry.setAttribute('normal', new T.BufferAttribute(normals, 3));
+        geometry.setAttribute('color', new T.BufferAttribute(colors, 3));
+        return new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.52 });
+    }
+    mesh(data, fruit, skin) {
         const geometry = new T.BufferGeometry();
         geometry.setAttribute('position', new T.BufferAttribute(data, 3));
-        geometry.computeVertexNormals();
-        const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({ color, roughness: 0.65 }));
+        if (!skin) geometry.computeVertexNormals();
+        const material = skin
+            ? this.skinMaterial(geometry, fruit)
+            : new T.MeshStandardMaterial({ color: fruit.flesh, roughness: 0.55 });
+        const mesh = new T.Mesh(geometry, material);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         return mesh;
     }
     whole(fruit) {
         const group = new T.Group();
-        const skin = new T.Mesh(
-            new T.SphereGeometry(fruit.radius, 24, 16),
-            new T.MeshStandardMaterial({ color: fruit.skin, roughness: 0.52 }),
-        );
+        const geometry = new T.SphereGeometry(fruit.radius, 24, 16);
+        const skin = new T.Mesh(geometry, this.skinMaterial(geometry, fruit));
         skin.castShadow = true;
         skin.receiveShadow = true;
         group.add(skin);
+        if (fruit.bare) return group;
         const stem = new T.Mesh(
             new T.CylinderGeometry(fruit.radius * 0.035, fruit.radius * 0.065, fruit.radius * 0.21, 8),
             new T.MeshStandardMaterial({ color: 0x68472c }),
@@ -64,7 +88,7 @@ export class FruitView extends T.Group {
             this.objects = split
                 ? FruitShape.cut(fruit.radius, fruit.point, fruit.normal).map(({ skin, flesh }) => {
                       const group = new T.Group();
-                      group.add(this.mesh(skin, fruit.skin), this.mesh(flesh, fruit.flesh));
+                      group.add(this.mesh(skin, fruit, true), this.mesh(flesh, fruit, false));
                       return group;
                   })
                 : [this.whole(fruit)];

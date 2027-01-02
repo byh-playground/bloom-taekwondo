@@ -37,7 +37,7 @@ try {
     await p.locator('#panel[open]').waitFor();
     assert.equal(await p.locator('#heading').textContent(), '패배');
 
-    await p.getByRole('button', { name: '결정타 다시 보기' }).click();
+    await p.getByRole('button', { name: '장외 다시 보기' }).click();
     await p.waitForFunction(() => document.body.dataset.screen === 'replay');
     await p.locator('#finish').click();
     await p.locator('#panel[open]').waitFor();
