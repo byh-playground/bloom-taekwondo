@@ -29,21 +29,28 @@ class Match {
             else if (!this.ended && !this.clock.running) this.clock.start();
         } else if (!this.ended && this.mode !== 'demo') this.seat.apply(this.world, data);
     }
+    demonstrate() {
+        const w = this.world;
+        const aim = (x, y) =>
+            this.seat.apply(w, { type: 'blade', value: { kind: 'hover', point: { x, y, rayX: 0.61, rayY: 0.5 } } });
+        const cue = w.incoming();
+        if (cue && this.block === undefined) aim(cue.x * 0.71, cue.y * 0.71);
+        if (w.result?.impulse) this.block ??= this.tick;
+        if (this.block === undefined) return;
+        const elapsed = this.tick - this.block;
+        if (elapsed === 0) aim(-1.1, 0.62);
+        if (elapsed === 9) this.seat.apply(w, { type: 'blade', value: { kind: 'heavy' } });
+        if (elapsed === 76) aim(1.15, 0.2);
+        if (elapsed === 91) this.seat.apply(w, { type: 'blade', value: { kind: 'light' } });
+    }
     advance(due) {
         const w = this.world;
         for (let n = 0; n < due && !this.ended; n++) {
             const slow = w.cut && !w.pause && w.cut.age < 0.24 * HZ;
-            if (this.mode === 'demo' && !w.cut) {
-                if (w.warning && !w.blades[0].attack) {
-                    const pose = w.rival.plan;
-                    if (pose) w.input('hover', { x: pose.x * 0.55, y: pose.y * 0.55 });
-                }
-                if (this.tick % 180 === 95) w.input('hover', { x: -1.1, y: 0.62 });
-                if (this.tick % 180 === 110) w.input('heavy');
-            }
+            if (this.mode === 'demo' && !w.cut) this.demonstrate();
             this.tick++;
             for (let i = 0; i < (slow ? 1 : HZ / 60); i++) w.step(this.seat.move);
-            if ((this.mode === 'demo' && w.cut) || w.cut?.finished) {
+            if (w.cut?.finished) {
                 this.ended = true;
                 this.clock.stop();
             }

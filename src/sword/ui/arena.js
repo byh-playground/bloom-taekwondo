@@ -82,7 +82,6 @@ export class Arena {
             if (data.failed) return this.duel.fail();
             const local = data.local;
             if (!local) return;
-            if (local.ended && this.mode === 'demo') return this.restartDemo();
             this.latest = local;
             for (const frame of data.confirmed ?? []) {
                 this.bindInjuries(frame);
@@ -93,6 +92,7 @@ export class Arena {
             if (!local.net && this.mode !== 'demo') this.replay.record(local);
             if (!local.ended) return;
 
+            if (this.mode === 'demo') return this.restartDemo();
             this.result();
         };
     }

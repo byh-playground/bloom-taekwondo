@@ -244,7 +244,7 @@ function present(data) {
         lastId = flash = 0;
         steel.reset();
     }
-    if (arena.mode !== 'demo' && data.phase === 'swing' && state?.phase !== 'swing') swing(data.kind === 'heavy');
+    if (data.phase === 'swing' && state?.phase !== 'swing') swing(data.kind === 'heavy');
 
     data.injuries.forEach((injury, i) => {
         if (injury?.surfaces !== state?.injuries[i]?.surfaces) fragments[i].begin(injury);
@@ -376,7 +376,7 @@ function frame() {
     target.visible = controls && !state.cut && !!p;
     if (p) target.position.copy(p);
     if (result && result.id !== lastId) {
-        if (arena.mode !== 'demo') impactSound(result);
+        impactSound(result);
         lastId = result.id;
         flash = performance.now() + 850;
     }
