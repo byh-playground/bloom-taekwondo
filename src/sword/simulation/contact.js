@@ -38,6 +38,9 @@ export class EdgeSweep {
         this.length = length;
         this.hz = hz;
     }
+    accepts(hit) {
+        return canSever(hit);
+    }
     sample(blade, active, injury = null, bodies = blade.foe.bodies) {
         const dir = blade.direction(),
             hand = new V().copy(blade.body.translation());
@@ -107,7 +110,7 @@ export class EdgeSweep {
                 };
                 if (!this.best || depth / radius > this.best.depth / this.best.radius) this.best = hit;
                 // An earlier wound on this arm cannot remove the other hand.
-                if ((!injury || Math.floor(injury.part / 3) !== Math.floor(part / 3)) && canSever(hit)) return hit;
+                if ((!injury || Math.floor(injury.part / 3) !== Math.floor(part / 3)) && this.accepts(hit)) return hit;
             }
             this.contacts[part] = trace;
         }

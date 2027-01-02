@@ -30,17 +30,17 @@ class Sweep extends T.Mesh {
         this.samples = [];
         this.point = new T.Vector3();
     }
-    update(blade, tick) {
+    update(blade, tick, activeOnly = false) {
         const samples = this.samples;
         if (!blade || reduced.matches) samples.length = 0;
-        else if (blade.cutting || (blade.phase === 'swing' && blade.target)) {
+        else if (blade.cutting || (!activeOnly && blade.phase === 'swing' && blade.target)) {
             const heavy = blade.kind === 'heavy';
             if (tick !== samples.at(-1)?.tick) {
                 if (tick - samples.at(-1)?.tick > 4) samples.length = 0;
                 samples.push({ tick, hand: blade.hand, tip: blade.tip, heavy });
             }
         }
-        const span = samples.at(-1)?.heavy ? 10 : 6;
+        const span = activeOnly ? 4 : samples.at(-1)?.heavy ? 10 : 6;
         while (samples.length && tick - samples[0].tick > span) samples.shift();
         this.visible = samples.length > 1;
         if (!this.visible) return;
@@ -87,7 +87,7 @@ export class SteelEffects {
     }
     record(state) {
         const tick = state.tick;
-        this.trails[0].update(state, tick);
+        this.trails[0].update(state, tick, !!state.fruit);
         this.trails[1].update(state.opponent, tick);
     }
     update(state, camera) {

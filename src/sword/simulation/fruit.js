@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 as V } from 'three';
 import { SwordLab, HZ, GUARD, LENGTH } from './world.js';
-import { EdgeSweep } from './contact.js';
+import { EdgeSweep, MIN_EDGE_SPEED } from './contact.js';
 import { FruitShape } from './fruit-shape.js';
 
 const stages = [
@@ -20,6 +20,24 @@ const stages = [
     { radius: 0.34, skin: 0x357c3d, flesh: 0xef4f64, striped: true, bare: true, kind: 'falling', name: '수박' },
 ];
 const total = stages.flat().length;
+
+// The steel edge still needs a committed, correctly oriented, fast stroke.
+// Fruit flesh is not a reinforced human segment: after the blade centreline
+// penetrates a full visible half blade-width, the plane has passed into the
+// rind and made a real slice. A shallow touch or side-on motion is not a cut.
+// The existing sword mesh is 0.047 m across its edge (see sword renderer).
+export class FruitEdgeSweep extends EdgeSweep {
+    accepts({ speed, alignment, incidence, depth, radius }) {
+        const edgeHalfWidth = 0.047 / 2;
+        return (
+            speed >= MIN_EDGE_SPEED &&
+            alignment >= 0.68 &&
+            incidence >= 0.42 &&
+            depth >= edgeHalfWidth &&
+            depth < radius + 1e-6
+        );
+    }
+}
 
 class FruitTarget {
     constructor(world, recipe, id, center) {
@@ -52,7 +70,7 @@ class FruitTarget {
         const attack = blade.attack;
         if (this.attack !== attack) {
             this.attack = attack;
-            this.sweep = new EdgeSweep(GUARD, LENGTH, HZ);
+            this.sweep = new FruitEdgeSweep(GUARD, LENGTH, HZ);
         }
         return this.sweep.sample(blade, !!attack.stroke?.active, null, [this.body]);
     }
@@ -162,13 +180,28 @@ export class FruitLab extends SwordLab {
             }
             a.hit = this.fruits.every((fruit) => !fruit.body);
         }
-        if (a.stroke ? a.stroke.done() : true) blade.attack = null;
+        if (a.stroke ? a.stroke.done() : true) {
+            const brush = this.fruits.find((f) => f.body && f.attack === a && f.sweep.best);
+            if (brush && !this.fruits.some((f) => f.attack === a && f.pieces)) {
+                this.result = { id: ++this.serial, label: '스침 · 절단되지 않음' };
+            }
+            blade.attack = null;
+        }
     }
     step(move) {
         if (this.finished) return;
         if (!this.pause) for (const fruit of this.fruits) if (fruit.body) fruit.step();
         super.step(move);
-        if (this.fruits.every((fruit) => !fruit.body || fruit.ageMs >= 6500)) {
+        // Do not leave an expired target visible yet immune during the
+        // post-result interval. Only actual cut pieces linger.
+        for (const fruit of this.fruits) {
+            if (fruit.body && fruit.ageMs >= 6500) {
+                fruit.dispose();
+                fruit.body = null;
+                fruit.expired = true;
+            }
+        }
+        if (this.fruits.every((fruit) => !fruit.body)) {
             this.wait += 1000 / HZ;
             if (this.wait >= 800) {
                 for (const fruit of this.fruits) fruit.dispose();
@@ -182,8 +215,8 @@ export class FruitLab extends SwordLab {
         return {
             ...super.snapshot(),
             fruit: {
-                target: (this.fruits.find((f) => f.body) ?? this.fruits[0])?.snapshot(),
-                targets: this.fruits.map((f) => f.snapshot()),
+                target: (this.fruits.find((f) => f.body) ?? this.fruits.find((f) => !f.expired))?.snapshot(),
+                targets: this.fruits.filter((f) => !f.expired).map((f) => f.snapshot()),
                 index: Math.min(this.index + 1, stages.length),
                 total,
                 cuts: this.score[0],
