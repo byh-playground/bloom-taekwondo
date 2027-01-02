@@ -230,7 +230,7 @@ for (const rtt of [0, 50, 100, 200]) {
                 },
             }),
     );
-    for (let n = 0; n < 2200; n++, now += 5) {
+    for (let n = 0; n < 4000; n++, now += 5) {
         while (packets.length && packets[0].at <= now) {
             const p = packets.shift();
             listeners[p.target](p.bytes);
@@ -248,13 +248,15 @@ for (const rtt of [0, 50, 100, 200]) {
                 log.push({ id: a.result.id, boundary: last, impulse: a.result.transfer, score: a.score });
         }
         if (n % 10 || !peers.every((p) => p.session.ready)) continue;
-        if (tick >= 80) {
-            if (peers.every((p) => p.session.confirmedBoundary === 80)) break;
+        if (tick >= 180) {
+            if (peers.every((p) => p.session.confirmedBoundary === 180)) break;
             continue;
         }
         if (tick === 0) for (const p of peers) p.input('move', { x: 0, z: -1 });
         if (tick === 11) for (const p of peers) p.input('move', { x: 0, z: 0 });
-        if (tick === 15) {
+        if (tick === 80) peers[0].input('move', { x: 0, z: -1 });
+        if (tick === 94) peers[0].input('move', { x: 0, z: 0 });
+        if (tick === 15 || tick === 98) {
             peers[0].input('blade', { kind: 'hover', point: { x: 0, y: -1.1, rayX: 0.61, rayY: 0.5 } });
             peers[0].input('blade', { kind: 'heavy' });
         }
@@ -274,11 +276,19 @@ for (const rtt of [0, 50, 100, 200]) {
         a.session.metrics.rollbacks,
         b.session.metrics.rollbacks,
     );
-    assert.equal(last, 80);
+    assert.equal(last, 180);
     assert.equal(a.session.getStateHash(), b.session.getStateHash());
     contactHash ??= a.session.getStateHash();
     assert.equal(contactHash, a.session.getStateHash());
-    assert.deepEqual(log, [{ id: 1, boundary: 25, impulse: 201.096, score: [1, 0] }]);
+    assert.deepEqual(log, [
+        { id: 1, boundary: 25, impulse: 201.096, score: [1, 0] },
+        { id: 2, boundary: 108, impulse: 201.096, score: [2, 0] },
+    ]);
+    assert.ok(a.resultConfirmed && b.resultConfirmed);
+    assert.equal(a.adapter.end, 148);
+    assert.equal(a.adapter.end, b.adapter.end);
+    assert.equal(a.adapter.frame.ring.loss, 'opponent');
+    assert.equal(b.adapter.frame.ring.loss, 'player');
     peers.forEach((p) => p.close());
 }
 
