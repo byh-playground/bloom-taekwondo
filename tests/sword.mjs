@@ -409,15 +409,61 @@ for (const [cycle, side] of [-1, 1, 0].entries()) {
 }
 console.log('Four guard boundaries, locked swing origins and extended guard vulnerability passed.');
 
-// Same timing after the same block. Only moving out enables a riposte.
+// Measure the simulated edge in the same plane as the pointer, including
+// camera depth. The opponent stays idle and supplies no attack direction.
+{
+    const duel = new SwordLab({ sparring: false });
+    const blade = duel.blades[0];
+    const rayX = 0.61,
+        rayY = 0.5;
+    for (let i = 0; i < 16; i++) {
+        const angle = (i * Math.PI) / 8;
+        const x = Math.cos(angle),
+            y = Math.sin(angle);
+        duel.input('hover', { x: x * 0.5, y: y * 0.5, rayX, rayY });
+        for (let t = 0; t < 80; t++) duel.step();
+        const edge = blade.direction(),
+            depth = edge.dot(blade.forward);
+        const u = edge.dot(blade.lateral) + depth * rayX,
+            v = edge.y + depth * rayY;
+        assert.ok(Math.abs(u * x + v * y) < Math.sin(Math.PI / 90) * Math.hypot(u, v), 'guard tangent ' + i);
+    }
+    const held = blade.desired();
+    duel.input('hover', { x: 0, y: 0, rayX, rayY });
+    duel.step();
+    assert.ok(held.angleTo(blade.desired()) < 1e-6);
+    duel.world.free();
+}
+
+// A level low guard must intercept a rising heavy cut before the leg.
+{
+    const duel = new DirectionFixture();
+    duel.rival.index = 7;
+    let respond;
+    for (let tick = 0; tick < 340 && !duel.result; tick++) {
+        duel.step();
+        if (duel.warning) respond ??= tick + 12;
+        if (tick === respond) duel.input('hover', { x: 0, y: -0.5, rayX: 0.61, rayY: 0.5 });
+    }
+    assert.ok(duel.result?.impulse > 0);
+    assert.deepEqual(duel.score, [0, 0]);
+    duel.world.free();
+}
+
+// The same guard also lets a recovered opponent catch a late riposte.
 for (const kind of ['light', 'heavy'])
-    for (const extend of [false, true]) {
+    for (const [extend, delay] of [
+        [false, 20],
+        [true, 20],
+        [false, 24],
+        [true, 24],
+    ]) {
         const duel = new DirectionFixture();
         let block;
         for (let t = 0; t < 375; t++) {
             if (t === 42) duel.input('hover', { x: -0.68, y: 0 });
             if (extend && t === block + 2) duel.input('hover', { x: -1.24, y: 0 });
-            if (t === block + 24) {
+            if (t === block + delay) {
                 duel.input(kind);
                 assert.equal(!!duel.blades[0].attack, extend);
                 if (!extend) break;
@@ -427,7 +473,8 @@ for (const kind of ['light', 'heavy'])
             if (duel.result?.id === 2) break;
         }
         assert.ok(block);
-        assert.deepEqual(duel.score, [Number(extend), 0]);
+        assert.deepEqual(duel.score, [Number(extend && delay === 20), 0]);
+        if (extend && delay === 24) assert.ok(duel.result.id === 2 && duel.result.impulse > 0);
         if (!extend) assert.equal(duel.result.label, '막기');
         duel.world.free();
     }
