@@ -11,6 +11,9 @@ const suites = {
     'sword-online': [new RegExp('^src/(sword|shared)/')],
     'showcase-effects': [/^src\/(judo|sword)\//],
     'sword-touch': [/^src\/sword\//],
+    'sword-fruit': [/^src\/sword\//],
+    'sword-ring': [/^src\/sword\//],
+    'sword-ring-online': [/^src\/sword\//],
     pwa: [/^sdk\/(browser-build|pwa|loader)/, /^assets\/(icon|share)\./, /^build\.mjs$/, /\/installation\.js$/],
     feedback: [
         /^sdk\/particles\.js$/,

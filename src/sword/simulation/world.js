@@ -1,3 +1,4 @@
+import { WoodenRing } from './wooden-ring.js';
 import { Rival } from '../ai/rival.js';
 import { Stroke } from './stroke.js';
 import { Blade, clip, duration } from './blade.js';
@@ -18,13 +19,14 @@ export class SwordLab {
     pause = 0;
     result = null;
     serial = 0;
-    constructor({ dual = false, sparring = true, separation = sparring ? 3.2 : 1.34 } = {}) {
+    constructor({ dual = false, sparring = true, separation = sparring ? 3.2 : 1.34, ring = false } = {}) {
         this.dual = dual;
+        this.ring = ring ? new WoodenRing() : null;
         const world = this.world;
         world.timestep = 1 / HZ;
         world.maxCcdSubsteps = 4;
         const floor = world.createCollider(
-            RAPIER.ColliderDesc.cuboid(8, 0.05, 8)
+            (this.ring ? RAPIER.ColliderDesc.cylinder(0.05, this.ring.radius) : RAPIER.ColliderDesc.cuboid(8, 0.05, 8))
                 .setTranslation(0, -0.05, 0)
                 .setFriction(0.2)
                 .setCollisionGroups(0x20015),
@@ -43,6 +45,9 @@ export class SwordLab {
         this.blades = [new Blade(world, this.actors[0], this.actors[1], 1)];
         if (sparring) this.blades.push(new Blade(world, this.actors[1], this.actors[0], -1));
     }
+    get ended() {
+        return this.ring?.finished(this.elapsed / HZ) || this.cut?.finished;
+    }
     place(p) {
         if (!this.cut) this.blades[0].place(p);
     }
@@ -50,7 +55,7 @@ export class SwordLab {
         if (!this.cut) this.blades[0].strike(p);
     }
     input(kind, value, seat = 0) {
-        if (!this.cut) this.blades[seat]?.input(kind, value);
+        if (!this.cut && !this.ring?.loss) this.blades[seat]?.input(kind, value);
     }
     incoming(seat = 0) {
         const rival = this.blades[1 - seat];
@@ -74,6 +79,7 @@ export class SwordLab {
             this.rival.reset();
         } else this.rival.step(this.blades[0], rival, distance);
         this.warning = this.rival.plan ? Stroke.directions[Stroke.mark(this.rival.plan)] : null;
+        this.ring?.steer(move, rival.owner.root, gap.normalize(), distance, true);
         return move;
     }
     clash() {
@@ -130,8 +136,28 @@ export class SwordLab {
                 a.stroke ? a.stroke.active : a.age >= duration * 0.35,
                 this.wounds[1 - i],
             );
-            const hit = sever ?? (finished || a.stroke?.phase === 'recover' ? a.sweep.best : null);
-            if (hit) {
+            const hit = this.ring
+                ? (sever ?? a.sweep.best)
+                : (sever ?? (finished || a.stroke?.phase === 'recover' ? a.sweep.best : null));
+            if (hit && this.ring) {
+                const impulse = this.ring.strike(blade, hit, a.stroke?.kind ?? 'heavy');
+                if (impulse) {
+                    a.hit = true;
+                    this.score[i]++;
+                    this.result = {
+                        id: ++this.serial,
+                        pos: hit.pos,
+                        metrics: hit,
+                        at: this.elapsed,
+                        victim: 1 - i,
+                        kind: a.stroke?.kind ?? 'heavy',
+                        label: '목검 타격',
+                        transfer: impulse,
+                    };
+                    this.anchors[1 - i] = null;
+                }
+            }
+            if (hit && !this.ring) {
                 const { part, pos } = hit;
                 const area = part === 2 ? '머리' : part < 2 ? '몸통' : part < 9 ? '다리' : '팔';
                 a.hit = true;
@@ -207,6 +233,7 @@ export class SwordLab {
         }
     }
     step(move = new V(), second = null) {
+        if (this.ended) return;
         this.elapsed++;
         if (this.pause > 0) {
             this.pause--;
@@ -228,6 +255,10 @@ export class SwordLab {
             attacker.finish(state);
             return;
         }
+        if (this.ring?.loss) {
+            move = new V();
+            second = new V();
+        }
         const other = second ? this.blades[1].vector(-second.z, 0, second.x) : this.opponent();
 
         for (const blade of this.blades) {
@@ -243,23 +274,31 @@ export class SwordLab {
             if (!this.anchors[i] || walking || p.recovering) this.anchors[i] = p.root.clone();
             const correction = this.anchors[i].clone().sub(p.root).multiplyScalar(8).clampLength(0, 0.48);
             const cmd = p.motionCommand({
-                move: walking ? input.clone().clampLength(0, 1).multiplyScalar(TUNING.walkSpeed) : correction,
+                move: walking
+                    ? input.clone().clampLength(0, 1).multiplyScalar(TUNING.walkSpeed)
+                    : this.ring
+                      ? new V()
+                      : correction,
             });
-            for (const k of ['x', 'z']) if (Math.abs(p.root[k]) > 2.5 && cmd.move[k] * p.root[k] > 0) cmd.move[k] = 0;
+            if (!this.ring)
+                for (const k of ['x', 'z'])
+                    if (Math.abs(p.root[k]) > 2.5 && cmd.move[k] * p.root[k] > 0) cmd.move[k] = 0;
             return p.prepare({ ...cmd, face: foe.root });
         });
         this.world.step();
         this.actors.forEach((p, i) => p.finish(states[i]));
 
-        this.clash();
+        if (!this.ring?.loss) this.clash();
         this.blades.forEach((blade, i) => {
-            if (!this.cut) this.contact(blade, i);
+            if (!this.cut && !this.ring?.loss) this.contact(blade, i);
         });
+        this.ring?.settle(this.actors, this.elapsed / HZ);
     }
     capture() {
         const injury = (w) => w && [w.age, w.victim, w.part, w.point, w.normal];
         return {
             elapsed: this.elapsed,
+            ring: this.ring?.capture(),
             anchors: this.anchors,
             score: this.score,
             pause: this.pause,
@@ -283,6 +322,7 @@ export class SwordLab {
             result: this.result,
             serial: this.serial,
         } = state);
+        if (this.ring) this.ring.load(state.ring);
         this.wounds = injuries.slice(0, 2);
         this.cut = injuries[2];
         injuries.forEach((w, i) => w?.rebind(this.world, state.injuries[i][0]));
@@ -319,6 +359,7 @@ export class SwordLab {
         return {
             recoveries: order.map((i) => this.actors[i].recoveryMode),
             players: order.map((i) => (this.cut?.victim === i ? this.cut.parts : this.actors[i].snapshot().parts)),
+            ring: this.ring?.frame(this.actors, seat),
             cut: injury(this.cut),
             wounds: order.map((i) => (this.cut?.victim === i ? null : injury(this.wounds[i]))),
             ...own,

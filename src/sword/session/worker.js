@@ -1,4 +1,5 @@
 import { SwordLab, HZ, READY } from '../simulation/world.js';
+import { FruitLab } from '../simulation/fruit.js';
 import { OnlineMatch } from './online-match.js';
 import { Seat } from '../input/seat.js';
 import { createDeadlineScheduler } from '../../../sdk/simloop.js';
@@ -10,7 +11,8 @@ class Match {
     constructor(mode, epoch) {
         this.epoch = epoch;
         this.mode = mode;
-        this.world = new SwordLab({ sparring: mode !== 'practice' });
+        this.world =
+            mode === 'fruit' ? new FruitLab() : new SwordLab({ sparring: mode !== 'practice', ring: mode === 'ring' });
         this.clock = createDeadlineScheduler({
             getIntervalMs: () => 1000 / 60,
             maxBacklogTicks: 6,
@@ -50,7 +52,7 @@ class Match {
             if (this.mode === 'demo' && !w.cut) this.demonstrate();
             this.tick++;
             for (let i = 0; i < (slow ? 1 : HZ / 60); i++) w.step(this.seat.move);
-            if (w.cut?.finished) {
+            if (w.ended) {
                 this.ended = true;
                 this.clock.stop();
             }

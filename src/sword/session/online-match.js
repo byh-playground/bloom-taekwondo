@@ -17,6 +17,7 @@ export class OnlineMatch {
         });
         this.duel = new SwordSession({
             seat: value === 'guest' ? 'b' : 'a',
+            ring: id.startsWith('sword-ring:'),
             id,
             transport: this.peer,
             clock: () => performance.now(),
@@ -93,6 +94,7 @@ export class OnlineMatch {
             ...base,
             recoveries: stable.frame.recoveries,
             score: stable.frame.score,
+            ring: stable.frame.ring,
             result: stable.frame.result,
             ended: done,
             net: { tick: s.tick, confirmed: boundary, rollbacks: s.metrics.rollbacks, direct: this.peer.direct },

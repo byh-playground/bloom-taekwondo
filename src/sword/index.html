@@ -137,6 +137,13 @@
             footer {
                 pointer-events: none;
             }
+            .fruit-control-help,
+            body[data-mode='fruit'] .duel-control-help {
+                display: none;
+            }
+            body[data-mode='fruit'] .fruit-control-help {
+                display: inline;
+            }
             #stick {
                 display: none;
             }
@@ -648,7 +655,8 @@
                     padding: 0;
                 }
                 #main-menu #other button {
-                    font-size: 14px;
+                    font-size: clamp(10px, 3vw, 14px);
+                    white-space: nowrap;
                     flex-direction: column;
                     gap: 4px;
                     padding: 10px 0;
@@ -724,7 +732,10 @@
         <div id="status" role="status">선수 불러오는 중…</div>
         <footer>
             <span><b>마우스 이동</b>검날 중심</span
-            ><span>안쪽 막기　<b>바깥 베기</b>　<b style="color: #ffab77">주황</b>상대 공격</span
+            ><span class="duel-control-help"
+                >안쪽 막기　<b>바깥 베기</b>　<b style="color: #ffab77">주황</b>상대 공격</span
+            >
+            <span class="fruit-control-help">안쪽 자세 조정　<b>바깥 베기</b></span
             ><span><b>좌클릭</b>베기　<b>우클릭</b>강베기</span><span><b>WASD</b>이동</span>
         </footer>
 
@@ -755,12 +766,23 @@
                         <path d="M3 14h22" /></svg
                     >온라인 1대1
                 </button>
+                <button id="ring-start">
+                    <svg viewBox="0 0 28 28">
+                        <ellipse cx="14" cy="18" rx="12" ry="5" />
+                        <path d="M6 11l11-8 3 4-11 8m-4-7 6 8" /></svg
+                    >목검 장외전
+                </button>
                 <button id="practice">
                     <svg viewBox="0 0 28 28">
                         <circle cx="14" cy="14" r="10" />
                         <circle cx="14" cy="14" r="5" />
                         <path d="M14 1v6m0 14v6M1 14h6m14 0h6" /></svg
                     >자유 연습
+                </button>
+                <button id="fruit" disabled>
+                    <svg viewBox="0 0 28 28">
+                        <path d="M14 7c-7-5-12 1-10 10s8 11 10 7c2 4 8 2 10-7S21 2 14 7zm0 0q0-5 5-6M4 22L24 4" /></svg
+                    >절단전
                 </button>
                 <button id="guide-open" disabled>
                     <svg viewBox="0 0 28 28"><path d="M14 7Q8 3 2 6v16q6-3 12 1 6-4 12-1V6q-6-3-12 1v16" /></svg>조작법
