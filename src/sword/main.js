@@ -1,3 +1,4 @@
+import { SteelEffects } from './view/steel-effects.js';
 import { createDOMInput } from '../../sdk/input.js';
 import { DuelResponse } from '../shared/duel-response.js';
 import { SwordFace } from './view/face.js';
@@ -83,35 +84,7 @@ const control = ring(0x42ffdd, 0.056),
 const facing = new V(1, 0, 0);
 const vertical = new V(0, 1, 0);
 const directionNames = Stroke.directions;
-class CutTrail {
-    constructor(color) {
-        const geo = new T.BufferGeometry();
-        this.samples = [];
-        this.vertices = new T.BufferAttribute(new Float32Array(12 * 18), 3);
-        geo.setAttribute('position', this.vertices);
-        this.mesh = new T.Mesh(
-            geo,
-            new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, side: T.DoubleSide, depthWrite: false }),
-        );
-        this.mesh.frustumCulled = false;
-        scene.add(this.mesh);
-    }
-    update(blade, now) {
-        if (blade?.target && (!blade.kind || blade.cutting))
-            this.samples.push({ root: new V().copy(blade.hand).lerp(blade.tip, 0.43), tip: blade.tip, time: now });
-        while (this.samples.length && (this.samples.length > 13 || now - this.samples[0].time > 108))
-            this.samples.shift();
-        let n = 0;
-        for (let i = 1; i < this.samples.length; i++) {
-            const a = this.samples[i - 1],
-                b = this.samples[i];
-            for (const p of [a.root, a.tip, b.tip, a.root, b.tip, b.root]) this.vertices.setXYZ(n++, p.x, p.y, p.z);
-        }
-        this.vertices.needsUpdate = true;
-        this.mesh.geometry.setDrawRange(0, n);
-    }
-}
-const trails = [new CutTrail(0x66ffef), new CutTrail(0xff833b)];
+const steel = new SteelEffects(scene);
 const marks = directionNames.map((_, i) => {
     const arc = new T.Mesh(
         new T.RingGeometry(
@@ -133,14 +106,6 @@ const marks = directionNames.map((_, i) => {
     arc.add(warning);
     scene.add(arc);
     return arc;
-});
-const sparks = Array.from({ length: 14 }, (_, i) => {
-    const mesh = box(0.12, 0.014, 0.012, i % 2 ? 0xffba42 : 0xffffd2, 0, 0, 0, scene, true);
-    mesh.visible = false;
-    mesh.material.depthTest = false;
-    mesh.material.transparent = true;
-    mesh.renderOrder = 12;
-    return mesh;
 });
 const worker = new Worker(URL.createObjectURL(new Blob([WORKER_CODE], { type: 'text/javascript' })));
 worker.onerror = () =>
@@ -277,6 +242,7 @@ function present(data) {
     if (data === state) return;
     if (data.tick < (state?.tick || 0)) {
         lastId = flash = 0;
+        steel.reset();
     }
     if (arena.mode !== 'demo' && data.phase === 'swing' && state?.phase !== 'swing') swing(data.kind === 'heavy');
 
@@ -284,6 +250,7 @@ function present(data) {
         if (injury?.surfaces !== state?.injuries[i]?.surfaces) fragments[i].begin(injury);
     });
     if (data.net) response.receive(data.phase);
+    steel.record(data);
     state = data;
     if (!ready) {
         ready = true;
@@ -371,8 +338,7 @@ function frame() {
         rivalSword.quaternion.setFromUnitVectors(new V(1, 0, 0), new V().subVectors(rival.tip, rival.hand).normalize());
     }
     const now = performance.now();
-    trails[0].update(state, now);
-    trails[1].update(rival, now);
+    steel.update(state, camera);
     glow.visible = state.cutting && !state.cut;
     marks.forEach((mark, i) => {
         mark.visible = controls && !state.cut;
@@ -422,21 +388,6 @@ function frame() {
         impact.material.opacity = (remain - 530) / 320;
     }
 
-    sparks.forEach((mesh, i) => {
-        mesh.visible = !!result?.impulse && remain > 600;
-        if (!mesh.visible) return;
-        const t = (850 - remain) / 250,
-            angle = i * 2.4,
-            radius = (0.06 + t * 0.52) * (0.64 + (i % 4) * 0.14);
-        mesh.position
-            .set(radius * Math.cos(angle), radius * Math.sin(angle) - t * t * 0.13, 0)
-            .applyQuaternion(camera.quaternion)
-            .add(result.pos);
-        mesh.quaternion.copy(camera.quaternion);
-        mesh.rotateZ(angle);
-        mesh.scale.x = (1 - t) * 1.35;
-        mesh.material.opacity = 1 - t * t;
-    });
     const incoming = !state.cut && (state.warning || rival?.target);
     const action = state.kind === 'heavy' ? '강베기' : '베기';
     const label = state.cut

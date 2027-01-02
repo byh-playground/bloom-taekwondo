@@ -37,3 +37,18 @@ cloth.pose(parts);
 assert.notDeepEqual(position.array, before);
 assert(position.array.every(Number.isFinite) && normal.array.every(Number.isFinite));
 console.log('One closed dobok surface follows the pose without mutating rig transforms.');
+
+// With a loaded grip, the hand can move out of line with the forearm.
+// Each terminal ring still surrounds its own wrist or ankle.
+for (const index of [5, 8, 11, 14]) {
+    const end = parts[index];
+    end.position.x += 0.055;
+    const expected = new Vector3(0, index < 9 ? -0.066 : -0.032, 0).applyQuaternion(end.quaternion).add(end.position);
+    cloth.pose(parts, true);
+    const cap = cloth.ranges.findLast((range) => range.part === index - 1);
+    const rim = new Set(indices.slice(cap.start, cap.end));
+    const center = new Vector3();
+    for (const id of rim) center.add(new Vector3().fromBufferAttribute(position, id));
+    assert.ok(center.divideScalar(rim.size).distanceTo(expected) < 1e-5);
+    assert.ok(normal.array.every(Number.isFinite));
+}
