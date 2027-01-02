@@ -1,7 +1,7 @@
 {
     "name": "bloom-taekwondo",
     "type": "module",
-    "version": "0.14.0",
+    "version": "0.14.1",
     "private": true,
     "engines": {
         "node": ">=24"
@@ -11,7 +11,7 @@
         "build": "node build.mjs",
         "review:motion": "node tools/review/render.mjs",
         "preview:opening": "node tools/opening.mjs",
-        "test": "node tests/verification-plan.test.mjs && node tests/finish-replay.mjs && node tests/replay-history.mjs && node tests/replay-camera.mjs && node tests/eyes.mjs && node tests/rivals.mjs && node tests/dobok.mjs && node tests/combat.mjs && node tests/combat-depth.mjs && node tests/boards.mjs && node tests/board-arcade.mjs && node tests/moving-boards.mjs && node tests/chase-view.mjs && node tests/ring-match.mjs && node tests/board-effects.mjs && node tests/kick-aim.mjs && node tests/dojang.mjs && node tests/footwork.bench.mjs && node tests/walking-balance.mjs && node tests/running-kick.mjs && node tests/reaction.bench.mjs && node tests/recovery.bench.mjs && node tests/targets.mjs && node tests/duel-input.mjs && node tests/duel-rollback.mjs && node tests/online-pose.mjs && node tests/online-admission.mjs && node tests/online-ring.mjs && node tests/rematch.mjs && node tests/local-authority.mjs && node tests/judo.mjs && node tests/judo-world.mjs && node tests/judo-round.mjs && node tests/judo-rollback.mjs && node tests/sword.mjs && node tests/sword-rollback.mjs && node tests/sword-fruit.mjs && node tests/sword-ring.mjs",
+        "test": "node tests/verification-plan.test.mjs && node tests/finish-replay.mjs && node tests/replay-history.mjs && node tests/replay-camera.mjs && node tests/eyes.mjs && node tests/rivals.mjs && node tests/dobok.mjs && node tests/combat.mjs && node tests/combat-depth.mjs && node tests/boards.mjs && node tests/board-arcade.mjs && node tests/moving-boards.mjs && node tests/chase-view.mjs && node tests/ring-match.mjs && node tests/board-effects.mjs && node tests/kick-aim.mjs && node tests/dojang.mjs && node tests/footwork.bench.mjs && node tests/walking-balance.mjs && node tests/running-kick.mjs && node tests/reaction.bench.mjs && node tests/recovery.bench.mjs && node tests/targets.mjs && node tests/duel-input.mjs && node tests/duel-rollback.mjs && node tests/online-pose.mjs && node tests/online-admission.mjs && node tests/online-ring.mjs && node tests/rematch.mjs && node tests/local-authority.mjs && node tests/judo.mjs && node tests/judo-world.mjs && node tests/judo-round.mjs && node tests/judo-rollback.mjs && node tests/sword.mjs && node tests/sword-rollback.mjs && node tests/sword-fruit.mjs && node tests/sword-ring.mjs && node tests/sword-ring-replay.mjs",
         "test:judo:browser": "node tests/judo-shot.mjs && node tests/judo-online.browser.mjs",
         "test:browser": "node tests/site.mjs",
         "check:changed": "node tools/check-changed.mjs",

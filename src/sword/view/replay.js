@@ -1,4 +1,5 @@
-import { Vector3 } from 'three';
+import { Vector3, Quaternion } from 'three';
+import { LENGTH } from '../simulation/blade.js';
 import { ReplayTimeline } from '../../dojang/finish-replay.js';
 import { ReplayCamera } from '../../dojang/replay-camera.js';
 import { ReplayHistory } from '../../dojang/replay-history.js';
@@ -69,11 +70,12 @@ export class Replay {
         if (!this.timeline) this.angle = (this.angle % 3) + 1;
     }
     static blade(a, b, t) {
-        return {
-            ...a,
-            hand: new Vector3().copy(a.hand).lerp(b.hand, t),
-            tip: new Vector3().copy(a.tip).lerp(b.tip, t),
-        };
+        const hand = new Vector3().copy(a.hand).lerp(b.hand, t);
+        const axis = new Vector3(1, 0, 0);
+        const rotation = (blade) =>
+            new Quaternion().setFromUnitVectors(axis, new Vector3().subVectors(blade.tip, blade.hand).normalize());
+        const direction = axis.applyQuaternion(rotation(a).slerp(rotation(b), t));
+        return { ...a, hand, tip: hand.clone().addScaledVector(direction, LENGTH) };
     }
     sample(now) {
         if (this.timeline) {
@@ -89,8 +91,7 @@ export class Replay {
             const t = Math.max(0, Math.min(1, (pose.clock - a.clock) / (b.clock - a.clock)));
             const own = Replay.blade(a.snapshot, b.snapshot, t);
             const other = Replay.blade(a.snapshot.opponent, b.snapshot.opponent, t);
-            // Copy the interpolated body coordinates since the timeline reuses
-            // its pose buffers between renders. Keep blade and body on one clock.
+            // Keep blade and body on the same interpolated source clock.
             return {
                 ...own,
                 tick: Math.round(pose.clock * 60),
