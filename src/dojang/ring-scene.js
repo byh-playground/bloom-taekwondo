@@ -185,6 +185,7 @@ export class RingScene {
     #active = false;
     #fallAt;
     #orbit = 0;
+    #heading = 0;
     #reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     constructor(scene, builder, regular) {
         this.#scene = scene;
@@ -271,19 +272,22 @@ export class RingScene {
             this.#chips[i].paint(root, radius, f.clock, falling && !reduced);
         }
     }
-    frame(f, focus, aspect, offset) {
+    frame(f, focus, aspect, offset, heading = 0) {
         const ring = f.match.ring;
         const root = ring.playerFalling ? f.root : ring.opponentFalling ? f.opponent.root : null;
-        if (!root) this.#fallAt = undefined;
-        else if (this.#fallAt == null || f.clock < this.#fallAt) {
+        if (!root) {
+            this.#fallAt = undefined;
+            this.#heading = heading;
+        } else if (this.#fallAt == null || f.clock < this.#fallAt) {
             this.#fallAt = f.clock;
             // If someone goes over the far side, bring its tangent into view.
             // Choose the direction once, never reverse it as the body spins.
-            const angle = Math.atan2(root[0], root[2]);
+            const relative = Math.atan2(root[0], root[2]) - this.#heading;
+            const angle = Math.atan2(Math.sin(relative), Math.cos(relative));
             this.#orbit = Math.sign(angle) * Math.max(0, Math.abs(angle) - 1.31);
         }
         const t = root ? smooth(f.clock - this.#fallAt, 0, 0.36) : 0;
-        const yaw = this.#orbit * t;
+        const yaw = this.#heading + this.#orbit * t;
         offset.set(Math.sin(yaw) * 10, 4.65 - 2 * t, Math.cos(yaw) * 10);
         return RingScene.frame(f, focus, aspect, offset, this.#reduced.matches);
     }

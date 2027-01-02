@@ -5,6 +5,7 @@ import { SwordFace } from './view/face.js';
 import { Arena } from './ui/arena.js';
 import { changeVolume, impactSound, swing } from './audio/steel.js';
 import { PracticeHall } from './view/hall.js';
+import { SwordRingView } from './view/ring-view.js';
 import { Stroke } from './simulation/stroke.js';
 import { CutView } from './view/cut-view.js';
 import { FruitView } from './view/fruit-view.js';
@@ -14,7 +15,7 @@ import { fighter as athleteView } from './view/fighter.js';
 const canvas = document.querySelector('canvas'),
     status = document.querySelector('#status');
 const scene = new T.Scene(),
-    camera = new T.OrthographicCamera(-3, 3, 2, -2, 0.1, 45);
+    camera = new T.OrthographicCamera(-3, 3, 2, -2, 0.1, 65);
 const renderer = new T.WebGLRenderer({ canvas, antialias: true });
 const response = new DuelResponse(canvas);
 renderer.shadowMap.enabled = true;
@@ -41,6 +42,7 @@ function box(w, h, d, color, x, y, z, parent = scene, flat = false) {
 }
 const hall = new PracticeHall();
 scene.add(hall);
+const ringView = new SwordRingView(scene, hall);
 const roots = [new T.Group(), new T.Group()];
 scene.add(...roots);
 const fruitViews = [new FruitView(), new FruitView()];
@@ -263,7 +265,7 @@ function present(data) {
     if (data.net) response.receive(data.phase);
     steel.record(data);
     if (!!data.ring !== !!state?.ring) {
-        hall.showRing(!!data.ring);
+        ringView.select(data.ring);
         bladeMeshes.forEach((meshes, i) =>
             meshes.forEach((mesh, j) => (mesh.material = data.ring ? woodenMaterials[j] : bladeMaterials[i][j])),
         );
@@ -346,8 +348,13 @@ function frame() {
         );
 
     camera.lookAt(mid.x, state.ring?.loss ? Math.min(0.5, mid.y) : 1.16, mid.z);
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
+    if (state.ring) {
+        const heading = Math.atan2(camera.position.x - mid.x, camera.position.z - mid.z);
+        ringView.paint(state, camera, aspect, arena.replay, heading);
+    } else {
+        camera.updateProjectionMatrix();
+        camera.updateMatrixWorld();
+    }
     faces.forEach((face, i) => {
         face.paint(camera, state);
         if (i === 1 && state.fruit) face.head.visible = false;
@@ -365,6 +372,7 @@ function frame() {
     const now = performance.now();
     steel.update(state, camera);
     glow.visible = state.cutting && !state.cut;
+    glow.scale.set(1, state.fruit ? 0.047 / 0.085 : 1, state.fruit ? 0.04 / 0.08 : 1);
     marks.forEach((mark, i) => {
         mark.visible = controls && !state.cut;
         const warning = state.warning === directionNames[i];
@@ -388,11 +396,11 @@ function frame() {
             (state.wounds[1] && rival ? (rival.side === 'left' ? '상대 왼손' : '상대 오른손') : '상대'),
     ];
     if (state.fruit) {
-        values[0] = '절단 ' + state.fruit.cuts + ' / ' + state.fruit.total;
+        values[0] = '자른 과일 ' + state.fruit.cuts + ' / ' + state.fruit.total;
         values[1] = state.fruit.target
             ? state.fruit.target.whole
                 ? state.fruit.target.name + ' · ' + Math.ceil(state.fruit.target.remaining / 1000) + '초'
-                : state.fruit.target.name + ' 절단 성공'
+                : state.fruit.target.name + ' 베기 성공'
             : '종료';
     }
     values.forEach((value, i) => {
@@ -426,7 +434,7 @@ function frame() {
     const label = state.ring?.loss
         ? '장외'
         : state.ring?.playerOutside
-          ? '장외 주의 · 안쪽으로 이동'
+          ? '장외 위험 · 안쪽으로 이동'
           : state.cut
             ? result.label
             : state.warning
@@ -441,7 +449,7 @@ function frame() {
                   ? action + ' 준비'
                   : state.phase === 'swing'
                     ? state.cutting
-                        ? action + (state.ring ? ' · 타격 가능' : ' · 절단 가능')
+                        ? action + (state.ring ? ' · 타격 가능' : state.fruit ? ' · 베기 가능' : ' · 절단 가능')
                         : action
                     : state.phase === 'recover' && !(remain > 0 && result)
                       ? '자세 회복'
@@ -457,5 +465,6 @@ function frame() {
     if (status.dataset.tone !== tone) status.dataset.tone = tone;
     if (status.textContent !== label) status.textContent = label;
     renderer.render(scene, camera);
+    if (state.ring) arena.completeRing(ringView.finishedFall);
     requestAnimationFrame(frame);
 }

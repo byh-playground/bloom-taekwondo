@@ -1,5 +1,4 @@
 import * as T from 'three';
-import { RingMatch } from '../../dojang/ring-match.js';
 
 // Static canvas maps on world-space surfaces. Inward-facing panels let the
 // camera see through the near side without moving scenery with the fighters.
@@ -37,32 +36,6 @@ export class PracticeHall extends T.Group {
         perimeter.position.y = -0.012;
         this.perimeter = perimeter;
         this.add(perimeter);
-        const radius = new RingMatch().radius;
-        this.ring = new T.Group();
-        const mat = new T.Mesh(new T.CircleGeometry(radius, 96), floor.material);
-        mat.rotation.x = -Math.PI / 2;
-        mat.receiveShadow = true;
-        const side = new T.Mesh(
-            new T.CylinderGeometry(radius, radius * 1.05, 1.3, 96),
-            new T.MeshStandardMaterial({ color: 0x503a32, roughness: 0.9 }),
-        );
-        side.position.y = -0.654;
-        side.receiveShadow = true;
-        const mark = new T.Mesh(
-            new T.RingGeometry(radius - 0.09, radius - 0.01, 96),
-            new T.MeshBasicMaterial({ color: 0xffbd66 }),
-        );
-        mark.rotation.x = -Math.PI / 2;
-        mark.position.y = 0.004;
-        const warning = new T.Mesh(
-            new T.RingGeometry(radius - 0.5, radius - 0.48, 96),
-            new T.MeshBasicMaterial({ color: 0xcaa868, transparent: true, opacity: 0.5 }),
-        );
-        warning.rotation.x = -Math.PI / 2;
-        warning.position.y = 0.005;
-        this.ring.add(side, mat, mark, warning);
-        this.ring.visible = false;
-        this.add(this.ring);
         const backdrop = new T.Mesh(
             new T.CylinderGeometry(13, 13, 14, 32, 1, true),
             new T.MeshBasicMaterial({ color: 0x1a243e, side: T.BackSide }),
@@ -84,11 +57,6 @@ export class PracticeHall extends T.Group {
             );
             this.add(panel);
         }
-    }
-    showRing(active) {
-        this.floorMesh.visible = !active;
-        this.perimeter.position.y = active ? -3.4 : -0.012;
-        this.ring.visible = active;
     }
     floor(c) {
         c.fillStyle = '#30262a';

@@ -88,7 +88,7 @@ export class ReplayHistory {
             opponent: { ...bodies[1], clock, ...otherMotion },
         };
     }
-    static #slide(frames, attacker) {
+    static ringSlide(frames, attacker) {
         const victim = (f) => (attacker === 'player' ? f.opponent : f);
         const edge = frames[0].match.ring.radius;
         let peak = radius(victim(frames[0]).root);
@@ -153,7 +153,7 @@ export class ReplayHistory {
             frames.push(pose);
         }
         if (frames.at(-1).clock < finish + 0.25) return null;
-        if (ring && !ReplayHistory.#slide(frames.slice(index - start, end - start + 1), winner)) return null;
+        if (ring && !ReplayHistory.ringSlide(frames.slice(index - start, end - start + 1), winner)) return null;
         return { frames, hit, finish, attacker: winner, impact: row[winner], ring };
     }
 }
