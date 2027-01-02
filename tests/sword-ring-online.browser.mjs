@@ -52,7 +52,7 @@ try {
     await guest.getByRole('button', { name: '입장', exact: true }).click();
     await Promise.all(
         pages.map((p) =>
-            p.waitForFunction(() => window.connectedPeer() >= 0 && window.ringFrame?.ring.radius === 2.55),
+            p.waitForFunction(() => window.connectedPeer() >= 0 && window.ringFrame?.ring.radius === 2.05),
         ),
     );
     await host.keyboard.down('s');

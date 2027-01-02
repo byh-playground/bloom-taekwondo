@@ -19,7 +19,12 @@ export class SwordLab {
     pause = 0;
     result = null;
     serial = 0;
-    constructor({ dual = false, sparring = true, separation = sparring ? 3.2 : 1.34, ring = false } = {}) {
+    constructor({
+        dual = false,
+        sparring = true,
+        ring = false,
+        separation = sparring ? (ring ? 2.7 : 3.2) : 1.34,
+    } = {}) {
         this.dual = dual;
         this.ring = ring ? new WoodenRing() : null;
         const world = this.world;

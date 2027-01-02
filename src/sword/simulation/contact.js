@@ -80,6 +80,7 @@ export class EdgeSweep {
                     const speed = velocity.length(),
                         travel = velocity.normalize();
                     const incidence = Math.max(0, -travel.dot(normal.normalize()));
+                    const contactNormal = normal.clone().applyQuaternion(q).negate();
                     const drive = travel.applyQuaternion(q);
                     const edge = flatNormal.clone().cross(dir).normalize();
                     const alignment = Math.abs(drive.dot(edge));
@@ -96,6 +97,7 @@ export class EdgeSweep {
                         alignment,
                         incidence,
                         drive,
+                        contactNormal,
                         depth: 0,
                         initial: Math.max(0, radius - previous.distance),
                     };

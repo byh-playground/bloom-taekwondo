@@ -26,7 +26,7 @@ try {
     await p.waitForSelector('#match-start:enabled');
     await p.locator('#ring-start').click();
     await p.getByRole('button', { name: 'AI 대결' }).click();
-    await p.waitForFunction(() => window.pose?.ring?.radius === 2.55);
+    await p.waitForFunction(() => window.pose?.ring?.radius === 2.05);
     await p.mouse.move(820, 260);
     await p.mouse.click(820, 260, { button: 'right' });
     await p.waitForFunction(() => window.pose?.phase === 'draw' || window.pose?.phase === 'swing');

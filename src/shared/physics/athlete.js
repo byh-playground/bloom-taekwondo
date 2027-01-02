@@ -241,6 +241,20 @@ export class PhysicalAthlete {
             world: local.clone().applyQuaternion(new Quaternion().copy(body.rotation())).add(body.translation()),
         };
     }
+    #slipUntil = 0;
+    receiveRingImpact(hit, transferSpeed) {
+        // Same articulated contact and traction release as Taekwondo. Cap the
+        // contacted limb's instantaneous velocity, transmit the rest through
+        // the body mass, then let existing floor friction and gravity act.
+        const impulse = this.#mass * transferSpeed;
+        const body = this.#bodies[hit.part];
+        const local = Math.min(impulse, body.mass() * 9);
+        this.#slipUntil = this.#clock + transferSpeed * 0.04;
+        body.applyImpulseAtPoint(hit.drive.clone().multiplyScalar(local), hit.pos, true);
+        for (const bone of this.#bodies)
+            bone.applyImpulse(hit.drive.clone().multiplyScalar(((impulse - local) * bone.mass()) / this.#mass), true);
+        return impulse;
+    }
     supportImpulse = 0;
     grounded() {
         return [5, 8].some((i) => this.#floor.contactCollider(this.#bodies[i].collider(0), 0.008));
@@ -631,7 +645,7 @@ export class PhysicalAthlete {
         if (balance) balance();
         // Cancel net servo thrust. Only the floor supplies locomotion.
         const traction = new Vector3();
-        if (grounded && !this.#recovery.mode) {
+        if (grounded && !this.#recovery.mode && this.#clock >= this.#slipUntil) {
             traction
                 .copy(this.#velocity)
                 .setY(0)
@@ -734,6 +748,7 @@ export class PhysicalAthlete {
             downTime: this.#downTime,
             wasDown: this.#wasDown,
             stumble: this.#stumble,
+            slipUntil: this.#slipUntil,
             tipping: this.#tipping,
             gripDepth: this.gripDepth,
             holds: this.holds,
@@ -770,6 +785,7 @@ export class PhysicalAthlete {
             downTime: this.#downTime,
             wasDown: this.#wasDown,
             stumble: this.#stumble,
+            slipUntil: this.#slipUntil,
             tipping: this.#tipping,
             gripDepth: this.gripDepth,
             holds: this.holds,
