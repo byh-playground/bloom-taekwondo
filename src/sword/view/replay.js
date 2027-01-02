@@ -1,5 +1,5 @@
 import { Vector3, Quaternion } from 'three';
-import { LENGTH } from '../simulation/blade.js';
+import { BladeGeometry } from '../simulation/geometry.js';
 import { ReplayTimeline } from '../../dojang/finish-replay.js';
 import { ReplayCamera } from '../../dojang/replay-camera.js';
 import { ReplayHistory } from '../../dojang/replay-history.js';
@@ -75,7 +75,7 @@ export class Replay {
         const rotation = (blade) =>
             new Quaternion().setFromUnitVectors(axis, new Vector3().subVectors(blade.tip, blade.hand).normalize());
         const direction = axis.applyQuaternion(rotation(a).slerp(rotation(b), t));
-        return { ...a, hand, tip: hand.clone().addScaledVector(direction, LENGTH) };
+        return { ...a, hand, tip: hand.clone().addScaledVector(direction, BladeGeometry.length) };
     }
     sample(now) {
         if (this.timeline) {

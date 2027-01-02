@@ -3,6 +3,7 @@ import { Quaternion, Vector3 as V } from 'three';
 import { SwordLab, HZ, GUARD, LENGTH } from './world.js';
 import { EdgeSweep, MIN_EDGE_SPEED } from './contact.js';
 import { FruitShape } from './fruit-shape.js';
+import { BladeGeometry } from './geometry.js';
 
 const stages = [
     { radius: 0.28, skin: 0xc63b26, flesh: 0xffe9bb, kind: 'fixed', name: '사과' },
@@ -25,10 +26,10 @@ const total = stages.flat().length;
 // Fruit flesh is not a reinforced human segment: after the blade centreline
 // penetrates a full visible half blade-width, the plane has passed into the
 // rind and made a real slice. A shallow touch or side-on motion is not a cut.
-// The existing sword mesh is 0.047 m across its edge (see sword renderer).
+// The minimum follows the shared visible blade width.
 export class FruitEdgeSweep extends EdgeSweep {
     accepts({ speed, alignment, incidence, depth, radius }) {
-        const edgeHalfWidth = 0.047 / 2;
+        const edgeHalfWidth = BladeGeometry.width / 2;
         return (
             speed >= MIN_EDGE_SPEED &&
             alignment >= 0.68 &&
@@ -174,7 +175,7 @@ export class FruitLab extends SwordLab {
                     at: this.elapsed,
                     victim: 1,
                     kind: a.stroke?.kind,
-                    label: fruit.recipe.name + ' 절단',
+                    label: fruit.recipe.name + ' 베기 성공',
                 };
                 this.pause = Math.round(0.08 * HZ);
             }
@@ -183,7 +184,7 @@ export class FruitLab extends SwordLab {
         if (a.stroke ? a.stroke.done() : true) {
             const brush = this.fruits.find((f) => f.body && f.attack === a && f.sweep.best);
             if (brush && !this.fruits.some((f) => f.attack === a && f.pieces)) {
-                this.result = { id: ++this.serial, label: '스침 · 절단되지 않음' };
+                this.result = { id: ++this.serial, label: '스침 · 잘리지 않음' };
             }
             blade.attack = null;
         }

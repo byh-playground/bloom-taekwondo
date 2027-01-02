@@ -7,6 +7,7 @@ import { changeVolume, impactSound, swing } from './audio/steel.js';
 import { PracticeHall } from './view/hall.js';
 import { SwordRingView } from './view/ring-view.js';
 import { Stroke } from './simulation/stroke.js';
+import { BladeGeometry } from './simulation/geometry.js';
 import { CutView } from './view/cut-view.js';
 import { FruitView } from './view/fruit-view.js';
 import * as T from 'three';
@@ -53,11 +54,20 @@ const fragments = roots.map(() => new CutView(scene, roots));
 const sword = new T.Group();
 scene.add(sword);
 box(0.26, 0.045, 0.05, 0x151e25, -0.03, 0, 0, sword);
-box(0.044, 0.28, 0.07, 0xeab96a, 0.1, 0, 0, sword);
-box(0.96, 0.047, 0.04, 0x526a83, 0.58, 0, 0, sword);
-box(0.96, 0.024, 0.045, 0xf7ffff, 0.58, 0.009, 0, sword, true);
+box(0.044, 0.28, 0.07, 0xeab96a, BladeGeometry.guard, 0, 0, sword);
+box(
+    BladeGeometry.edgeLength,
+    BladeGeometry.width,
+    BladeGeometry.thickness,
+    0x526a83,
+    BladeGeometry.center,
+    0,
+    0,
+    sword,
+);
+box(BladeGeometry.edgeLength, 0.024, 0.045, 0xf7ffff, BladeGeometry.center, 0.009, 0, sword, true);
 const rivalSword = sword.clone();
-const glow = box(0.96, 0.085, 0.08, 0x55ffed, 0.58, 0, 0, sword, true);
+const glow = box(BladeGeometry.edgeLength, 0.085, 0.08, 0x55ffed, BladeGeometry.center, 0, 0, sword, true);
 Object.assign(glow.material, { transparent: true, opacity: 0.48, blending: T.AdditiveBlending, depthWrite: false });
 rivalSword.children[3].material = new T.MeshBasicMaterial({ color: 0xff954a });
 scene.add(rivalSword);
@@ -372,7 +382,7 @@ function frame() {
     const now = performance.now();
     steel.update(state, camera);
     glow.visible = state.cutting && !state.cut;
-    glow.scale.set(1, state.fruit ? 0.047 / 0.085 : 1, state.fruit ? 0.04 / 0.08 : 1);
+    glow.scale.set(1, state.fruit ? BladeGeometry.width / 0.085 : 1, state.fruit ? BladeGeometry.thickness / 0.08 : 1);
     marks.forEach((mark, i) => {
         mark.visible = controls && !state.cut;
         const warning = state.warning === directionNames[i];
@@ -401,7 +411,9 @@ function frame() {
             ? state.fruit.target.whole
                 ? state.fruit.target.name + ' · ' + Math.ceil(state.fruit.target.remaining / 1000) + '초'
                 : state.fruit.target.name + ' 베기 성공'
-            : '종료';
+            : state.fruit.finished
+              ? '종료'
+              : '다음 과일 준비';
     }
     values.forEach((value, i) => {
         if (score.children[i].textContent !== value) score.children[i].textContent = value;
